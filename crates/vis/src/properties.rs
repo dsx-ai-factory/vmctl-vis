@@ -341,33 +341,28 @@ fn edit(
                     let mut enabled = present;
                     ui.push_id(key, |ui| {
                         ui.horizontal(|ui| {
-                            if required {
-                                ui.strong(key);
-                            } else if ui
-                                .checkbox(&mut enabled, RichText::new(key).strong())
-                                .changed()
-                            {
-                                if enabled {
-                                    value[key] = seed(field, root);
-                                } else if let Some(v) = value.as_object_mut() {
-                                    v.remove(key);
+                            let response = if required {
+                                ui.strong(key)
+                            } else {
+                                let response = ui
+                                    .checkbox(&mut enabled, RichText::new(key).strong())
+                                    .on_hover_text("Checked: explicitly set. Unchecked: omit from YAML and use the vmctl default.");
+                                if response.changed() {
+                                    if enabled {
+                                        value[key] = seed(field, root);
+                                    } else if let Some(v) = value.as_object_mut() {
+                                        v.remove(key);
+                                    }
+                                    changed = true;
                                 }
-                                changed = true;
-                            }
+                                response
+                            };
                             if let Some(description) = field
                                 .get("description")
                                 .or_else(|| resolve(field, root).get("description"))
                                 .and_then(Value::as_str)
                             {
-                                ui.label(RichText::new("?").color(ui.visuals().weak_text_color()))
-                                    .on_hover_text(description);
-                            }
-                            if !enabled && !required {
-                                ui.label(
-                                    RichText::new("unset")
-                                        .small()
-                                        .color(ui.visuals().weak_text_color()),
-                                );
+                                response.on_hover_text(description);
                             }
                         });
                         if (enabled || required)

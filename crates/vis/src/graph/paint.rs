@@ -4,15 +4,15 @@ use vmctl_viz_core::NodeKind;
 
 pub(super) fn short_kind(k: NodeKind) -> &'static str {
     match k {
-        NodeKind::Machine => "VIRTUAL MACHINE",
-        NodeKind::Network => "L2 NETWORK",
-        NodeKind::ExternalNetwork => "EXTERNAL L2",
-        NodeKind::Device => "NATIVE DEVICE",
-        NodeKind::Volume => "VOLUME",
-        NodeKind::Interface => "HOST INTERFACE",
-        NodeKind::Egress => "VM EGRESS",
-        NodeKind::Image => "IMAGE BUILD",
-        NodeKind::Missing => "MISSING REFERENCE",
+        NodeKind::Machine => "VM",
+        NodeKind::Network => "Network",
+        NodeKind::ExternalNetwork => "External network",
+        NodeKind::Device => "Device",
+        NodeKind::Volume => "Volume",
+        NodeKind::Interface => "Host interface",
+        NodeKind::Egress => "Egress",
+        NodeKind::Image => "Image",
+        NodeKind::Missing => "Missing reference",
     }
 }
 pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {

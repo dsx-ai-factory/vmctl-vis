@@ -62,7 +62,7 @@ pub fn run(
                 vm_bin,
                 deadline,
                 pending: None,
-                status: "Ready · choose a resource to edit its properties".into(),
+                status: String::new(),
                 status_error: false,
                 yaml: false,
                 started: Instant::now(),
@@ -161,7 +161,6 @@ impl App {
     fn properties(&mut self, ui: &mut egui::Ui, t: &Topology) {
         let colors = Palette::of(ui);
         ui.add_space(8.0);
-        ui.label(RichText::new("PROPERTIES").color(colors.accent).strong());
         if let Some(id) = self
             .selected
             .clone()
@@ -188,7 +187,7 @@ impl App {
                                 self.graph.remap(&old.id, &new.id);
                             }
                             self.selected = Some(next);
-                            self.status = "Renamed resource and its references".into();
+                            self.status = "Renamed resource".into();
                             self.status_error = false;
                         }
                         Err(e) => self.report(Err(e), ""),
@@ -204,7 +203,7 @@ impl App {
             {
                 let result = self.doc.delete(&id);
                 let deleted = result.is_ok();
-                self.report(result, "Deleted resource · Undo restores it");
+                self.report(result, "Deleted resource");
                 if deleted {
                     self.selected = None;
                     self.graph.selected = None;
@@ -216,11 +215,6 @@ impl App {
                 egui::TextEdit::singleline(&mut self.property_filter)
                     .hint_text("Find a property...")
                     .desired_width(f32::INFINITY),
-            );
-            ui.label(
-                RichText::new("Checked = explicitly set · unchecked = vmctl default")
-                    .small()
-                    .color(colors.muted),
             );
             if let Some(mut value) = self.doc.resource(&id) {
                 let schema = self.schema["$defs"][id.kind.schema_name()].clone();
@@ -234,7 +228,7 @@ impl App {
                     &self.doc,
                 ) {
                     let result = self.doc.replace_resource(&id, value);
-                    self.report(result, "Edited · validate before export");
+                    self.report(result, "Edited resource");
                 }
             }
         } else if let Some(node) = self.graph.selected.as_ref().and_then(|id| t.node(id)) {
@@ -245,10 +239,10 @@ impl App {
                 ui.label(&field.value);
             }
             ui.add_space(12.0);
-            ui.label("This node is derived from references in the stack. Edit the owning resource to change it.");
+            ui.label(RichText::new("Derived reference").color(colors.muted))
+                .on_hover_text("Edit the owning resource to change this reference.");
         } else {
             ui.heading("Stack settings");
-            ui.label(RichText::new("All resource fields are available in their property forms. Hover ? for schema notes.").color(colors.muted));
             let mut value = serde_json::to_value(&self.doc.config).expect("typed document");
             let mut schema = self.schema.clone();
             schema["properties"]
@@ -269,23 +263,6 @@ impl App {
                     Err(e) => self.report(Err(e.into()), ""),
                 }
             }
-            ui.separator();
-            ui.strong("Canvas legend");
-            for kind in [
-                vmctl_viz_core::NodeKind::Machine,
-                vmctl_viz_core::NodeKind::Network,
-                vmctl_viz_core::NodeKind::ExternalNetwork,
-                vmctl_viz_core::NodeKind::Device,
-                vmctl_viz_core::NodeKind::Volume,
-                vmctl_viz_core::NodeKind::Image,
-                vmctl_viz_core::NodeKind::Interface,
-                vmctl_viz_core::NodeKind::Egress,
-            ] {
-                ui.colored_label(colors.node(kind), kind.label());
-            }
-            ui.separator();
-            ui.label("NIC edges preserve list order. Device edges identify binding and port. Dependency and power edges have arrows.");
-            ui.label("This canvas represents configuration intent. Image defaults, device packages, and host interfaces are resolved by vmctl at deployment.");
         }
     }
 }
@@ -345,12 +322,7 @@ impl eframe::App for App {
         egui::Panel::top("header").show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("vmctl").size(24.0).strong());
-                ui.label(
-                    RichText::new("/ stack editor")
-                        .size(24.0)
-                        .color(colors.muted),
-                );
+                ui.label(RichText::new("vmctl").size(18.0).strong());
                 ui.separator();
                 ui.label(
                     RichText::new(format!(
@@ -358,7 +330,7 @@ impl eframe::App for App {
                         self.doc.name(),
                         if self.doc.dirty() { " *" } else { "" }
                     ))
-                    .size(18.0),
+                    .size(16.0),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (label, next_theme) = match self.theme {
@@ -367,7 +339,6 @@ impl eframe::App for App {
                     };
                     if ui
                         .add(egui::Button::new(label).min_size(egui::vec2(100.0, 26.0)))
-                        .on_hover_text("Switch between Gruvbox light and dark palettes")
                         .clicked()
                     {
                         self.theme = next_theme;
@@ -385,6 +356,7 @@ impl eframe::App for App {
                             )
                             .fill(colors.accent),
                         )
+                        .on_hover_text("Validate and write a new YAML file. Existing files are not overwritten.")
                         .clicked()
                     {
                         self.start_work(true);
@@ -412,44 +384,41 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Export to").color(colors.muted));
                 ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(640.0));
-                ui.label(
-                    RichText::new("Creates a new file after validation")
-                        .small()
-                        .color(colors.muted),
-                );
             });
             ui.add_space(6.0);
         });
-        egui::Panel::bottom("footer").show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if self.pending.is_some() {
-                    ui.spinner();
+        if !self.status.is_empty() || !t.diagnostics.is_empty() {
+            egui::Panel::bottom("footer").show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if self.pending.is_some() {
+                        ui.spinner();
+                    }
+                    ui.colored_label(
+                        if self.status_error {
+                            colors.red
+                        } else {
+                            colors.muted
+                        },
+                        &self.status,
+                    );
+                });
+                if !t.diagnostics.is_empty() {
+                    egui::CollapsingHeader::new(format!("{} topology issues", t.diagnostics.len()))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            for d in &t.diagnostics {
+                                ui.colored_label(colors.warning, d);
+                            }
+                        });
                 }
-                ui.colored_label(
-                    if self.status_error {
-                        colors.red
-                    } else {
-                        colors.muted
-                    },
-                    &self.status,
-                );
             });
-            if !t.diagnostics.is_empty() {
-                egui::CollapsingHeader::new(format!("{} topology issues", t.diagnostics.len()))
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for d in &t.diagnostics {
-                            ui.colored_label(colors.warning, d);
-                        }
-                    });
-            }
-        });
+        }
         egui::Panel::left("resources")
             .default_size(210.0)
             .min_size(160.0)
             .show(ui, |ui| {
                 ui.add_space(10.0);
-                ui.label(RichText::new("RESOURCES").color(colors.accent).strong());
+                ui.strong("Resources");
                 ui.menu_button("+ Add resource", |ui| {
                     for kind in ResourceKind::ALL {
                         if ui.button(kind.label()).clicked() {
@@ -458,7 +427,7 @@ impl eframe::App for App {
                                     let t = manifest::topology(&self.doc);
                                     self.select(Some(id), &t);
                                     self.graph.fit = true;
-                                    self.status = "Created resource · edit its properties".into();
+                                    self.status = "Created resource".into();
                                     self.status_error = false;
                                 }
                                 Err(e) => self.report(Err(e), ""),
@@ -514,25 +483,42 @@ impl eframe::App for App {
                     });
             });
         let t = manifest::topology(&self.doc);
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0)).show(ui,|ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.yaml,false,"Topology");ui.selectable_value(&mut self.yaml,true,"YAML preview");
-                if !self.yaml {if ui.button("Fit").clicked(){self.graph.fit=true;}
-                    if ui.button("Layout").clicked(){self.graph.reset();}
-                    self.graph.controls(ui,&t);}
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut self.yaml, false, "Topology")
+                        .on_hover_text("Drag resources to arrange. Drag empty canvas to pan; scroll to zoom. Double-click a network to focus.");
+                    ui.selectable_value(&mut self.yaml, true, "YAML preview");
+                    if !self.yaml {
+                        if ui.button("Fit").clicked() {
+                            self.graph.fit = true;
+                        }
+                        if ui.button("Layout").clicked() {
+                            self.graph.reset();
+                        }
+                        self.graph.controls(ui, &t);
+                    }
+                });
+                if self.yaml {
+                    let mut yaml = vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
+                    egui::ScrollArea::both().show(ui, |ui| {
+                        ui.add(egui::TextEdit::multiline(&mut yaml).code_editor().desired_width(f32::INFINITY).interactive(false));
+                    });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));
+                        ui.label(RichText::new(format!("{} resources · {} connections", t.nodes.len(), t.edges.len())).small().color(colors.muted));
+                    });
+                    let previous = self.graph.selected.clone();
+                    self.graph.show(ui, &t, &self.filter);
+                    if previous != self.graph.selected {
+                        self.selected = self.graph.selected.as_ref().and_then(|id| t.node(id)).and_then(|n| n.resources.first()).cloned();
+                        self.rename = self.selected.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+                        self.property_filter.clear();
+                    }
+                }
             });
-            if self.yaml {
-                ui.label(RichText::new("Document preview · export preserves path meaning and validates with vmctl").small().color(colors.muted));
-                let mut yaml=vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
-                egui::ScrollArea::both().show(ui,|ui|{ui.add(egui::TextEdit::multiline(&mut yaml).code_editor().desired_width(f32::INFINITY).interactive(false));});
-            }else {
-                ui.horizontal_wrapped(|ui| {ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));ui.label(RichText::new(format!("{} resources · {} connections",t.nodes.len(),t.edges.len())).small().color(colors.muted));});
-                ui.label(RichText::new(self.graph.hint()).size(11.0).color(colors.muted));
-                ui.label(RichText::new("Drag to arrange · drag empty canvas to pan · scroll to zoom · click to edit").size(11.0).color(colors.muted));
-                let previous=self.graph.selected.clone();self.graph.show(ui,&t,&self.filter);
-                if previous!=self.graph.selected {self.selected=self.graph.selected.as_ref().and_then(|id|t.node(id)).and_then(|n|n.resources.first()).cloned();self.rename=self.selected.as_ref().map(|r|r.name.clone()).unwrap_or_default();self.property_filter.clear();}
-            }
-        });
         if self.confirm_close {
             egui::Modal::new(egui::Id::new("unsaved")).show(ui.ctx(), |ui| {
                 ui.heading("Unexported changes");

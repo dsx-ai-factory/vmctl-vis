@@ -124,14 +124,6 @@ impl Graph {
         }
     }
 
-    pub fn hint(&self) -> &'static str {
-        if self.focused.is_some() {
-            "Network members and their NICs · click a port to inspect its network · double-click to focus"
-        } else {
-            "VMs above · networks below · dots mark NIC attachments · double-click a network to focus"
-        }
-    }
-
     fn sync(&mut self, t: &Topology) {
         layout::sync_overview(t, &mut self.positions);
         if self
@@ -438,8 +430,8 @@ impl Graph {
             painter.text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "Create a resource to start your stack",
-                FontId::proportional(20.0),
+                "No resources",
+                FontId::proportional(15.0),
                 colors.muted,
             );
         }

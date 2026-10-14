@@ -112,6 +112,7 @@ impl App {
             .as_ref()
             .and_then(|id| topology.nodes.iter().find(|n| n.resources.contains(id)))
             .map(|n| n.id.clone());
+        self.graph.reveal_selection(topology);
         self.selected = id;
         self.property_filter.clear();
     }
@@ -480,18 +481,20 @@ impl eframe::App for App {
             });
         let t = manifest::topology(&self.doc);
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_rgb(11,17,26)).inner_margin(14.0)).show(ui,|ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.yaml,false,"Topology");ui.selectable_value(&mut self.yaml,true,"YAML preview");
                 if !self.yaml {if ui.button("Fit").clicked(){self.graph.fit=true;}
-                    if ui.button("Layout").clicked(){self.graph.reset();}}
+                    if ui.button("Layout").clicked(){self.graph.reset();}
+                    self.graph.controls(ui,&t);}
             });
             if self.yaml {
                 ui.label(RichText::new("Document preview · export preserves path meaning and validates with vmctl").small().color(MUTED));
                 let mut yaml=vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
                 egui::ScrollArea::both().show(ui,|ui|{ui.add(egui::TextEdit::multiline(&mut yaml).code_editor().desired_width(f32::INFINITY).interactive(false));});
             }else {
-                ui.horizontal(|ui| {ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));ui.label(RichText::new(format!("{} nodes · {} connections",t.nodes.len(),t.edges.len())).small().color(MUTED));});
-                ui.label(RichText::new("Drag nodes to arrange · drag canvas to pan · scroll to zoom · click to edit").size(11.0).color(MUTED));
+                ui.horizontal_wrapped(|ui| {ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));ui.label(RichText::new(format!("{} resources · {} connections",t.nodes.len(),t.edges.len())).small().color(MUTED));});
+                ui.label(RichText::new(self.graph.hint()).size(11.0).color(MUTED));
+                ui.label(RichText::new("Drag to arrange · drag empty canvas to pan · scroll to zoom · click to edit").size(11.0).color(MUTED));
                 let previous=self.graph.selected.clone();self.graph.show(ui,&t,&self.filter);
                 if previous!=self.graph.selected {self.selected=self.graph.selected.as_ref().and_then(|id|t.node(id)).and_then(|n|n.resources.first()).cloned();self.rename=self.selected.as_ref().map(|r|r.name.clone()).unwrap_or_default();self.property_filter.clear();}
             }

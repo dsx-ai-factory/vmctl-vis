@@ -60,11 +60,29 @@ references explicitly while editing. Every declaration retains its resource ID
 for property selection. Derived nodes navigate to an owning declaration when
 one exists; undeclared external references show explanatory inspection text.
 
-The canvas uses different silhouettes/icons for each kind and distinct directed
-relationship edges. It stores only layout/selection, not resource configuration.
+The canvas uses a top-to-bottom layout: a compact VM grid ordered by shared
+network memberships, supporting resources below their connected machines, then
+horizontal L2 network bands. Each NIC uses an independent orthogonal track in
+the gaps between card columns, ending in a dot on its network's bus. Multiple
+NICs to one network remain distinct. Network headers and borders select the
+existing network resource; the band's interior remains available for panning.
+External networks have a second outline and an explicit external label.
+
+Network focus projects the same topology into an enclosing rectangle containing
+only member VMs and labeled NIC ports. Each port retains its edge identity and
+can select or focus its network, including other networks. Container bounds
+follow the member cards and ports; dragging the header moves the group. The
+overview's positions and camera are restored on exit. Selecting a resource
+outside the focused member set in the sidebar returns to the overview. Renames
+remap layout/focus IDs, and removing the focused network returns to the overview.
+
+The canvas uses different silhouettes/icons for non-network kinds and distinct
+directed relationship edges. It stores only layout/selection, not resource configuration.
 It uses egui geometry through eframe's forced wgpu renderer; a custom GPU pipeline
 is unnecessary for this prototype's graph sizes. Node positions survive edits
-within a session. Host interfaces and device package contents are not probed.
+within a session. Layout resets the active view; adding resources preserves
+existing positions. Dragging never edits attachments or document history. Host
+interfaces and device package contents are not probed.
 
 ## File operations
 

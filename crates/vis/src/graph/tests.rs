@@ -1,0 +1,431 @@
+use super::*;
+use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema};
+
+fn demo() -> Topology {
+    manifest::topology(&vmctl_viz_core::demo().unwrap())
+}
+fn fixture() -> Document {
+    Document::new(
+        schema::from_yaml(
+            r#"
+version: "0.6"
+name: test
+networks:
+  admin: {}
+  alias: {name: admin}
+  fabric: {external: true}
+  empty: {}
+vms:
+  a: {image: base, nics: [{network: admin}, {network: alias}, {network: fabric}]}
+  z: {image: base, nics: [{network: admin}]}
+  b: {image: base, nics: [{network: fabric}]}
+  isolated: {image: base, nics: []}
+"#,
+        )
+        .unwrap(),
+        "/tmp".into(),
+    )
+}
+
+#[test]
+fn overview_places_each_resource_once_and_networks_below_cards() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.cards.len() + scene.bands.len(), t.nodes.len());
+    let bottom = scene
+        .cards
+        .values()
+        .map(Rect::bottom)
+        .fold(f32::NEG_INFINITY, f32::max);
+    assert!(scene.bands.values().all(|r| r.top() > bottom));
+    for (id, a) in &scene.cards {
+        assert!(!is_network(t.node(id).unwrap().kind));
+        for (other, b) in &scene.cards {
+            if id != other {
+                assert!(!a.intersects(*b));
+            }
+        }
+    }
+    for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+        let points = scene.nic_path(&t, e).unwrap();
+        assert!(scene.bands[&e.to].contains(points[3]));
+        assert!(points[3].y > points[0].y);
+        for pair in points.windows(2) {
+            assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+        }
+        for (id, card) in &scene.cards {
+            if id != &e.from {
+                let drop = Rect::from_two_pos(points[2], points[3]).expand(0.1);
+                assert!(
+                    !card.intersects(drop),
+                    "NIC route crosses unrelated card {id}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn additions_do_not_overlap_or_move_existing_nodes() {
+    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut g = Graph::default();
+    g.sync(&manifest::topology(&doc));
+    let before = g.positions.clone();
+    for _ in 0..4 {
+        doc.create(ResourceKind::Vm).unwrap();
+    }
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    for (id, p) in before {
+        assert_eq!(g.positions[&id], p);
+    }
+    let scene = g.scene(&t);
+    for (id, a) in &scene.cards {
+        for (other, b) in &scene.cards {
+            if id != other {
+                assert!(!a.expand(12.0).intersects(*b));
+            }
+        }
+    }
+}
+
+#[test]
+fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct() {
+    let t = manifest::topology(&fixture());
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.bands.len(), 3);
+    assert_eq!(scene.cards.len(), 4);
+    let paths: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Nic && e.to == "network:admin" && e.from == "vm:a")
+        .map(|e| scene.nic_path(&t, e).unwrap())
+        .collect();
+    assert_eq!(paths.len(), 2);
+    assert_ne!(paths[0][3], paths[1][3]);
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.cards.len(), 2);
+    assert!(scene.cards.contains_key("vm:a"));
+    assert!(scene.cards.contains_key("vm:z"));
+    assert_eq!(scene.ports.len(), 4);
+    assert!(
+        scene
+            .cards
+            .values()
+            .all(|r| scene.bands["network:admin"].contains_rect(*r))
+    );
+    assert!(
+        scene
+            .ports
+            .iter()
+            .all(|p| scene.bands["network:admin"].contains_rect(p.rect))
+    );
+    assert_eq!(
+        scene
+            .ports
+            .iter()
+            .filter(|p| p.network == "network:fabric")
+            .count(),
+        1
+    );
+    g.focus("network:empty", &t);
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert!(scene.cards.is_empty());
+    assert!(scene.bounds().is_finite());
+}
+
+#[test]
+fn auxiliary_connections_do_not_cross_unrelated_cards() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
+        let path = scene.attachment_path(&t, e).unwrap();
+        for points in path.windows(2) {
+            assert!(points[0].x == points[1].x || points[0].y == points[1].y);
+            let segment = Rect::from_two_pos(points[0], points[1]).expand(0.1);
+            for (id, card) in &scene.cards {
+                if id != &e.from && id != &e.to {
+                    assert!(!segment.intersects(*card), "{} crosses {id}", e.id);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn stacked_machines_do_not_share_nic_tracks() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    let nics: Vec<_> = t.edges.iter().filter(|e| e.kind == EdgeKind::Nic).collect();
+    for (i, a) in nics.iter().enumerate() {
+        for b in &nics[i + 1..] {
+            assert_ne!(
+                scene.nic_path(&t, a).unwrap()[3].x,
+                scene.nic_path(&t, b).unwrap()[3].x
+            );
+        }
+    }
+}
+
+#[test]
+fn adding_resources_keeps_cards_above_existing_network_bands() {
+    let mut doc = fixture();
+    let mut g = Graph::default();
+    g.sync(&manifest::topology(&doc));
+    let before = g.positions.clone();
+    for _ in 0..12 {
+        doc.create(ResourceKind::Vm).unwrap();
+    }
+    for _ in 0..5 {
+        doc.create(ResourceKind::Volume).unwrap();
+    }
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    let scene = g.scene(&t);
+    for (id, p) in before {
+        assert_eq!(g.positions[&id], p);
+    }
+    for card in scene.cards.values() {
+        assert!(scene.bands.values().all(|band| card.bottom() < band.top()));
+    }
+}
+
+#[test]
+fn growing_a_focused_members_nic_list_keeps_other_cards_and_ports_visible() {
+    let mut doc = vmctl_viz_core::demo().unwrap();
+    let t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.sync(&t);
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    let nics = doc
+        .config
+        .vms
+        .get_mut("worker-01")
+        .unwrap()
+        .nics
+        .as_mut()
+        .unwrap();
+    let extra = nics[0].clone();
+    nics.extend(vec![extra; 12]);
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    let scene = g.scene(&t);
+    for port in &scene.ports {
+        let edge = t.edges.iter().find(|e| e.id == port.edge).unwrap();
+        for (id, card) in &scene.cards {
+            if id != &edge.from {
+                assert!(!port.rect.intersects(*card));
+            }
+        }
+        for other in &scene.ports {
+            if other.edge != port.edge {
+                assert!(!port.rect.intersects(other.rect));
+            }
+        }
+    }
+}
+
+#[test]
+fn focus_and_group_drag_preserve_document_and_overview_layout() {
+    let doc = fixture();
+    let before = doc.config.clone();
+    let t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.sync(&t);
+    g.zoom = 0.7;
+    g.pan = vec2(24.0, -9.0);
+    let overview = g.positions.clone();
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    let positions = g.focus_positions.clone();
+    g.move_network("network:admin", vec2(71.0, 39.0));
+    for (id, p) in positions {
+        assert_eq!(g.focus_positions[&id], p + vec2(71.0, 39.0));
+    }
+    g.focus("network:fabric", &t);
+    g.sync(&t);
+    g.overview();
+    assert_eq!(g.positions, overview);
+    assert_eq!(g.zoom, 0.7);
+    assert_eq!(g.pan, vec2(24.0, -9.0));
+    assert_eq!(doc.config, before);
+}
+
+#[test]
+fn rename_delete_and_sidebar_selection_keep_focus_valid() {
+    let mut doc = vmctl_viz_core::demo().unwrap();
+    let t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.sync(&t);
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    doc.rename(
+        &ResourceId::new(ResourceKind::Network, "admin"),
+        "management",
+    )
+    .unwrap();
+    g.remap("network:admin", "network:management");
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    assert_eq!(g.focused.as_deref(), Some("network:management"));
+    g.selected = Some("vm:isolated".into());
+    g.reveal_selection(&t);
+    assert!(g.focused.is_none());
+    let id = doc.create(ResourceKind::Network).unwrap();
+    let t = manifest::topology(&doc);
+    let network = t
+        .nodes
+        .iter()
+        .find(|n| n.resources.contains(&id))
+        .unwrap()
+        .id
+        .clone();
+    g.focus(&network, &t);
+    g.sync(&t);
+    doc.delete(&id).unwrap();
+    g.sync(&manifest::topology(&doc));
+    assert!(g.focused.is_none());
+    assert!(g.selected.is_none());
+    doc.undo();
+    g.sync(&manifest::topology(&doc));
+    assert!(g.positions.contains_key(&network));
+}
+
+struct Harness {
+    ctx: egui::Context,
+    time: f64,
+    canvas: Rect,
+}
+impl Harness {
+    fn new() -> Self {
+        Self {
+            ctx: egui::Context::default(),
+            time: 0.0,
+            canvas: Rect::NOTHING,
+        }
+    }
+    fn frame(&mut self, g: &mut Graph, t: &Topology, events: Vec<egui::Event>) {
+        self.time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 1000.0))),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        let mut output = self.ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.canvas = ui.available_rect_before_wrap();
+                g.show(ui, t, "");
+            });
+        });
+        output.textures_delta.clear();
+    }
+    fn warm(&mut self, g: &mut Graph, t: &Topology) {
+        self.frame(g, t, vec![]);
+        self.frame(g, t, vec![]);
+    }
+    fn point(&self, g: &Graph, p: Pos2) -> Pos2 {
+        self.canvas.center() + g.pan + p.to_vec2() * g.zoom
+    }
+    fn button(p: Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: p,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+    fn click(&mut self, g: &mut Graph, t: &Topology, p: Pos2) {
+        self.frame(
+            g,
+            t,
+            vec![egui::Event::PointerMoved(p), Self::button(p, true)],
+        );
+        self.frame(g, t, vec![Self::button(p, false)]);
+    }
+}
+
+#[test]
+fn network_headers_borders_and_member_cards_select_their_own_resource() {
+    let t = demo();
+    let mut g = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let band = g.scene(&t).bands["network:admin"];
+    let header = h.point(&g, band.left_top() + vec2(60.0, 25.0));
+    h.click(&mut g, &t, header);
+    assert_eq!(g.selected.as_deref(), Some("network:admin"));
+    // The bus interior remains canvas; only its header and border select the group.
+    let interior = h.point(&g, pos2(band.right() - 25.0, band.top() + 15.0));
+    h.click(&mut g, &t, interior);
+    assert!(g.selected.is_none());
+    let border = h.point(&g, pos2(band.center().x, band.bottom() - 1.0));
+    h.click(&mut g, &t, border);
+    assert_eq!(g.selected.as_deref(), Some("network:admin"));
+    g.focus("network:admin", &t);
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t);
+    let member = h.point(&g, scene.cards["vm:controller"].center());
+    h.click(&mut g, &t, member);
+    assert_eq!(g.selected.as_deref(), Some("vm:controller"));
+    let port = scene
+        .ports
+        .iter()
+        .find(|p| p.network == "network:fabric")
+        .unwrap();
+    let point = h.point(&g, port.rect.center());
+    h.click(&mut g, &t, point);
+    assert_eq!(g.selected.as_deref(), Some("network:fabric"));
+    assert_eq!(g.focused.as_deref(), Some("network:admin"));
+}
+
+#[test]
+fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
+    let t = demo();
+    let mut g = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let band = g.scene(&t).bands["network:admin"];
+    let point = h.point(&g, band.min + vec2(70.0, 25.0));
+    let old_pan = g.pan;
+    let old = g.positions["network:admin"];
+    h.frame(
+        &mut g,
+        &t,
+        vec![
+            egui::Event::PointerMoved(point),
+            Harness::button(point, true),
+        ],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(point + vec2(0.0, 40.0))],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![Harness::button(point + vec2(0.0, 40.0), false)],
+    );
+    assert_eq!(g.pan, old_pan);
+    assert!(g.positions["network:admin"].y > old.y);
+    let point = h.point(
+        &g,
+        g.scene(&t).bands["network:fabric"].min + vec2(70.0, 25.0),
+    );
+    h.click(&mut g, &t, point);
+    h.click(&mut g, &t, point);
+    assert_eq!(g.focused.as_deref(), Some("network:fabric"));
+}

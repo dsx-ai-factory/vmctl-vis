@@ -1,21 +1,35 @@
+mod layout;
+mod paint;
+#[cfg(test)]
+mod tests;
+
 use super::{MUTED, TEAL};
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
+use layout::{Scene, is_network};
+pub use paint::color;
 use std::collections::BTreeMap;
-use vmctl_viz_core::{NodeKind, Topology};
+use vmctl_viz_core::{EdgeKind, NodeKind, Topology};
 
 pub struct Graph {
     positions: BTreeMap<String, Pos2>,
+    focus_positions: BTreeMap<String, Pos2>,
+    focused: Option<String>,
+    overview_camera: Option<(f32, Vec2)>,
     pub selected: Option<String>,
     pub fit: bool,
     zoom: f32,
     pan: Vec2,
 }
+
 impl Default for Graph {
     fn default() -> Self {
         Self {
             positions: BTreeMap::new(),
+            focus_positions: BTreeMap::new(),
+            focused: None,
+            overview_camera: None,
             selected: None,
             fit: true,
             zoom: 1.0,
@@ -23,49 +37,114 @@ impl Default for Graph {
         }
     }
 }
+
 impl Graph {
     pub fn remap(&mut self, old: &str, new: &str) {
-        if old != new
-            && let Some(position) = self.positions.remove(old)
-        {
-            self.positions.insert(new.into(), position);
+        if old != new {
+            for positions in [&mut self.positions, &mut self.focus_positions] {
+                if let Some(p) = positions.remove(old) {
+                    positions.insert(new.into(), p);
+                }
+            }
+            if self.focused.as_deref() == Some(old) {
+                self.focused = Some(new.into());
+            }
         }
         self.selected = Some(new.into());
     }
+
     pub fn reset(&mut self) {
-        self.positions.clear();
+        if self.focused.is_some() {
+            self.focus_positions.clear();
+        } else {
+            self.positions.clear();
+        }
         self.fit = true;
     }
-    fn sync(&mut self, t: &Topology) {
-        self.positions.retain(|k, _| t.node(k).is_some());
-        let mut columns: BTreeMap<i32, Vec<_>> = BTreeMap::new();
-        for n in &t.nodes {
-            let x = match n.kind {
-                NodeKind::Machine => 0,
-                NodeKind::Network | NodeKind::ExternalNetwork => -310,
-                NodeKind::Interface | NodeKind::Image => -610,
-                NodeKind::Device | NodeKind::Volume => 310,
-                NodeKind::Egress | NodeKind::Missing => 610,
-            };
-            columns.entry(x).or_default().push(n);
+
+    fn focus(&mut self, id: &str, t: &Topology) {
+        if !t.node(id).is_some_and(|n| is_network(n.kind)) {
+            return;
         }
-        for (x, nodes) in columns {
-            for (i, n) in nodes.iter().enumerate() {
-                if !self.positions.contains_key(&n.id) {
-                    let mut position = pos2(
-                        x as f32,
-                        (i as f32 - (nodes.len() - 1) as f32 / 2.0) * 155.0,
-                    );
-                    while self.positions.values().any(|p| {
-                        (p.x - position.x).abs() < 220.0 && (p.y - position.y).abs() < 135.0
-                    }) {
-                        position.y += 155.0;
-                    }
-                    self.positions.insert(n.id.clone(), position);
-                }
+        if self.focused.as_deref() != Some(id) {
+            if self.focused.is_none() {
+                self.overview_camera = Some((self.zoom, self.pan));
+            }
+            self.focused = Some(id.into());
+            self.focus_positions.clear();
+            self.fit = true;
+        }
+        self.selected = Some(id.into());
+    }
+
+    fn overview(&mut self) {
+        self.focused = None;
+        self.focus_positions.clear();
+        if let Some((zoom, pan)) = self.overview_camera.take() {
+            self.zoom = zoom;
+            self.pan = pan;
+            self.fit = false;
+        } else {
+            self.fit = true;
+        }
+    }
+
+    pub fn reveal_selection(&mut self, t: &Topology) {
+        if let (Some(network), Some(selected)) = (&self.focused, &self.selected)
+            && network != selected
+            && !layout::members(t, network).contains(selected.as_str())
+        {
+            self.overview();
+        }
+    }
+
+    pub fn controls(&mut self, ui: &mut egui::Ui, t: &Topology) {
+        if let Some(id) = self.focused.clone() {
+            if ui.button("← All topology").clicked() {
+                self.overview();
+            }
+            if let Some(n) = t.node(&id) {
+                ui.colored_label(TEAL, format!("Network: {}", t.short_name(&n.name)));
+            }
+        } else {
+            let network = self
+                .selected
+                .as_ref()
+                .and_then(|id| t.node(id))
+                .filter(|n| is_network(n.kind));
+            if ui
+                .add_enabled(network.is_some(), egui::Button::new("Focus network"))
+                .on_hover_text(
+                    "Select a network, or double-click its header, to see its member VMs.",
+                )
+                .clicked()
+            {
+                self.focus(&network.unwrap().id, t);
             }
         }
-        self.positions.retain(|k, _| t.node(k).is_some());
+    }
+
+    pub fn hint(&self) -> &'static str {
+        if self.focused.is_some() {
+            "Network members and their NICs · click a port to inspect its network · double-click to focus"
+        } else {
+            "VMs above · networks below · dots mark NIC attachments · double-click a network to focus"
+        }
+    }
+
+    fn sync(&mut self, t: &Topology) {
+        layout::sync_overview(t, &mut self.positions);
+        if self
+            .focused
+            .as_ref()
+            .is_some_and(|id| !t.node(id).is_some_and(|n| is_network(n.kind)))
+        {
+            self.overview();
+            self.fit = true;
+        }
+        if let Some(id) = &self.focused {
+            layout::sync_focus(t, id, &mut self.focus_positions);
+        }
         if self
             .selected
             .as_ref()
@@ -74,23 +153,39 @@ impl Graph {
             self.selected = None;
         }
     }
+
+    fn scene(&self, t: &Topology) -> Scene {
+        if let Some(id) = &self.focused {
+            Scene::focused(t, id, &self.focus_positions)
+        } else {
+            Scene::overview(t, &self.positions)
+        }
+    }
+
+    fn move_network(&mut self, id: &str, delta: Vec2) {
+        if self.focused.as_deref() == Some(id) {
+            for p in self.focus_positions.values_mut() {
+                *p += delta;
+            }
+        } else if let Some(p) = self.positions.get_mut(id) {
+            p.y += delta.y;
+        }
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) {
         self.sync(t);
+        let scene = self.scene(t);
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
         if !rect.is_positive() {
             return;
         }
         if self.fit {
-            let mut bounds = Rect::NOTHING;
-            for p in self.positions.values() {
-                bounds.extend_with(*p);
-            }
+            let bounds = scene.bounds().expand(80.0);
             if bounds.is_finite() {
-                let size = bounds.size() + vec2(230.0, 160.0);
-                self.zoom = ((rect.width() - 40.0) / size.x)
-                    .min((rect.height() - 40.0) / size.y)
-                    .clamp(0.15, 1.4);
+                self.zoom = (rect.width() / bounds.width())
+                    .min(rect.height() / bounds.height())
+                    .clamp(0.08, 1.4);
                 self.pan = -bounds.center().to_vec2() * self.zoom;
             }
             self.fit = false;
@@ -101,152 +196,181 @@ impl Graph {
         if response.clicked() {
             self.selected = None;
         }
-        if response.hovered() {
+        if response.contains_pointer() {
             let delta = ui.input(|i| i.smooth_scroll_delta.y);
             if delta != 0.0 {
                 let old = self.zoom;
-                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.12, 3.0);
-                let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
-                let offset = pointer - rect.center();
+                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.08, 3.0);
+                let offset =
+                    ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
                 self.pan = offset - (offset - self.pan) * (self.zoom / old);
             }
         }
-        let zoom = self.zoom;
-        let center = rect.center() + self.pan;
-        let screen = |p: Pos2| center + p.to_vec2() * zoom;
-        let grid = 30.0 * zoom.max(0.65);
-        let mut x = rect.left() + (center.x - rect.left()).rem_euclid(grid);
-        while x < rect.right() {
-            let mut y = rect.top() + (center.y - rect.top()).rem_euclid(grid);
-            while y < rect.bottom() {
-                painter.circle_filled(pos2(x, y), 0.7, Color32::from_rgb(32, 43, 57));
-                y += grid;
-            }
-            x += grid;
-        }
-        let mut parallel: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-        for e in &t.edges {
-            let a = screen(self.positions[&e.from]);
-            let b = screen(self.positions[&e.to]);
-            let dir = (b - a).normalized();
-            let normal = vec2(-dir.y, dir.x);
-            let start = boundary(a, b, zoom);
-            let end = boundary(b, a, zoom);
-            let count = parallel.entry((&e.from, &e.to)).or_default();
-            let offset = normal
-                * (*count as f32 * 22.0 + if e.kind.is_relationship() { 50.0 } else { 0.0 })
-                * zoom;
-            *count += 1;
-            let control = start.lerp(end, 0.5) + offset;
-            let active = self
-                .selected
-                .as_ref()
-                .is_some_and(|s| s == &e.from || s == &e.to);
-            let accent = if e.kind.is_relationship() {
-                Color32::from_rgb(173, 141, 213)
-            } else {
-                TEAL
-            };
-            let color = if active {
-                accent.gamma_multiply(0.8)
-            } else {
-                Color32::from_rgb(53, 72, 91)
-            };
-            let points = if e.from == e.to {
-                [
-                    start,
-                    start + vec2(100.0, -120.0) * zoom,
-                    end + vec2(-100.0, -120.0) * zoom,
-                    end,
-                ]
-            } else if e.kind.is_relationship() && (a.x - b.x).abs() < 150.0 * zoom {
-                // Route VM-to-VM relationships around the column, so an
-                // unrelated intervening VM never appears attached to the edge.
-                let start = a + vec2(105.0, 0.0) * zoom;
-                let end = b + vec2(105.0, 0.0) * zoom;
-                let bend = vec2(135.0 + *count as f32 * 15.0, 0.0) * zoom;
-                [start, start + bend, end + bend, end]
-            } else {
-                [start, control, control, end]
-            };
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                points,
-                false,
-                Color32::TRANSPARENT,
-                Stroke::new(if active { 1.7 } else { 1.0 }, color),
-            ));
-            if e.kind.is_relationship() {
-                let end = points[3];
-                let d = (end - points[2]).normalized();
-                let n = vec2(-d.y, d.x);
-                painter.add(egui::Shape::convex_polygon(
-                    vec![
-                        end,
-                        end - d * 9.0 * zoom + n * 4.0 * zoom,
-                        end - d * 9.0 * zoom - n * 4.0 * zoom,
-                    ],
-                    color,
-                    Stroke::NONE,
+        let view = View {
+            zoom: self.zoom,
+            center: rect.center() + self.pan,
+        };
+        draw_grid(&painter, rect, view);
+        let filter = filter.to_lowercase();
+        let mut focus_request = None;
+        for (id, bounds) in &scene.bands {
+            let node = t.node(id).unwrap();
+            let r = view.rect(*bounds);
+            let focused = self.focused.as_deref() == Some(id);
+            let header = network_header(r, focused, view.zoom);
+            let mut hit = ui.interact(
+                header,
+                ui.id().with((id, "header")),
+                Sense::click_and_drag(),
+            );
+            for (i, edge) in borders(r).into_iter().enumerate() {
+                hit = hit.union(ui.interact(
+                    edge,
+                    ui.id().with((id, "border", i)),
+                    Sense::click_and_drag(),
                 ));
             }
-            let label = pos2(
-                (points[0].x + 3.0 * points[1].x + 3.0 * points[2].x + points[3].x) / 8.0,
-                (points[0].y + 3.0 * points[1].y + 3.0 * points[2].y + points[3].y) / 8.0,
-            );
-            if active || zoom > 0.8 {
-                let r = Rect::from_center_size(
-                    label,
-                    vec2((e.label.len() as f32 * 6.0 + 10.0) * zoom, 20.0 * zoom),
-                );
-                painter.rect_filled(r, 3.0, Color32::from_rgb(11, 17, 26));
-                painter.text(
-                    label,
-                    Align2::CENTER_CENTER,
-                    &e.label,
-                    FontId::monospace(10.0 * zoom),
-                    if active { accent } else { MUTED },
-                );
-                let hover = ui.interact(r, ui.id().with(&e.id), Sense::hover());
-                hover.on_hover_ui(|ui| {
-                    ui.strong(e.kind.label());
-                    ui.label(format!("{} > {}", e.from, e.to));
-                    for f in &e.fields {
-                        ui.label(format!("{}: {}", f.label, f.value));
-                    }
-                });
-            }
-        }
-        let filter = filter.to_lowercase();
-        for n in &t.nodes {
-            let p = screen(self.positions[&n.id]);
-            let r = Rect::from_center_size(p, vec2(210.0, 104.0) * zoom);
-            let hit = ui.interact(r, ui.id().with(&n.id), Sense::click_and_drag());
             if hit.clicked() || hit.drag_started() {
-                self.selected = Some(n.id.clone());
+                self.selected = Some(id.clone());
+            }
+            if hit.double_clicked() {
+                focus_request = Some(id.clone());
             }
             if hit.dragged() {
-                *self.positions.get_mut(&n.id).unwrap() += ui.input(|i| i.pointer.delta()) / zoom;
+                self.move_network(id, ui.input(|i| i.pointer.delta()) / view.zoom);
             }
-            let active = self.selected.as_ref() == Some(&n.id);
-            let dim = !filter.is_empty()
-                && !n.name.to_lowercase().contains(&filter)
-                && !n.kind.label().to_lowercase().contains(&filter);
+            let active = self.selected.as_ref() == Some(id);
+            let related = connected(t, self.selected.as_deref(), id);
+            let dim = !matches_filter(node, &filter)
+                && !layout::members(t, id)
+                    .iter()
+                    .any(|m| t.node(m).is_some_and(|n| matches_filter(n, &filter)));
+            let accent = network_color(id).gamma_multiply(if dim { 0.25 } else { 1.0 });
+            painter.rect(
+                r,
+                6.0,
+                accent.gamma_multiply(if active { 0.09 } else { 0.035 }),
+                Stroke::new(
+                    if active { 2.0 } else { 1.0 },
+                    accent.gamma_multiply(if active || related { 0.9 } else { 0.4 }),
+                ),
+                StrokeKind::Inside,
+            );
+            painter.rect_filled(
+                header,
+                5.0,
+                accent.gamma_multiply(if active { 0.2 } else { 0.10 }),
+            );
+            if node.kind == NodeKind::ExternalNetwork {
+                painter.rect_stroke(
+                    r.shrink(4.0),
+                    4.0,
+                    Stroke::new(1.0, accent.gamma_multiply(0.35)),
+                    StrokeKind::Inside,
+                );
+            }
+            let text_painter = painter.with_clip_rect(header.shrink(4.0));
+            text_painter.text(
+                header.left_top() + vec2(12.0, 10.0) * view.zoom,
+                Align2::LEFT_TOP,
+                ellipsize(
+                    t.short_name(&node.name),
+                    header.width() - 24.0 * view.zoom,
+                    (14.0 * view.zoom).max(10.0),
+                ),
+                FontId::proportional((14.0 * view.zoom).max(10.0)),
+                accent,
+            );
+            let count = layout::members(t, id).len();
+            let nics = t
+                .edges
+                .iter()
+                .filter(|e| e.kind == EdgeKind::Nic && &e.to == id)
+                .count();
+            let label = format!(
+                "{} · {count} VMs · {nics} NICs",
+                if node.kind == NodeKind::ExternalNetwork {
+                    "EXT L2"
+                } else {
+                    "L2"
+                }
+            );
+            text_painter.text(
+                header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
+                Align2::LEFT_BOTTOM,
+                label,
+                FontId::monospace((9.0 * view.zoom).max(7.0)),
+                MUTED,
+            );
+            if !focused {
+                painter.line_segment(
+                    [
+                        view.point(pos2(
+                            bounds.left() + layout::HEADER_WIDTH + 12.0,
+                            bounds.center().y,
+                        )),
+                        view.point(pos2(bounds.right() - 14.0, bounds.center().y)),
+                    ],
+                    Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.35)),
+                );
+            } else if scene.cards.is_empty() {
+                painter.text(
+                    r.center() + vec2(0.0, 20.0),
+                    Align2::CENTER_CENTER,
+                    "No VMs attached to this network",
+                    FontId::proportional(15.0),
+                    MUTED,
+                );
+            }
+            hit.on_hover_ui(|ui| {
+                node_tooltip(ui, node);
+                ui.label(format!("{count} member VMs · {nics} NIC attachments"));
+                for e in t
+                    .edges
+                    .iter()
+                    .filter(|e| e.kind == EdgeKind::Link && &e.from == id)
+                {
+                    if let Some(n) = t.node(&e.to) {
+                        ui.label(format!("Host link: {}", n.name));
+                    }
+                }
+                ui.label("Click to edit · double-click to focus · drag to arrange");
+            });
+        }
+        self.draw_edges(ui, &painter, t, &scene, view);
+        for (id, bounds) in &scene.cards {
+            let n = t.node(id).unwrap();
+            let r = view.rect(*bounds);
+            let hit = ui.interact(r, ui.id().with(id), Sense::click_and_drag());
+            if hit.clicked() || hit.drag_started() {
+                self.selected = Some(id.clone());
+            }
+            if hit.dragged() {
+                let positions = if self.focused.is_some() {
+                    &mut self.focus_positions
+                } else {
+                    &mut self.positions
+                };
+                *positions.get_mut(id).unwrap() += ui.input(|i| i.pointer.delta()) / view.zoom;
+            }
+            let active = self.selected.as_ref() == Some(id);
+            let related = connected(t, self.selected.as_deref(), id);
+            let dim = !matches_filter(n, &filter);
             let accent = color(n.kind).gamma_multiply(if dim { 0.3 } else { 1.0 });
-            draw_node(&painter, r, n.kind, accent, active, zoom);
-            let font = (14.0 * zoom).max(11.0);
-            let max_chars = ((r.width() - 12.0) / (font * 0.55)).max(6.0) as usize;
-            let name = if n.name.chars().count() > max_chars {
-                format!(
-                    "{}...",
-                    n.name.chars().take(max_chars - 3).collect::<String>()
-                )
-            } else {
-                n.name.clone()
-            };
-            painter.text(
-                p + vec2(0.0, 4.0) * zoom,
+            if related {
+                painter.rect_stroke(
+                    r.expand(4.0),
+                    7.0,
+                    Stroke::new(1.0, TEAL.gamma_multiply(0.7)),
+                    StrokeKind::Outside,
+                );
+            }
+            paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
+            let font = (14.0 * view.zoom).max(9.0);
+            painter.with_clip_rect(r).text(
+                r.center() + vec2(0.0, 4.0) * view.zoom,
                 Align2::CENTER_CENTER,
-                name,
+                ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
                 FontId::proportional(font),
                 if dim {
                     MUTED.gamma_multiply(0.4)
@@ -255,21 +379,53 @@ impl Graph {
                 },
             );
             painter.text(
-                p + vec2(0.0, 27.0) * zoom,
+                r.center() + vec2(0.0, 27.0) * view.zoom,
                 Align2::CENTER_CENTER,
-                short_kind(n.kind),
-                FontId::monospace((9.0 * zoom).max(7.5)),
+                paint::short_kind(n.kind),
+                FontId::monospace((9.0 * view.zoom).max(6.0)),
                 accent,
             );
+            hit.on_hover_ui(|ui| node_tooltip(ui, n));
+        }
+        for port in &scene.ports {
+            let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();
+            let n = t.node(&port.network).unwrap();
+            let r = view.rect(port.rect);
+            let c = network_color(&port.network);
+            let active = self.selected.as_ref() == Some(&port.network)
+                || self.selected.as_ref() == Some(&e.from);
+            let local = self.focused.as_ref() == Some(&port.network);
+            let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
+            if hit.clicked() {
+                self.selected = Some(port.network.clone());
+            }
+            if hit.double_clicked() {
+                focus_request = Some(port.network.clone());
+            }
+            painter.rect(
+                r,
+                3.0,
+                c.gamma_multiply(if active { 0.18 } else { 0.07 }),
+                Stroke::new(1.0, c.gamma_multiply(if active { 0.8 } else { 0.3 })),
+                StrokeKind::Inside,
+            );
+            let label = format!(
+                "{} {} {}",
+                e.label,
+                if local { "·" } else { "→" },
+                t.short_name(&n.name)
+            );
+            let font = (10.0 * view.zoom).max(8.0);
+            painter.with_clip_rect(r).text(
+                r.left_center() + vec2(7.0, 0.0),
+                Align2::LEFT_CENTER,
+                ellipsize(&label, r.width() - 14.0, font),
+                FontId::monospace(font),
+                c,
+            );
             hit.on_hover_ui(|ui| {
-                ui.strong(&n.name);
-                ui.label(n.kind.label());
-                for f in &n.fields {
-                    ui.label(format!("{}: {}", f.label, f.value));
-                }
-                if n.resources.is_empty() {
-                    ui.label("Derived reference; edit attachments in the owning VM.");
-                }
+                edge_tooltip(ui, e, t);
+                ui.label("Click to inspect network · double-click to focus");
             });
         }
         if t.nodes.is_empty() {
@@ -281,238 +437,217 @@ impl Graph {
                 MUTED,
             );
         }
+        if let Some(id) = focus_request {
+            self.focus(&id, t);
+        }
     }
-}
-fn boundary(a: Pos2, b: Pos2, z: f32) -> Pos2 {
-    let d = b - a;
-    if d.length_sq() < 1.0 {
-        return a + vec2(0.0, -52.0) * z;
-    }
-    let scale = (105.0 * z / d.x.abs()).min(52.0 * z / d.y.abs());
-    a + d * scale.min(0.4)
-}
-pub fn color(kind: NodeKind) -> Color32 {
-    match kind {
-        NodeKind::Machine => Color32::from_rgb(139, 168, 255),
-        NodeKind::Network => TEAL,
-        NodeKind::ExternalNetwork => Color32::from_rgb(111, 190, 200),
-        NodeKind::Device => Color32::from_rgb(215, 153, 249),
-        NodeKind::Volume => super::AMBER,
-        NodeKind::Interface => Color32::from_rgb(176, 193, 206),
-        NodeKind::Egress => Color32::from_rgb(109, 195, 248),
-        NodeKind::Image => Color32::from_rgb(242, 155, 127),
-        NodeKind::Missing => Color32::from_rgb(255, 114, 131),
-    }
-}
-fn short_kind(k: NodeKind) -> &'static str {
-    match k {
-        NodeKind::Machine => "VIRTUAL MACHINE",
-        NodeKind::Network => "L2 NETWORK",
-        NodeKind::ExternalNetwork => "EXTERNAL L2",
-        NodeKind::Device => "NATIVE DEVICE",
-        NodeKind::Volume => "VOLUME",
-        NodeKind::Interface => "HOST INTERFACE",
-        NodeKind::Egress => "VM EGRESS",
-        NodeKind::Image => "IMAGE BUILD",
-        NodeKind::Missing => "MISSING REFERENCE",
-    }
-}
-fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {
-    let fill = if active {
-        c.gamma_multiply(0.13)
-    } else {
-        Color32::from_rgb(20, 29, 42)
-    };
-    let stroke = Stroke::new(
-        if active { 2.3 } else { 1.2 },
-        c.gamma_multiply(if active { 1.0 } else { 0.65 }),
-    );
-    let poly = |points: Vec<Pos2>| {
-        p.add(egui::Shape::convex_polygon(points, fill, stroke));
-    };
-    match k {
-        NodeKind::Network | NodeKind::ExternalNetwork => {
-            let d = 20.0 * z;
-            poly(vec![
-                r.left_center(),
-                r.left_top() + vec2(d, 0.0),
-                r.right_top() - vec2(d, 0.0),
-                r.right_center(),
-                r.right_bottom() - vec2(d, 0.0),
-                r.left_bottom() + vec2(d, 0.0),
-            ]);
-            if k == NodeKind::ExternalNetwork {
-                p.line_segment(
-                    [
-                        r.left_center() + vec2(7.0 * z, 0.0),
-                        r.left_top() + vec2(24.0 * z, 7.0 * z),
-                    ],
-                    stroke,
-                );
-                p.line_segment(
-                    [
-                        r.right_top() + vec2(-24.0 * z, 7.0 * z),
-                        r.right_center() - vec2(7.0 * z, 0.0),
-                    ],
-                    stroke,
-                );
-            }
-            for i in 0..4 {
-                let q = r.center_top() + vec2((i as f32 - 1.5) * 13.0, 16.0) * z;
-                p.rect_filled(Rect::from_center_size(q, vec2(7.0, 5.0) * z), 1.0, c);
-            }
+
+    fn draw_edges(
+        &self,
+        ui: &mut egui::Ui,
+        p: &egui::Painter,
+        t: &Topology,
+        scene: &Scene,
+        view: View,
+    ) {
+        if self.focused.is_some() {
+            return;
         }
-        NodeKind::Device => {
-            let inner = r.shrink2(vec2(9.0, 0.0) * z);
-            p.rect(inner, 3.0, fill, stroke, StrokeKind::Inside);
-            for i in 0..5 {
-                let y = r.top() + (14.0 + i as f32 * 18.0) * z;
-                for (x, dx) in [(r.left(), 9.0), (r.right(), -9.0)] {
-                    p.line_segment([pos2(x, y), pos2(x + dx * z, y)], stroke);
-                }
-            }
-            p.rect(
-                Rect::from_center_size(r.center_top() + vec2(0.0, 17.0) * z, vec2(14.0, 12.0) * z),
-                1.0,
-                Color32::TRANSPARENT,
-                stroke,
-                StrokeKind::Inside,
-            );
-        }
-        NodeKind::Volume => {
-            let body = Rect::from_min_max(
-                r.left_top() + vec2(0.0, 12.0) * z,
-                r.right_bottom() - vec2(0.0, 12.0) * z,
-            );
-            p.rect_filled(body, 0.0, fill);
-            p.add(egui::Shape::ellipse_filled(
-                r.center_bottom() - vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                fill,
-            ));
-            p.add(egui::Shape::ellipse_stroke(
-                r.center_bottom() - vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                stroke,
-            ));
-            p.line_segment([body.left_top(), body.left_bottom()], stroke);
-            p.line_segment([body.right_top(), body.right_bottom()], stroke);
-            p.add(egui::Shape::ellipse_filled(
-                r.center_top() + vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                Color32::from_rgb(38, 40, 43),
-            ));
-            p.add(egui::Shape::ellipse_stroke(
-                r.center_top() + vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                stroke,
-            ));
-        }
-        NodeKind::Egress => {
-            let body = r.shrink2(vec2(4.0, 8.0) * z);
-            p.rect(
-                body,
-                egui::CornerRadius::same((28.0 * z).min(255.0) as u8),
-                fill,
-                stroke,
-                StrokeKind::Inside,
-            );
-            let a = r.center_top() + vec2(0.0, 15.0) * z;
-            p.arrow(a + vec2(-15.0, 0.0) * z, vec2(30.0, 0.0) * z, stroke);
-        }
-        NodeKind::Interface => {
-            let d = 15.0 * z;
-            poly(vec![
-                r.left_top(),
-                r.right_top() - vec2(d, 0.0),
-                r.right_center(),
-                r.right_bottom() - vec2(d, 0.0),
-                r.left_bottom(),
-            ]);
-            p.line_segment(
-                [
-                    r.center_top() + vec2(-17.0, 17.0) * z,
-                    r.center_top() + vec2(17.0, 17.0) * z,
-                ],
-                stroke,
-            );
-            for x in [-10.0, 0.0, 10.0] {
-                p.line_segment(
-                    [
-                        r.center_top() + vec2(x, 11.0) * z,
-                        r.center_top() + vec2(x, 21.0) * z,
-                    ],
-                    stroke,
-                );
-            }
-        }
-        NodeKind::Image => {
-            p.rect(
-                r.translate(vec2(5.0, -5.0) * z),
-                2.0,
-                fill,
-                stroke,
-                StrokeKind::Inside,
-            );
-            p.rect(r, 2.0, fill, stroke, StrokeKind::Inside);
-            p.line_segment(
-                [
-                    r.center_top() + vec2(-18.0, 17.0) * z,
-                    r.center_top() + vec2(18.0, 17.0) * z,
-                ],
-                stroke,
-            );
-        }
-        _ => {
-            p.rect(r, 5.0, fill, stroke, StrokeKind::Inside);
-            let top = r.center_top() + vec2(0.0, 17.0) * z;
-            if k == NodeKind::Missing {
-                p.text(
-                    top,
-                    Align2::CENTER_CENTER,
-                    "!",
-                    FontId::monospace(17.0 * z),
-                    c,
-                );
+        for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
+            let Some(path) = scene.attachment_path(t, e) else {
+                continue;
+            };
+            let points: Vec<_> = path.into_iter().map(|q| view.point(q)).collect();
+            let active = self
+                .selected
+                .as_ref()
+                .is_some_and(|s| s == &e.from || s == &e.to);
+            let accent = if e.kind.is_relationship() {
+                Color32::from_rgb(173, 141, 213)
             } else {
-                p.rect(
-                    Rect::from_center_size(top, vec2(45.0, 12.0) * z),
-                    2.0,
-                    Color32::TRANSPARENT,
-                    stroke,
-                    StrokeKind::Inside,
-                );
-                p.circle_filled(top + vec2(15.0, 0.0) * z, 2.0 * z, c);
-                p.line_segment(
-                    [top - vec2(16.0, 0.0) * z, top + vec2(5.0, 0.0) * z],
-                    stroke,
-                );
+                MUTED
+            };
+            let c = accent.gamma_multiply(if active { 0.9 } else { 0.25 });
+            p.add(egui::Shape::line(
+                points.clone(),
+                Stroke::new(if active { 1.7 } else { 1.0 }, c),
+            ));
+            if e.kind.is_relationship() {
+                let end = points[points.len() - 1];
+                let d = (end - points[points.len() - 2]).normalized();
+                let n = vec2(-d.y, d.x);
+                p.add(egui::Shape::convex_polygon(
+                    vec![end, end - d * 8.0 + n * 4.0, end - d * 8.0 - n * 4.0],
+                    c,
+                    Stroke::NONE,
+                ));
+            }
+            if active {
+                let longest = points
+                    .windows(2)
+                    .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
+                    .unwrap();
+                edge_label(ui, p, e, t, longest[0].lerp(longest[1], 0.5), accent);
+            }
+        }
+        // Draw active NICs last so their routes remain legible at crossings.
+        let mut nics: Vec<_> = t.edges.iter().filter(|e| e.kind == EdgeKind::Nic).collect();
+        let active = |e: &vmctl_viz_core::Edge| {
+            self.selected
+                .as_ref()
+                .is_some_and(|s| s == &e.from || s == &e.to)
+        };
+        nics.sort_by_key(|e| active(e));
+        for e in nics {
+            let Some(points) = scene.nic_path(t, e) else {
+                continue;
+            };
+            let points = points.map(|q| view.point(q));
+            let active = active(e);
+            let accent = network_color(&e.to);
+            let c = accent.gamma_multiply(if active { 1.0 } else { 0.35 });
+            if active {
+                p.add(egui::Shape::line(
+                    points.to_vec(),
+                    Stroke::new(5.0, Color32::from_rgb(11, 17, 26)),
+                ));
+            }
+            p.add(egui::Shape::line(
+                points.to_vec(),
+                Stroke::new(if active { 1.9 } else { 1.0 }, c),
+            ));
+            let start = points[0];
+            let end = points[3];
+            p.circle_filled(start, 2.5, c);
+            p.circle_filled(
+                end,
+                if active { 4.5 } else { 3.2 },
+                accent.gamma_multiply(if active { 1.0 } else { 0.7 }),
+            );
+            let hit = ui.interact(
+                Rect::from_center_size(end, vec2(16.0, 16.0)),
+                ui.id().with((&e.id, "nic")),
+                Sense::hover(),
+            );
+            hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
+            if active {
+                edge_label(ui, p, e, t, start + vec2(0.0, 11.0), accent);
             }
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn additions_do_not_overlap_or_move_existing_nodes() {
-        let mut doc = vmctl_viz_core::demo().unwrap();
-        let mut g = Graph::default();
-        g.sync(&vmctl_viz_core::manifest::topology(&doc));
-        let before = g.positions.clone();
-        for _ in 0..4 {
-            doc.create(vmctl_viz_core::ResourceKind::Vm).unwrap();
+#[derive(Clone, Copy)]
+struct View {
+    zoom: f32,
+    center: Pos2,
+}
+impl View {
+    fn point(self, p: Pos2) -> Pos2 {
+        self.center + p.to_vec2() * self.zoom
+    }
+    fn rect(self, r: Rect) -> Rect {
+        Rect::from_min_max(self.point(r.min), self.point(r.max))
+    }
+}
+fn network_header(r: Rect, focused: bool, zoom: f32) -> Rect {
+    Rect::from_min_size(
+        r.min,
+        if focused {
+            vec2(r.width(), 68.0 * zoom)
+        } else {
+            vec2(layout::HEADER_WIDTH * zoom, r.height())
+        },
+    )
+}
+fn borders(r: Rect) -> [Rect; 4] {
+    let w = 5.0_f32.min(r.height() / 4.0);
+    [
+        Rect::from_min_max(r.min, pos2(r.right(), r.top() + w)),
+        Rect::from_min_max(pos2(r.left(), r.bottom() - w), r.max),
+        Rect::from_min_max(r.min, pos2(r.left() + w, r.bottom())),
+        Rect::from_min_max(pos2(r.right() - w, r.top()), r.max),
+    ]
+}
+fn connected(t: &Topology, selected: Option<&str>, id: &str) -> bool {
+    selected.is_some_and(|s| {
+        t.edges
+            .iter()
+            .any(|e| (e.from == s && e.to == id) || (e.to == s && e.from == id))
+    })
+}
+fn matches_filter(n: &vmctl_viz_core::Node, filter: &str) -> bool {
+    filter.is_empty()
+        || n.name.to_lowercase().contains(filter)
+        || n.kind.label().to_lowercase().contains(filter)
+}
+fn network_color(id: &str) -> Color32 {
+    const PALETTE: [Color32; 6] = [
+        TEAL,
+        Color32::from_rgb(126, 172, 255),
+        Color32::from_rgb(218, 169, 248),
+        Color32::from_rgb(245, 188, 98),
+        Color32::from_rgb(245, 144, 160),
+        Color32::from_rgb(126, 209, 230),
+    ];
+    let hash = id
+        .bytes()
+        .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+    PALETTE[hash % PALETTE.len()]
+}
+fn ellipsize(text: &str, width: f32, font: f32) -> String {
+    let count = (width / (font * 0.6)).max(3.0) as usize;
+    if text.chars().count() <= count {
+        text.into()
+    } else {
+        format!("{}…", text.chars().take(count - 1).collect::<String>())
+    }
+}
+fn node_tooltip(ui: &mut egui::Ui, n: &vmctl_viz_core::Node) {
+    ui.strong(&n.name);
+    ui.label(n.kind.label());
+    for f in &n.fields {
+        ui.label(format!("{}: {}", f.label, f.value));
+    }
+    if n.resources.is_empty() {
+        ui.label("Derived reference; edit attachments in the owning VM.");
+    }
+}
+fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_viz_core::Edge, t: &Topology) {
+    ui.strong(&e.label);
+    ui.label(format!(
+        "{} → {}",
+        t.node(&e.from).map(|n| n.name.as_str()).unwrap_or(&e.from),
+        t.node(&e.to).map(|n| n.name.as_str()).unwrap_or(&e.to)
+    ));
+    for f in &e.fields {
+        ui.label(format!("{}: {}", f.label, f.value));
+    }
+}
+fn edge_label(
+    ui: &mut egui::Ui,
+    p: &egui::Painter,
+    e: &vmctl_viz_core::Edge,
+    t: &Topology,
+    at: Pos2,
+    c: Color32,
+) {
+    let galley = p.layout_no_wrap(e.label.clone(), FontId::monospace(9.0), c);
+    let rect = Rect::from_center_size(at, galley.size() + vec2(6.0, 4.0));
+    p.rect_filled(rect, 3.0, Color32::from_rgb(11, 17, 26));
+    p.galley(rect.min + vec2(3.0, 2.0), galley, c);
+    ui.interact(rect, ui.id().with((&e.id, "label")), Sense::hover())
+        .on_hover_ui(|ui| edge_tooltip(ui, e, t));
+}
+fn draw_grid(p: &egui::Painter, r: Rect, v: View) {
+    let grid = 30.0 * v.zoom.max(0.65);
+    let mut x = r.left() + (v.center.x - r.left()).rem_euclid(grid);
+    while x < r.right() {
+        let mut y = r.top() + (v.center.y - r.top()).rem_euclid(grid);
+        while y < r.bottom() {
+            p.circle_filled(pos2(x, y), 0.7, Color32::from_rgb(32, 43, 57));
+            y += grid;
         }
-        g.sync(&vmctl_viz_core::manifest::topology(&doc));
-        for (id, p) in before {
-            assert_eq!(g.positions[&id], p);
-        }
-        let positions: Vec<_> = g.positions.values().collect();
-        for (i, a) in positions.iter().enumerate() {
-            for b in &positions[i + 1..] {
-                assert!((a.x - b.x).abs() >= 220.0 || (a.y - b.y).abs() >= 135.0);
-            }
-        }
+        x += grid;
     }
 }

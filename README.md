@@ -32,9 +32,20 @@ to choose one. There is no deployment polling or packet capture.
   with the referencing VM's name; remove that attachment first. **Undo/Redo**
   restore document changes. Ctrl+Z/Ctrl+Y work outside text inputs, which retain
   their own editing shortcuts.
-- Drag nodes, pan the canvas, scroll to zoom, or use **Fit/Layout**. Resource kinds
-  have different geometry, icons, and labels, as well as colors. Hover nodes and
-  connection labels for detail. **YAML preview** shows the current document.
+- The topology flows from VMs at the top, through attached resources, to network
+  bands at the bottom. Machines with shared networks are placed near one another.
+  Each NIC has its own track; a dot marks its attachment to a network band.
+- Click a network's header or border to edit it and highlight its member VMs.
+  Double-click the header, or select **Focus network**, to arrange its members
+  inside a network rectangle. NIC labels beneath each VM preserve its connections
+  to other networks; click a label to inspect that network or double-click to
+  focus it. **All topology** restores the overview's layout and camera.
+- Drag cards or network headers, pan empty canvas, scroll to zoom, or use
+  **Fit/Layout**. Dragging only changes the drawing, never network membership.
+  A focused network's header moves all its member cards together. **Layout**
+  rearranges the current view. Resource kinds have different geometry, icons,
+  and labels, as well as colors. Hover cards, NIC dots, and connection labels
+  for detail. **YAML preview** shows the current document.
 - Set an output path and select **Export YAML** (Ctrl+S). The editor runs
   `vm stack validate -f` on a temporary file in the destination directory, then
   atomically creates the requested file. Existing files are never overwritten.
@@ -52,8 +63,8 @@ so a newer field cannot silently disappear on export.
 | Resource | Visual | Meaning |
 | --- | --- | --- |
 | VM | Server card with a rack icon | Declared machine, without invented runtime values |
-| Network | Hexagonal switch | Owned L2 network; aliases use actual network identity |
-| External network | Double-outline switch | Declared external network or undeclared reference |
+| Network | Selectable band; enclosing rectangle in network focus | Owned L2 network; aliases use actual network identity |
+| External network | Double-outline band or rectangle | Declared external network or undeclared reference |
 | Device | Chip with pins | Native device declaration; edges identify binding/port |
 | Volume | Cylinder | Persistent volume with read/write attachment edges |
 | Image | Stacked sheets | Format 0.1 top-level image build |
@@ -62,6 +73,10 @@ so a newer field cannot silently disappear on export.
 | Missing reference | Red warning card | Incomplete draft reference to fix before export |
 
 NIC slots follow list order. Dependency and power-control edges have arrowheads.
+The overview draws each VM once, including VMs attached to several networks.
+Network focus shows only the selected network's member VMs and their NICs;
+other resources remain accessible in the resource list. Empty networks remain
+selectable, and VMs with no managed NICs remain visible in the overview.
 Image defaults, device package port inventories, host interface availability, and
 runtime addresses are not discovered. The canvas describes declared intent;
 `vmctl` remains the authority for deployment semantics. The demo's package and

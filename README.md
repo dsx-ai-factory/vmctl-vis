@@ -18,6 +18,10 @@ to choose one. There is no deployment polling or packet capture.
 
 ## Editor workflow
 
+- Use **Light mode / Dark mode** at the top right to switch between warm ivory
+  and charcoal [Gruvbox-inspired](https://github.com/morhetz/gruvbox) palettes.
+  Text, controls, and topology colors adapt together, with stronger borders and
+  accents adjusted for contrast. The editor remembers your choice on restart.
 - Use **+ Add resource** for VMs, networks, native devices, volumes, and legacy
   image builds. Click a resource in the list or graph to edit it.
 - Selecting a resource keeps it and its directly connected resources clear while

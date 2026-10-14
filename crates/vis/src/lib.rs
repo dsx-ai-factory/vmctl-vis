@@ -1,21 +1,20 @@
 //! Native stack editor, rendered by egui on eframe's WebGPU backend.
 mod graph;
 mod properties;
+mod theme;
 use anyhow::Result;
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use graph::Graph;
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
     time::{Duration, Instant},
 };
+use theme::Palette;
 use vmctl_viz_core::{
     Document, ResourceId, ResourceKind, Topology, manifest,
     schema::{self, StackConfig},
 };
-const TEAL: Color32 = Color32::from_rgb(77, 218, 191);
-const MUTED: Color32 = Color32::from_rgb(143, 159, 179);
-const AMBER: Color32 = Color32::from_rgb(245, 188, 98);
 
 pub fn run(
     doc: Document,
@@ -47,18 +46,12 @@ pub fn run(
         "vmctl-viz",
         options,
         Box::new(move |cc| {
-            cc.egui_ctx.set_theme(egui::Theme::Dark);
-            let mut style = (*cc.egui_ctx.style_of(egui::Theme::Dark)).clone();
-            style.visuals = egui::Visuals::dark();
-            style.visuals.panel_fill = Color32::from_rgb(18, 25, 36);
-            style.visuals.window_fill = Color32::from_rgb(18, 25, 36);
-            style.visuals.extreme_bg_color = Color32::from_rgb(11, 17, 26);
-            style.visuals.selection.bg_fill = Color32::from_rgb(31, 80, 78);
-            style.visuals.selection.stroke = egui::Stroke::new(1.0, TEAL);
-            style.spacing.item_spacing = egui::vec2(8.0, 7.0);
-            cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
+            theme::install(&cc.egui_ctx);
+            let theme = theme::restore(cc.storage);
+            cc.egui_ctx.set_theme(theme);
             Ok(Box::new(App {
                 doc,
+                theme,
                 graph: Graph::default(),
                 selected: None,
                 rename: String::new(),
@@ -87,6 +80,7 @@ struct WorkResult {
 }
 struct App {
     doc: Document,
+    theme: egui::Theme,
     graph: Graph,
     selected: Option<ResourceId>,
     rename: String,
@@ -165,15 +159,16 @@ impl App {
         });
     }
     fn properties(&mut self, ui: &mut egui::Ui, t: &Topology) {
+        let colors = Palette::of(ui);
         ui.add_space(8.0);
-        ui.label(RichText::new("PROPERTIES").color(TEAL).strong());
+        ui.label(RichText::new("PROPERTIES").color(colors.accent).strong());
         if let Some(id) = self
             .selected
             .clone()
             .filter(|id| self.doc.resource(id).is_some())
         {
             ui.heading(&id.name);
-            ui.label(RichText::new(id.kind.label()).color(MUTED));
+            ui.label(RichText::new(id.kind.label()).color(colors.muted));
             ui.horizontal(|ui| {
                 ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(200.0));
                 if ui
@@ -225,7 +220,7 @@ impl App {
             ui.label(
                 RichText::new("Checked = explicitly set · unchecked = vmctl default")
                     .small()
-                    .color(MUTED),
+                    .color(colors.muted),
             );
             if let Some(mut value) = self.doc.resource(&id) {
                 let schema = self.schema["$defs"][id.kind.schema_name()].clone();
@@ -253,7 +248,7 @@ impl App {
             ui.label("This node is derived from references in the stack. Edit the owning resource to change it.");
         } else {
             ui.heading("Stack settings");
-            ui.label(RichText::new("All resource fields are available in their property forms. Hover ? for schema notes.").color(MUTED));
+            ui.label(RichText::new("All resource fields are available in their property forms. Hover ? for schema notes.").color(colors.muted));
             let mut value = serde_json::to_value(&self.doc.config).expect("typed document");
             let mut schema = self.schema.clone();
             schema["properties"]
@@ -286,7 +281,7 @@ impl App {
                 vmctl_viz_core::NodeKind::Interface,
                 vmctl_viz_core::NodeKind::Egress,
             ] {
-                ui.colored_label(graph::color(kind), kind.label());
+                ui.colored_label(colors.node(kind), kind.label());
             }
             ui.separator();
             ui.label("NIC edges preserve list order. Device edges identify binding and port. Dependency and power edges have arrows.");
@@ -295,7 +290,16 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        theme::save(storage, self.theme);
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let colors = Palette::of(ui);
         let timed_close = self.quit_after.is_some_and(|d| self.started.elapsed() >= d);
         if timed_close {
             self.allow_close = true;
@@ -342,7 +346,11 @@ impl eframe::App for App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("vmctl").size(24.0).strong());
-                ui.label(RichText::new("/ stack editor").size(24.0).color(MUTED));
+                ui.label(
+                    RichText::new("/ stack editor")
+                        .size(24.0)
+                        .color(colors.muted),
+                );
                 ui.separator();
                 ui.label(
                     RichText::new(format!(
@@ -353,10 +361,29 @@ impl eframe::App for App {
                     .size(18.0),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let (label, next_theme) = match self.theme {
+                        egui::Theme::Dark => ("Light mode", egui::Theme::Light),
+                        egui::Theme::Light => ("Dark mode", egui::Theme::Dark),
+                    };
+                    if ui
+                        .add(egui::Button::new(label).min_size(egui::vec2(100.0, 26.0)))
+                        .on_hover_text("Switch between Gruvbox light and dark palettes")
+                        .clicked()
+                    {
+                        self.theme = next_theme;
+                        ui.ctx().set_theme(next_theme);
+                        ui.ctx().request_discard("color theme changed");
+                    }
+                    ui.separator();
                     if ui
                         .add_enabled(
                             self.pending.is_none(),
-                            egui::Button::new("Export YAML").fill(Color32::from_rgb(31, 80, 78)),
+                            egui::Button::new(
+                                RichText::new("Export YAML")
+                                    .color(colors.on_accent)
+                                    .strong(),
+                            )
+                            .fill(colors.accent),
                         )
                         .clicked()
                     {
@@ -383,12 +410,12 @@ impl eframe::App for App {
                 });
             });
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Export to").color(MUTED));
+                ui.label(RichText::new("Export to").color(colors.muted));
                 ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(640.0));
                 ui.label(
                     RichText::new("Creates a new file after validation")
                         .small()
-                        .color(MUTED),
+                        .color(colors.muted),
                 );
             });
             ui.add_space(6.0);
@@ -398,14 +425,21 @@ impl eframe::App for App {
                 if self.pending.is_some() {
                     ui.spinner();
                 }
-                ui.colored_label(if self.status_error { AMBER } else { MUTED }, &self.status);
+                ui.colored_label(
+                    if self.status_error {
+                        colors.red
+                    } else {
+                        colors.muted
+                    },
+                    &self.status,
+                );
             });
             if !t.diagnostics.is_empty() {
                 egui::CollapsingHeader::new(format!("{} topology issues", t.diagnostics.len()))
                     .default_open(true)
                     .show(ui, |ui| {
                         for d in &t.diagnostics {
-                            ui.colored_label(AMBER, d);
+                            ui.colored_label(colors.warning, d);
                         }
                     });
             }
@@ -415,7 +449,7 @@ impl eframe::App for App {
             .min_size(160.0)
             .show(ui, |ui| {
                 ui.add_space(10.0);
-                ui.label(RichText::new("RESOURCES").color(TEAL).strong());
+                ui.label(RichText::new("RESOURCES").color(colors.accent).strong());
                 ui.menu_button("+ Add resource", |ui| {
                     for kind in ResourceKind::ALL {
                         if ui.button(kind.label()).clicked() {
@@ -453,7 +487,7 @@ impl eframe::App for App {
                         ui.label(
                             RichText::new(format!("{} ({})", kind.label(), items.len()))
                                 .small()
-                                .color(MUTED),
+                                .color(colors.muted),
                         );
                         for id in items {
                             if ui
@@ -480,7 +514,7 @@ impl eframe::App for App {
                     });
             });
         let t = manifest::topology(&self.doc);
-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::from_rgb(11,17,26)).inner_margin(14.0)).show(ui,|ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0)).show(ui,|ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.yaml,false,"Topology");ui.selectable_value(&mut self.yaml,true,"YAML preview");
                 if !self.yaml {if ui.button("Fit").clicked(){self.graph.fit=true;}
@@ -488,13 +522,13 @@ impl eframe::App for App {
                     self.graph.controls(ui,&t);}
             });
             if self.yaml {
-                ui.label(RichText::new("Document preview · export preserves path meaning and validates with vmctl").small().color(MUTED));
+                ui.label(RichText::new("Document preview · export preserves path meaning and validates with vmctl").small().color(colors.muted));
                 let mut yaml=vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
                 egui::ScrollArea::both().show(ui,|ui|{ui.add(egui::TextEdit::multiline(&mut yaml).code_editor().desired_width(f32::INFINITY).interactive(false));});
             }else {
-                ui.horizontal_wrapped(|ui| {ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));ui.label(RichText::new(format!("{} resources · {} connections",t.nodes.len(),t.edges.len())).small().color(MUTED));});
-                ui.label(RichText::new(self.graph.hint()).size(11.0).color(MUTED));
-                ui.label(RichText::new("Drag to arrange · drag empty canvas to pan · scroll to zoom · click to edit").size(11.0).color(MUTED));
+                ui.horizontal_wrapped(|ui| {ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));ui.label(RichText::new(format!("{} resources · {} connections",t.nodes.len(),t.edges.len())).small().color(colors.muted));});
+                ui.label(RichText::new(self.graph.hint()).size(11.0).color(colors.muted));
+                ui.label(RichText::new("Drag to arrange · drag empty canvas to pan · scroll to zoom · click to edit").size(11.0).color(colors.muted));
                 let previous=self.graph.selected.clone();self.graph.show(ui,&t,&self.filter);
                 if previous!=self.graph.selected {self.selected=self.graph.selected.as_ref().and_then(|id|t.node(id)).and_then(|n|n.resources.first()).cloned();self.rename=self.selected.as_ref().map(|r|r.name.clone()).unwrap_or_default();self.property_filter.clear();}
             }

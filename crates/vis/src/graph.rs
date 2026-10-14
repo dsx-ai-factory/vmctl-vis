@@ -3,12 +3,11 @@ mod paint;
 #[cfg(test)]
 mod tests;
 
-use super::{MUTED, TEAL};
+use crate::theme::{Palette, tint};
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
 use layout::{Scene, is_network};
-pub use paint::color;
 use std::collections::BTreeMap;
 use vmctl_viz_core::{EdgeKind, NodeKind, Topology};
 
@@ -99,12 +98,13 @@ impl Graph {
     }
 
     pub fn controls(&mut self, ui: &mut egui::Ui, t: &Topology) {
+        let colors = Palette::of(ui);
         if let Some(id) = self.focused.clone() {
             if ui.button("← All topology").clicked() {
                 self.overview();
             }
             if let Some(n) = t.node(&id) {
-                ui.colored_label(TEAL, format!("Network: {}", t.short_name(&n.name)));
+                ui.colored_label(colors.accent, format!("Network: {}", t.short_name(&n.name)));
             }
         } else {
             let network = self
@@ -173,6 +173,7 @@ impl Graph {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) {
+        let colors = Palette::of(ui);
         self.sync(t);
         let scene = self.scene(t);
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
@@ -241,32 +242,35 @@ impl Graph {
             }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
-            let painter = dimmed_painter(&painter, self.selected.is_some() && !active && !related);
             let dim = !matches_filter(node, &filter)
                 && !layout::members(t, id)
                     .iter()
                     .any(|m| t.node(m).is_some_and(|n| matches_filter(n, &filter)));
-            let accent = network_color(id).gamma_multiply(if dim { 0.25 } else { 1.0 });
+            let painter = dimmed_painter(
+                &painter,
+                dim || (self.selected.is_some() && !active && !related),
+            );
+            let accent = colors.network(id);
             painter.rect(
                 r,
                 6.0,
-                accent.gamma_multiply(if active { 0.09 } else { 0.035 }),
+                tint(colors.canvas, accent, if active { 0.07 } else { 0.025 }),
                 Stroke::new(
                     if active { 2.0 } else { 1.0 },
-                    accent.gamma_multiply(if active || related { 0.9 } else { 0.4 }),
+                    accent.gamma_multiply(if active || related { 1.0 } else { 0.7 }),
                 ),
                 StrokeKind::Inside,
             );
             painter.rect_filled(
                 header,
                 5.0,
-                accent.gamma_multiply(if active { 0.2 } else { 0.10 }),
+                tint(colors.canvas, accent, if active { 0.10 } else { 0.05 }),
             );
             if node.kind == NodeKind::ExternalNetwork {
                 painter.rect_stroke(
                     r.shrink(4.0),
                     4.0,
-                    Stroke::new(1.0, accent.gamma_multiply(0.35)),
+                    Stroke::new(1.0, accent.gamma_multiply(0.6)),
                     StrokeKind::Inside,
                 );
             }
@@ -301,7 +305,7 @@ impl Graph {
                 Align2::LEFT_BOTTOM,
                 label,
                 FontId::monospace((9.0 * view.zoom).max(7.0)),
-                MUTED,
+                colors.muted,
             );
             if !focused {
                 painter.line_segment(
@@ -312,7 +316,7 @@ impl Graph {
                         )),
                         view.point(pos2(bounds.right() - 14.0, bounds.center().y)),
                     ],
-                    Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.35)),
+                    Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.6)),
                 );
             } else if scene.cards.is_empty() {
                 painter.text(
@@ -320,7 +324,7 @@ impl Graph {
                     Align2::CENTER_CENTER,
                     "No VMs attached to this network",
                     FontId::proportional(15.0),
-                    MUTED,
+                    colors.muted,
                 );
             }
             hit.on_hover_ui(|ui| {
@@ -356,14 +360,17 @@ impl Graph {
             }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
-            let painter = dimmed_painter(&painter, self.selected.is_some() && !active && !related);
             let dim = !matches_filter(n, &filter);
-            let accent = color(n.kind).gamma_multiply(if dim { 0.3 } else { 1.0 });
+            let painter = dimmed_painter(
+                &painter,
+                dim || (self.selected.is_some() && !active && !related),
+            );
+            let accent = colors.node(n.kind);
             if related {
                 painter.rect_stroke(
                     r.expand(4.0),
                     7.0,
-                    Stroke::new(1.0, TEAL.gamma_multiply(0.7)),
+                    Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
                     StrokeKind::Outside,
                 );
             }
@@ -374,11 +381,7 @@ impl Graph {
                 Align2::CENTER_CENTER,
                 ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
                 FontId::proportional(font),
-                if dim {
-                    MUTED.gamma_multiply(0.4)
-                } else {
-                    Color32::from_rgb(230, 238, 245)
-                },
+                colors.text,
             );
             painter.text(
                 r.center() + vec2(0.0, 27.0) * view.zoom,
@@ -393,7 +396,7 @@ impl Graph {
             let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();
             let n = t.node(&port.network).unwrap();
             let r = view.rect(port.rect);
-            let c = network_color(&port.network);
+            let c = colors.network(&port.network);
             let local = self.focused.as_ref() == Some(&port.network);
             let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
             if hit.clicked() {
@@ -408,8 +411,8 @@ impl Graph {
             painter.rect(
                 r,
                 3.0,
-                c.gamma_multiply(if active { 0.18 } else { 0.07 }),
-                Stroke::new(1.0, c.gamma_multiply(if active { 0.8 } else { 0.3 })),
+                tint(colors.canvas, c, if active { 0.09 } else { 0.035 }),
+                Stroke::new(1.0, c.gamma_multiply(if active { 1.0 } else { 0.65 })),
                 StrokeKind::Inside,
             );
             let label = format!(
@@ -437,7 +440,7 @@ impl Graph {
                 Align2::CENTER_CENTER,
                 "Create a resource to start your stack",
                 FontId::proportional(20.0),
-                MUTED,
+                colors.muted,
             );
         }
         if let Some(id) = focus_request {
@@ -456,6 +459,7 @@ impl Graph {
         if self.focused.is_some() {
             return;
         }
+        let colors = Palette::of(ui);
         for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
             let Some(path) = scene.attachment_path(t, e) else {
                 continue;
@@ -467,11 +471,11 @@ impl Graph {
                 .is_some_and(|s| s == &e.from || s == &e.to);
             let p = dimmed_painter(p, self.selected.is_some() && !active);
             let accent = if e.kind.is_relationship() {
-                Color32::from_rgb(173, 141, 213)
+                colors.purple
             } else {
-                MUTED
+                colors.muted
             };
-            let c = accent.gamma_multiply(if active { 0.9 } else { 0.25 });
+            let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
             p.add(egui::Shape::line(
                 points.clone(),
                 Stroke::new(if active { 1.7 } else { 1.0 }, c),
@@ -509,12 +513,12 @@ impl Graph {
             let points = points.map(|q| view.point(q));
             let active = active(e);
             let p = dimmed_painter(p, self.selected.is_some() && !active);
-            let accent = network_color(&e.to);
-            let c = accent.gamma_multiply(if active { 1.0 } else { 0.35 });
+            let accent = colors.network(&e.to);
+            let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
             if active {
                 p.add(egui::Shape::line(
                     points.to_vec(),
-                    Stroke::new(5.0, Color32::from_rgb(11, 17, 26)),
+                    Stroke::new(5.0, colors.canvas),
                 ));
             }
             p.add(egui::Shape::line(
@@ -593,20 +597,6 @@ fn matches_filter(n: &vmctl_viz_core::Node, filter: &str) -> bool {
         || n.name.to_lowercase().contains(filter)
         || n.kind.label().to_lowercase().contains(filter)
 }
-fn network_color(id: &str) -> Color32 {
-    const PALETTE: [Color32; 6] = [
-        TEAL,
-        Color32::from_rgb(126, 172, 255),
-        Color32::from_rgb(218, 169, 248),
-        Color32::from_rgb(245, 188, 98),
-        Color32::from_rgb(245, 144, 160),
-        Color32::from_rgb(126, 209, 230),
-    ];
-    let hash = id
-        .bytes()
-        .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-    PALETTE[hash % PALETTE.len()]
-}
 fn ellipsize(text: &str, width: f32, font: f32) -> String {
     let count = (width / (font * 0.6)).max(3.0) as usize;
     if text.chars().count() <= count {
@@ -644,20 +634,22 @@ fn edge_label(
     at: Pos2,
     c: Color32,
 ) {
+    let colors = Palette::of(ui);
     let galley = p.layout_no_wrap(e.label.clone(), FontId::monospace(9.0), c);
     let rect = Rect::from_center_size(at, galley.size() + vec2(6.0, 4.0));
-    p.rect_filled(rect, 3.0, Color32::from_rgb(11, 17, 26));
+    p.rect_filled(rect, 3.0, colors.canvas);
     p.galley(rect.min + vec2(3.0, 2.0), galley, c);
     ui.interact(rect, ui.id().with((&e.id, "label")), Sense::hover())
         .on_hover_ui(|ui| edge_tooltip(ui, e, t));
 }
 fn draw_grid(p: &egui::Painter, r: Rect, v: View) {
+    let colors = Palette::for_theme(p.ctx().theme());
     let grid = 30.0 * v.zoom.max(0.65);
     let mut x = r.left() + (v.center.x - r.left()).rem_euclid(grid);
     while x < r.right() {
         let mut y = r.top() + (v.center.y - r.top()).rem_euclid(grid);
         while y < r.bottom() {
-            p.circle_filled(pos2(x, y), 0.7, Color32::from_rgb(32, 43, 57));
+            p.circle_filled(pos2(x, y), 0.7, colors.grid);
             y += grid;
         }
         x += grid;

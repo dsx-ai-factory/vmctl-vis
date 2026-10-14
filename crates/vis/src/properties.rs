@@ -249,7 +249,7 @@ fn edit(
                 ui.label(
                     RichText::new(format!("{n} items · order is preserved"))
                         .small()
-                        .color(super::MUTED),
+                        .color(ui.visuals().weak_text_color()),
                 );
                 for (i, item) in items.iter_mut().enumerate() {
                     ui.push_id(i, |ui| {
@@ -359,11 +359,15 @@ fn edit(
                                 .or_else(|| resolve(field, root).get("description"))
                                 .and_then(Value::as_str)
                             {
-                                ui.label(RichText::new("?").color(super::MUTED))
+                                ui.label(RichText::new("?").color(ui.visuals().weak_text_color()))
                                     .on_hover_text(description);
                             }
                             if !enabled && !required {
-                                ui.label(RichText::new("unset").small().color(super::MUTED));
+                                ui.label(
+                                    RichText::new("unset")
+                                        .small()
+                                        .color(ui.visuals().weak_text_color()),
+                                );
                             }
                         });
                         if (enabled || required)
@@ -457,7 +461,7 @@ fn edit(
                     }
                 });
                 if map.contains_key(&key) {
-                    ui.colored_label(super::AMBER, "That name already exists");
+                    ui.colored_label(ui.visuals().warn_fg_color, "That name already exists");
                 }
                 ui.data_mut(|d| d.insert_temp(id, key));
             }

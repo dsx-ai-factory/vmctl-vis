@@ -1,20 +1,7 @@
-use crate::TEAL;
+use crate::theme::{Palette, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use vmctl_viz_core::NodeKind;
 
-pub fn color(kind: NodeKind) -> Color32 {
-    match kind {
-        NodeKind::Machine => Color32::from_rgb(139, 168, 255),
-        NodeKind::Network => TEAL,
-        NodeKind::ExternalNetwork => Color32::from_rgb(111, 190, 200),
-        NodeKind::Device => Color32::from_rgb(215, 153, 249),
-        NodeKind::Volume => crate::AMBER,
-        NodeKind::Interface => Color32::from_rgb(176, 193, 206),
-        NodeKind::Egress => Color32::from_rgb(109, 195, 248),
-        NodeKind::Image => Color32::from_rgb(242, 155, 127),
-        NodeKind::Missing => Color32::from_rgb(255, 114, 131),
-    }
-}
 pub(super) fn short_kind(k: NodeKind) -> &'static str {
     match k {
         NodeKind::Machine => "VIRTUAL MACHINE",
@@ -29,14 +16,15 @@ pub(super) fn short_kind(k: NodeKind) -> &'static str {
     }
 }
 pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {
+    let colors = Palette::for_theme(p.ctx().theme());
     let fill = if active {
-        c.gamma_multiply(0.13)
+        tint(colors.panel, c, 0.08)
     } else {
-        Color32::from_rgb(20, 29, 42)
+        colors.panel
     };
     let stroke = Stroke::new(
         if active { 2.3 } else { 1.2 },
-        c.gamma_multiply(if active { 1.0 } else { 0.65 }),
+        c.gamma_multiply(if active { 1.0 } else { 0.85 }),
     );
     let poly = |points: Vec<Pos2>| {
         p.add(egui::Shape::convex_polygon(points, fill, stroke));
@@ -111,7 +99,7 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
             p.add(egui::Shape::ellipse_filled(
                 r.center_top() + vec2(0.0, 12.0) * z,
                 vec2(r.width() / 2.0, 12.0 * z),
-                Color32::from_rgb(38, 40, 43),
+                tint(fill, c, 0.08),
             ));
             p.add(egui::Shape::ellipse_stroke(
                 r.center_top() + vec2(0.0, 12.0) * z,

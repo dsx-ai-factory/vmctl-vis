@@ -307,6 +307,7 @@ struct Harness {
     ctx: egui::Context,
     time: f64,
     canvas: Rect,
+    selection_clicked: bool,
 }
 impl Harness {
     fn new() -> Self {
@@ -314,6 +315,7 @@ impl Harness {
             ctx: egui::Context::default(),
             time: 0.0,
             canvas: Rect::NOTHING,
+            selection_clicked: false,
         }
     }
     fn frame(&mut self, g: &mut Graph, t: &Topology, events: Vec<egui::Event>) {
@@ -327,7 +329,7 @@ impl Harness {
         let mut output = self.ctx.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.canvas = ui.available_rect_before_wrap();
-                g.show(ui, t, "");
+                self.selection_clicked = g.show(ui, t, "");
             });
         });
         output.textures_delta.clear();
@@ -354,6 +356,57 @@ impl Harness {
             vec![egui::Event::PointerMoved(p), Self::button(p, true)],
         );
         self.frame(g, t, vec![Self::button(p, false)]);
+    }
+}
+
+#[test]
+fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
+    let t = demo();
+    let mut graph = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut graph, &t);
+    let resource = ResourceId::new(ResourceKind::Vm, "isolated");
+    graph.set_visible(&resource, false);
+    graph.focus("network:admin", &graph.visible_topology(&t));
+    graph.select_resource(Some(&resource), &t);
+    assert!(graph.is_visible(&resource));
+    assert_eq!(graph.selected.as_deref(), Some("vm:isolated"));
+    assert!(graph.focused.is_none());
+    graph.zoom = 0.08;
+    graph.pan = vec2(-9000.0, 5000.0);
+    h.frame(&mut graph, &t, vec![]);
+    let bounds = graph.scene(&t).cards["vm:isolated"];
+    assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
+    assert!(graph.zoom > 1.0);
+    assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
+    assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
+
+    // The camera request is consumed once, so panning remains available.
+    graph.pan += vec2(50.0, 30.0);
+    let pan = graph.pan;
+    h.frame(&mut graph, &t, vec![]);
+    assert_eq!(graph.pan, pan);
+
+    graph.select_resource(Some(&ResourceId::new(ResourceKind::Network, "admin")), &t);
+    h.frame(&mut graph, &t, vec![]);
+    let bounds = graph.scene(&t).bands["network:admin"];
+    assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
+    assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
+    assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
+}
+
+#[test]
+fn graph_clicks_resolve_sidebar_selection_even_when_reselecting_the_same_resource() {
+    let t = demo();
+    let mut graph = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut graph, &t);
+    let resource = ResourceId::new(ResourceKind::Vm, "controller");
+    let point = h.point(&graph, graph.scene(&t).cards["vm:controller"].center());
+    for _ in 0..2 {
+        h.click(&mut graph, &t, point);
+        assert!(h.selection_clicked);
+        assert_eq!(graph.selected_resource(&t, None), Some(resource.clone()));
     }
 }
 

@@ -1,6 +1,7 @@
 //! Native stack editor, rendered by egui on eframe's WebGPU backend.
 mod graph;
 mod properties;
+mod resources;
 mod theme;
 use anyhow::Result;
 use eframe::egui::{self, RichText};
@@ -59,6 +60,7 @@ pub fn run(
                 theme,
                 graph: Graph::default(),
                 selected: None,
+                sidebar_reveal: None,
                 rename: String::new(),
                 filter: String::new(),
                 property_filter: String::new(),
@@ -93,6 +95,7 @@ struct App {
     theme: egui::Theme,
     graph: Graph,
     selected: Option<ResourceId>,
+    sidebar_reveal: Option<ResourceId>,
     rename: String,
     filter: String,
     property_filter: String,
@@ -171,7 +174,7 @@ impl App {
             if self.diagram_format == export::Format::Mermaid {
                 ui.label("Complete topology with connection labels; Mermaid chooses the layout.");
             } else {
-                ui.label("Current layout, network focus, and theme; full drawing beyond the viewport.");
+                ui.label("Current layout, resource visibility, network focus, and theme; full drawing beyond the viewport.");
                 if self.diagram_format == export::Format::Png {
                     ui.add(egui::Slider::new(&mut self.png_scale, 0.25..=4.0).text("PNG scale"));
                 }
@@ -187,12 +190,11 @@ impl App {
     }
 
     fn select(&mut self, id: Option<ResourceId>, topology: &Topology) {
+        if id.is_some() {
+            self.yaml = false;
+        }
         self.rename = id.as_ref().map(|r| r.name.clone()).unwrap_or_default();
-        self.graph.selected = id
-            .as_ref()
-            .and_then(|id| topology.nodes.iter().find(|n| n.resources.contains(id)))
-            .map(|n| n.id.clone());
-        self.graph.reveal_selection(topology);
+        self.graph.select_resource(id.as_ref(), topology);
         self.selected = id;
         self.property_filter.clear();
     }
@@ -262,6 +264,7 @@ impl App {
                 {
                     match self.doc.rename(&id, &self.rename) {
                         Ok(next) => {
+                            self.graph.remap_resource(&id, &next);
                             let next_topology = manifest::topology(&self.doc);
                             if let (Some(old), Some(new)) = (
                                 t.nodes.iter().find(|n| n.resources.contains(&id)),
@@ -534,38 +537,30 @@ impl eframe::App for App {
                     }
                 });
                 if ui
-                    .selectable_label(
-                        self.selected.is_none() && self.graph.selected.is_none(),
-                        "Stack settings",
+                    .add_sized(
+                        [ui.available_width(), 30.0],
+                        egui::Button::selectable(
+                            self.selected.is_none() && self.graph.selected.is_none(),
+                            (),
+                        )
+                        .left_text("Stack settings")
+                        .stroke(egui::Stroke::NONE)
+                        .truncate(),
                     )
                     .clicked()
                 {
                     self.select(None, &t);
                 }
                 ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    let resources = self.doc.resources();
-                    for kind in ResourceKind::ALL {
-                        let items: Vec<_> = resources.iter().filter(|r| r.kind == kind).collect();
-                        if items.is_empty() {
-                            continue;
-                        }
-                        ui.label(
-                            RichText::new(format!("{} ({})", kind.label(), items.len()))
-                                .small()
-                                .color(colors.muted),
-                        );
-                        for id in items {
-                            if ui
-                                .selectable_label(self.selected.as_ref() == Some(id), &id.name)
-                                .clicked()
-                            {
-                                self.select(Some(id.clone()), &t);
-                            }
-                        }
-                        ui.add_space(8.0);
-                    }
-                });
+                if let Some(id) = resources::show(
+                    ui,
+                    &self.doc.resources(),
+                    self.selected.as_ref(),
+                    &mut self.sidebar_reveal,
+                    &mut self.graph,
+                ) {
+                    self.select(Some(id), &t);
+                }
             });
         let t = manifest::topology(&self.doc);
         egui::Panel::right("properties")
@@ -580,6 +575,7 @@ impl eframe::App for App {
                     });
             });
         let t = manifest::topology(&self.doc);
+        let t = self.graph.visible_topology(&t);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0))
             .show(ui, |ui| {
@@ -611,11 +607,13 @@ impl eframe::App for App {
                         ui.label(RichText::new(format!("{} resources · {} connections", t.nodes.len(), t.edges.len())).small().color(colors.muted));
                     });
                     let previous = self.graph.selected.clone();
-                    self.graph.show(ui, &t, &self.filter);
-                    if previous != self.graph.selected {
-                        self.selected = self.graph.selected.as_ref().and_then(|id| t.node(id)).and_then(|n| n.resources.first()).cloned();
+                    let selection_clicked = self.graph.show(ui, &t, &self.filter);
+                    if selection_clicked || previous != self.graph.selected {
+                        self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
+                        self.sidebar_reveal = self.selected.clone();
                         self.rename = self.selected.as_ref().map(|r| r.name.clone()).unwrap_or_default();
                         self.property_filter.clear();
+                        ui.ctx().request_repaint();
                     }
                 }
             });

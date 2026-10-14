@@ -136,9 +136,12 @@ impl Graph {
     }
 
     fn svg(&self, t: &Topology, options: Options) -> Result<String> {
+        let visible = self.visible_topology(t);
+        let t = &visible;
         let mut graph = self.clone();
         graph.sync(t);
         graph.selected = None;
+        graph.reveal = None;
         let scene = graph.scene(t);
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
@@ -269,6 +272,7 @@ mod tests {
         g.zoom = 0.08;
         g.pan = vec2(8000.0, -2000.0);
         g.selected = Some(t.nodes[0].id.clone());
+        g.reveal_selection(&t);
         assert_eq!(original, g.svg(&t, Options::default()).unwrap());
         let moved = t
             .nodes
@@ -317,6 +321,30 @@ mod tests {
         t.nodes[0].name = "<&\"\nUnicode λ".into();
         let source = Graph::default().svg(&t, Options::default()).unwrap();
         usvg::roxmltree::Document::parse(&source).unwrap();
+    }
+
+    #[test]
+    fn svg_respects_resource_visibility_and_restores_hidden_resources() {
+        let t = demo();
+        let mut graph = Graph::default();
+        let resource =
+            vmctl_viz_core::ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "controller");
+        let labels = |source: &str| {
+            usvg::roxmltree::Document::parse(source)
+                .unwrap()
+                .descendants()
+                .filter(|n| n.has_tag_name("text"))
+                .filter_map(|n| n.text())
+                .collect::<String>()
+        };
+        let original = graph.svg(&t, Options::default()).unwrap();
+        assert!(labels(&original).contains("controller"));
+        graph.set_visible(&resource, false);
+        let hidden = graph.svg(&t, Options::default()).unwrap();
+        assert!(!labels(&hidden).contains("controller"));
+        assert!(labels(&hidden).contains("worker-01"));
+        graph.set_visible(&resource, true);
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
     }
 
     #[test]

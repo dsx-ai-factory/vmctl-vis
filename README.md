@@ -24,6 +24,12 @@ to choose one. There is no deployment polling or packet capture.
   accents adjusted for contrast. The editor remembers your choice on restart.
 - Use **+ Add resource** for VMs, networks, native devices, volumes, and legacy
   image builds. Click a resource in the list or graph to edit it.
+- Click a resource section's heading to collapse or expand it. Each resource's
+  checkbox shows or hides it in the topology and recalculates the layout. Hidden
+  resources remain in the sidebar so they can be shown again; the YAML is unchanged.
+- Clicking a sidebar resource shows, centers, and zooms to it in the graph.
+  Clicking a graph resource selects its sidebar row, expands its section, and
+  scrolls the row into view.
 - Selecting a resource keeps it and its directly connected resources clear while
   fading unrelated resources and connections. Click empty canvas to clear the
   selection and restore the full topology's brightness.

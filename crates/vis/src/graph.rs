@@ -3,21 +3,25 @@ mod layout;
 mod paint;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;
 
 use crate::theme::{Palette, tint};
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2,
 };
 use layout::{Scene, is_network};
-use std::collections::BTreeMap;
-use vmctl_viz_core::{EdgeKind, NodeKind, Topology};
+use std::collections::{BTreeMap, BTreeSet};
+use vmctl_viz_core::{EdgeKind, NodeKind, ResourceId, Topology};
 
 #[derive(Clone)]
 pub struct Graph {
+    hidden: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
     focus_positions: BTreeMap<String, Pos2>,
     focused: Option<String>,
     overview_camera: Option<(f32, Vec2)>,
+    reveal: Option<String>,
     pub selected: Option<String>,
     pub fit: bool,
     zoom: f32,
@@ -27,10 +31,12 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
+            hidden: BTreeSet::new(),
             positions: BTreeMap::new(),
             focus_positions: BTreeMap::new(),
             focused: None,
             overview_camera: None,
+            reveal: None,
             selected: None,
             fit: true,
             zoom: 1.0,
@@ -40,6 +46,63 @@ impl Default for Graph {
 }
 
 impl Graph {
+    pub fn is_visible(&self, id: &ResourceId) -> bool {
+        !self.hidden.contains(id)
+    }
+
+    pub fn set_visible(&mut self, id: &ResourceId, visible: bool) {
+        let changed = if visible {
+            self.hidden.remove(id)
+        } else {
+            self.hidden.insert(id.clone())
+        };
+        if changed {
+            // Visibility changes reflow both views, including manually placed cards.
+            self.positions.clear();
+            self.focus_positions.clear();
+            self.overview_camera = None;
+            self.fit = true;
+        }
+    }
+
+    pub fn remap_resource(&mut self, old: &ResourceId, new: &ResourceId) {
+        if self.hidden.remove(old) {
+            self.hidden.insert(new.clone());
+        }
+    }
+
+    pub fn visible_topology(&self, t: &Topology) -> Topology {
+        let mut visible = t.clone();
+        if self.hidden.is_empty() {
+            return visible;
+        }
+        // Derived nodes follow their remaining connections. In particular, a host
+        // interface may be shared by several networks but record only one owner.
+        let derived = |n: &vmctl_viz_core::Node| {
+            n.resources.is_empty()
+                || matches!(
+                    n.kind,
+                    NodeKind::Interface | NodeKind::Egress | NodeKind::Missing
+                )
+        };
+        visible
+            .nodes
+            .retain(|n| derived(n) || n.resources.iter().any(|id| self.is_visible(id)));
+        let ids: BTreeSet<_> = visible.nodes.iter().map(|n| n.id.as_str()).collect();
+        visible
+            .edges
+            .retain(|e| ids.contains(e.from.as_str()) && ids.contains(e.to.as_str()));
+        let connected: BTreeSet<_> = visible
+            .edges
+            .iter()
+            .flat_map(|e| [e.from.as_str(), e.to.as_str()])
+            .collect();
+        visible
+            .nodes
+            .retain(|n| !derived(n) || connected.contains(n.id.as_str()));
+        visible
+    }
+
     pub fn remap(&mut self, old: &str, new: &str) {
         if old != new {
             for positions in [&mut self.positions, &mut self.focus_positions] {
@@ -90,6 +153,48 @@ impl Graph {
         }
     }
 
+    pub fn select_resource(&mut self, id: Option<&ResourceId>, t: &Topology) {
+        if let Some(id) = id {
+            self.set_visible(id, true);
+        }
+        let visible = self.visible_topology(t);
+        self.selected = id
+            .and_then(|id| visible.nodes.iter().find(|n| n.resources.contains(id)))
+            .map(|n| n.id.clone());
+        self.reveal_selection(&visible);
+    }
+
+    pub fn selected_resource(
+        &self,
+        t: &Topology,
+        current: Option<&ResourceId>,
+    ) -> Option<ResourceId> {
+        let node = self.selected.as_ref().and_then(|id| t.node(id))?;
+        let owner = |node: &vmctl_viz_core::Node| {
+            current
+                .filter(|id| node.resources.contains(id) && self.is_visible(id))
+                .cloned()
+                .or_else(|| {
+                    node.resources
+                        .iter()
+                        .find(|id| self.is_visible(id))
+                        .cloned()
+                })
+        };
+        owner(node).or_else(|| {
+            if node.kind != NodeKind::Interface {
+                return None;
+            }
+            // Shared host interfaces can record a hidden owner. Find the visible
+            // declaration attached to the derived node instead.
+            t.edges
+                .iter()
+                .filter(|e| e.to == node.id)
+                .filter_map(|e| t.node(&e.from))
+                .find_map(owner)
+        })
+    }
+
     pub fn reveal_selection(&mut self, t: &Topology) {
         if let (Some(network), Some(selected)) = (&self.focused, &self.selected)
             && network != selected
@@ -97,9 +202,11 @@ impl Graph {
         {
             self.overview();
         }
+        self.reveal = self.selected.clone();
     }
 
     pub fn controls(&mut self, ui: &mut egui::Ui, t: &Topology) {
+        self.sync(t);
         let colors = Palette::of(ui);
         if let Some(id) = self.focused.clone() {
             if ui.button("← All topology").clicked() {
@@ -166,29 +273,39 @@ impl Graph {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) {
-        self.show_canvas(ui, t, filter, true);
+    /// Returns true when the user selects a resource or clears the selection.
+    pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) -> bool {
+        self.show_canvas(ui, t, filter, true)
     }
 
-    fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) {
+    fn frame_bounds(&mut self, viewport: Rect, bounds: Rect) {
+        if bounds.is_finite() {
+            self.zoom = (viewport.width() / bounds.width())
+                .min(viewport.height() / bounds.height())
+                .clamp(0.08, 1.4);
+            self.pan = -bounds.center().to_vec2() * self.zoom;
+        }
+    }
+
+    fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) -> bool {
         let colors = Palette::of(ui);
         self.sync(t);
         let scene = self.scene(t);
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
         if !rect.is_positive() {
-            return;
+            return false;
         }
         if self.fit {
-            let bounds = scene.bounds().expand(80.0);
-            if bounds.is_finite() {
-                self.zoom = (rect.width() / bounds.width())
-                    .min(rect.height() / bounds.height())
-                    .clamp(0.08, 1.4);
-                self.pan = -bounds.center().to_vec2() * self.zoom;
-            }
+            self.frame_bounds(rect, scene.bounds().expand(80.0));
             self.fit = false;
         }
+        if let Some(id) = self.reveal.take()
+            && let Some(bounds) = scene.cards.get(&id).or_else(|| scene.bands.get(&id))
+        {
+            self.frame_bounds(rect, bounds.expand(60.0));
+        }
+        let mut selection_clicked = response.clicked();
         if response.dragged() {
             self.pan += ui.input(|i| i.pointer.delta());
         }
@@ -232,6 +349,7 @@ impl Graph {
                 ));
             }
             if hit.clicked() || hit.drag_started() {
+                selection_clicked = true;
                 self.selected = Some(id.clone());
             }
             if hit.double_clicked() {
@@ -248,7 +366,7 @@ impl Graph {
                     .any(|m| t.node(m).is_some_and(|n| matches_filter(n, &filter)));
             let painter = dimmed_painter(
                 &painter,
-                dim || (self.selected.is_some() && !active && !related),
+                (dim && !active) || (self.selected.is_some() && !active && !related),
             );
             let accent = colors.network(id);
             painter.rect(
@@ -348,6 +466,7 @@ impl Graph {
             let r = view.rect(*bounds);
             let hit = ui.interact(r, ui.id().with(id), Sense::click_and_drag());
             if hit.clicked() || hit.drag_started() {
+                selection_clicked = true;
                 self.selected = Some(id.clone());
             }
             if hit.dragged() {
@@ -363,7 +482,7 @@ impl Graph {
             let dim = !matches_filter(n, &filter);
             let painter = dimmed_painter(
                 &painter,
-                dim || (self.selected.is_some() && !active && !related),
+                (dim && !active) || (self.selected.is_some() && !active && !related),
             );
             let accent = colors.node(n.kind);
             if related {
@@ -400,6 +519,7 @@ impl Graph {
             let local = self.focused.as_ref() == Some(&port.network);
             let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
             if hit.clicked() {
+                selection_clicked = true;
                 self.selected = Some(port.network.clone());
             }
             if hit.double_clicked() {
@@ -446,6 +566,7 @@ impl Graph {
         if let Some(id) = focus_request {
             self.focus(&id, t);
         }
+        selection_clicked
     }
 
     fn draw_edges(

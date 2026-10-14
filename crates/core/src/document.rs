@@ -240,12 +240,17 @@ impl Document {
                     }
                 }
                 ResourceKind::Network => {
-                    if id.name != "default"
-                        && let Some(nics) = &mut vm.nics
-                    {
-                        for nic in nics {
-                            if nic.network == id.name {
-                                nic.network = new_name.into();
+                    if id.name != "default" {
+                        if let Some(nics) = &mut vm.nics {
+                            for nic in nics {
+                                if nic.network == id.name {
+                                    nic.network = new_name.into();
+                                }
+                            }
+                        }
+                        for binding in vm.devices.values_mut() {
+                            if binding.network.as_deref() == Some(&id.name) {
+                                binding.network = Some(new_name.into());
                             }
                         }
                     }
@@ -285,10 +290,14 @@ impl Document {
                 }
                 ResourceKind::Network => {
                     id.name != "default"
-                        && vm
+                        && (vm
                             .nics
                             .as_ref()
                             .is_some_and(|n| n.iter().any(|n| n.network == id.name))
+                            || vm
+                                .devices
+                                .values()
+                                .any(|b| b.network.as_deref() == Some(&id.name)))
                 }
                 ResourceKind::Device => vm.devices.values().any(|b| b.source == id.name),
                 ResourceKind::Volume => vm.volumes.iter().any(|b| b.source == id.name),

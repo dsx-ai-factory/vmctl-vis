@@ -146,7 +146,7 @@ impl Graph {
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
         if graph.focused.is_none() {
-            for edge in &t.edges {
+            for edge in t.edges.iter().filter(|e| graph.edge_visible(e.kind)) {
                 if let Some(path) = scene.attachment_path(t, edge) {
                     for point in path {
                         bounds.extend_with(point);
@@ -300,6 +300,59 @@ mod tests {
         assert!(text.contains("NIC"));
         assert!(!text.contains("Host interface"));
         assert_eq!(g.focused.as_deref(), Some(network.id.as_str()));
+    }
+
+    #[test]
+    fn hiding_network_links_preserves_resources_layout_and_other_connections() {
+        let t = demo();
+        let mut graph = Graph::default();
+        graph.sync(&t);
+        let positions = graph.positions.clone();
+        let visible = graph.svg(&t, Options::default()).unwrap();
+        graph.show_network_links = false;
+        let hidden = graph.svg(&t, Options::default()).unwrap();
+        let xml = usvg::roxmltree::Document::parse(&hidden).unwrap();
+        let paths = xml
+            .descendants()
+            .filter(|n| n.has_tag_name("polyline"))
+            .count();
+        let attachments = t
+            .edges
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    crate::graph::EdgeKind::Device
+                        | crate::graph::EdgeKind::Volume
+                        | crate::graph::EdgeKind::Dependency
+                        | crate::graph::EdgeKind::Power
+                        | crate::graph::EdgeKind::Image
+                )
+            })
+            .count();
+        assert!(attachments > 0);
+        assert_eq!(
+            paths, attachments,
+            "only non-network connections should be drawn"
+        );
+        let text = xml
+            .descendants()
+            .filter(|n| n.has_tag_name("text"))
+            .filter_map(|n| n.text())
+            .collect::<String>();
+        let original_xml = usvg::roxmltree::Document::parse(&visible).unwrap();
+        let original_text = original_xml
+            .descendants()
+            .filter(|n| n.has_tag_name("text"))
+            .filter_map(|n| n.text())
+            .collect::<String>();
+        assert_eq!(
+            text, original_text,
+            "all resource labels and membership counts must remain visible"
+        );
+        assert_eq!(graph.positions, positions);
+        graph.show_network_links = true;
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), visible);
     }
 
     #[test]

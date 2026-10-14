@@ -36,6 +36,79 @@ fn legacy_images_and_string_unions_round_trip() {
     );
 }
 #[test]
+fn native_device_uplinks_round_trip_and_appear_in_topology() {
+    let yaml = include_str!("fixtures/native-uplinks.yaml");
+    let config = from_yaml(yaml).unwrap();
+    let exported = vmctl_viz_core::document_yaml(&config).unwrap();
+    assert_eq!(
+        serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml).unwrap(),
+        serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&exported).unwrap()
+    );
+    let t = manifest::topology(&Document::new(config, PathBuf::from("/lab")));
+    t.validate().unwrap();
+    let uplinks: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == vmctl_viz_core::EdgeKind::Nic)
+        .collect();
+    assert_eq!(uplinks.len(), 3);
+    assert_eq!(
+        uplinks.iter().filter(|e| e.to == "network:fabric").count(),
+        2
+    );
+    assert!(
+        uplinks
+            .iter()
+            .all(|e| e.from == "vm:dpu" && !e.label.starts_with("NIC "))
+    );
+    let primary = uplinks
+        .iter()
+        .find(|e| e.id == "device-nic:dpu:primary")
+        .unwrap();
+    assert!(
+        primary
+            .fields
+            .iter()
+            .any(|f| f.label == "Device" && f.value == "built")
+    );
+    assert!(
+        primary
+            .fields
+            .iter()
+            .any(|f| f.label == "Port" && f.value == "dpu")
+    );
+    assert_eq!(
+        t.node("network:outside").unwrap().kind,
+        vmctl_viz_core::NodeKind::ExternalNetwork
+    );
+}
+#[test]
+fn native_device_uplinks_participate_in_network_edits() {
+    let config = from_yaml(include_str!("fixtures/native-uplinks.yaml")).unwrap();
+    let mut doc = Document::new(config, PathBuf::from("/lab"));
+    let before = doc.config.clone();
+    let id = ResourceId::new(ResourceKind::Network, "uplink");
+    assert!(doc.delete(&id).is_err());
+    let renamed = doc.rename(&id, "renamed").unwrap();
+    let vm = doc
+        .resource(&ResourceId::new(ResourceKind::Vm, "dpu"))
+        .unwrap();
+    assert_eq!(vm["devices"]["primary"]["network"], "renamed");
+    assert_eq!(vm["devices"]["secondary"]["network"], "renamed");
+    assert_eq!(vm["devices"]["external"]["network"], "outside");
+    assert!(doc.delete(&renamed).is_err());
+    doc.undo();
+    assert_eq!(doc.config, before);
+}
+#[test]
+fn nic_slot_editor_accepts_the_33_port_tor() {
+    let schema = json_schema();
+    assert_eq!(
+        schema["$defs"]["VmConfig"]["properties"]["max_nic_slots"]["maximum"],
+        33
+    );
+}
+#[test]
 fn unknown_fields_bad_unions_and_coerced_strings_are_rejected() {
     for yaml in [
         "name: test\nfuture: 1",
@@ -44,6 +117,9 @@ fn unknown_fields_bad_unions_and_coerced_strings_are_rejected() {
         "vms: {host: {image: tag, env: {KEY: {value: x, valueFrom: {env: HOST}}}}}",
         "vms: {host: {image: tag, env: {KEY: {value: true}}}}",
         "devices: {device: {image: a, build: .}}",
+        "devices: {device: {image: a, parameters: {num_vfs: 16}}}",
+        "devices: {device: {build: ., parameters: {enabled: true}}}",
+        "vms: {host: {image: tag, devices: {nic: {source: a, port: dpu, network: true}}}}",
         "version: 0.6",
         "name: a\n---\nname: b",
         "vms: {host: {image: tag, firmware: {image: fw, typo: x}}}",

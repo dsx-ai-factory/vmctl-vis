@@ -1,0 +1,21 @@
+version: '0.6'
+name: native-uplinks
+networks:
+  uplink: {name: fabric, mtu: 9216}
+devices:
+  built:
+    build: ./device
+    parameters: {num_vfs: '16', mac: '02:00:00:01:00:02'}
+  packaged:
+    image: library/mlx5:latest
+    parameters: {num_vfs: '8'}
+vms:
+  dpu:
+    image: lab/dpu
+    hugetlb_backed: true
+    max_nic_slots: 33
+    nics: []
+    devices:
+      primary: {source: built, port: dpu, network: uplink, pci_address: '0000:03:00.0'}
+      secondary: {source: built, port: dpu-b, network: uplink}
+      external: {source: packaged, port: dpu, network: outside}

@@ -48,6 +48,14 @@ to choose one. There is no deployment polling or packet capture.
 - The topology flows from VMs at the top, through attached resources, to network
   bands at the bottom. Machines with shared networks are placed near one another.
   Each NIC has its own track; a dot marks its attachment to a network band.
+  Exit points and routing lanes follow destination bands from top to bottom,
+  updating when bands move. NIC numbers retain their configuration order.
+  Native device uplinks also appear as network connections, labeled with their
+  binding and port. Network rename and deletion checks include these attachments.
+- Uncheck **Network links** beside **Layout** to hide network and egress lines
+  while keeping resource cards, network bands, and other connections visible.
+  Network links start enabled on every launch. Checking the box restores the
+  same layout after hiding them during a session.
 - Click a network's header or border to edit it and highlight its member VMs.
   Double-click the header, or select **Focus network**, to arrange its members
   inside a network rectangle. NIC labels beneath each VM preserve its connections
@@ -66,7 +74,7 @@ to choose one. There is no deployment polling or packet capture.
   when exporting to another directory. Validation errors leave the draft intact.
 - Use **Export diagram…** in the topology toolbar to save **SVG**, **PNG**, or
   **Mermaid** (`.mmd`/`.mermaid`). SVG and PNG include the full current drawing,
-  preserving dragged positions, network focus, and the color theme. Camera zoom,
+  preserving dragged positions, link visibility, network focus, and the color theme. Camera zoom,
   selection fading, search highlighting, and the dot grid are omitted. SVG text
   is converted to vector outlines for portable viewing. PNG defaults to 2× scale
   (adjustable from 0.25× to 4×, limited to 64 megapixels).
@@ -132,8 +140,10 @@ is its local-only `stack validate` command. Validation has a configurable deadli
   interaction, and native window.
 - `crates/cli`: file/demo/new document selection and headless commands.
 
-The initial schema mirrors vmctl formats **0.1–0.6**, checked against vmctl commit
-`2913a371e6cacdd87382cd9c13180df537da7cf3`. `schema.rs` is the single source for
+The schema mirrors vmctl formats **0.1–0.6**, initially checked against vmctl commit
+`2913a371e6cacdd87382cd9c13180df537da7cf3`, with device parameters, native device
+network attachments, hugepage backing, and 33 NIC slots supported from
+`nico-netris-demo` at `976cb198`. `schema.rs` is the single source for
 Rust deserialization and the property UI. `vm stack validate` checks cross-field,
 format, path, probe-provider, and reference rules before export. Syntactically
 well-typed but semantically incomplete drafts can be edited before validation.
@@ -147,13 +157,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 VMCTL_BIN=/path/to/vm cargo test -p vmctl-viz-core --test editor -- --include-ignored
 cargo run -- --demo --quit-after 5    # native renderer smoke test
-python3 scripts/check_schema.py ../vmctl  # optional upstream field-coverage check
+python3 scripts/check_schema.py /path/to/vmctl  # use the compatible branch above
 ```
 
 Tests cover full-schema round trips, unknown-field rejection, union forms,
 version-specific NIC defaults, network aliases, device/volume/dependency edges,
 missing references, CRUD/rename/undo, moved export paths, and failed/no-clobber
 exports. The opt-in test exports through real vmctl and compares topology with its
-normalized output. The schema coverage script compares 77 YAML fields across 19
+normalized output. The schema coverage script compares 80 YAML fields across 19
 upstream Go structs plus the custom probe mapping. See [architecture](docs/architecture.md) for boundaries and
 remaining prototype work.

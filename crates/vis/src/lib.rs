@@ -174,7 +174,7 @@ impl App {
             if self.diagram_format == export::Format::Mermaid {
                 ui.label("Complete topology with connection labels; Mermaid chooses the layout.");
             } else {
-                ui.label("Current layout, resource visibility, network focus, and theme; full drawing beyond the viewport.");
+                ui.label("Current layout, resource and link visibility, network focus, and theme; full drawing beyond the viewport.");
                 if self.diagram_format == export::Format::Png {
                     ui.add(egui::Slider::new(&mut self.png_scale, 0.25..=4.0).text("PNG scale"));
                 }

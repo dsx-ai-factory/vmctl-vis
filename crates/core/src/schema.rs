@@ -112,8 +112,14 @@ object!(NetworkOptions {
     #[serde(rename = "forward-lldp", skip_serializing_if = "Option::is_none")]
     forward_lldp: Option<bool>
 });
-object!(DeviceBuild { build: String });
-object!(DeviceImage { image: String });
+object!(DeviceBuild {
+    build: String,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] parameters: BTreeMap<String,String>,
+});
+object!(DeviceImage {
+    image: String,
+    #[serde(default,skip_serializing_if="BTreeMap::is_empty")] parameters: BTreeMap<String,String>,
+});
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum DeviceConfig {
@@ -127,6 +133,8 @@ object!(VolumeConfig {
 object!(VolumeBinding { source: String, #[serde(skip_serializing_if="Option::is_none")] read_only: Option<bool> });
 object!(DeviceBinding {
     source: String, port: String,
+    /// Managed network attached through this native device port.
+    #[serde(skip_serializing_if="Option::is_none")] network: Option<String>,
     #[serde(skip_serializing_if="Option::is_none")] pci_address: Option<String>,
     #[serde(default,skip_serializing_if="Vec::is_empty")] lifecycle: Vec<Lifecycle>,
 });
@@ -214,9 +222,10 @@ object!(#[derive(Default)] VmConfig {
     /// Local firmware path, or OCI firmware image in formats 0.5+.
     #[serde(skip_serializing_if="Option::is_none")] firmware: Option<Firmware>,
     #[serde(skip_serializing_if="Option::is_none")] cpus: Option<u32>,
+    #[serde(skip_serializing_if="Option::is_none")] hugetlb_backed: Option<bool>,
     #[serde(skip_serializing_if="Option::is_none")] memory_mib: Option<u64>,
     #[serde(skip_serializing_if="Option::is_none")]
-    #[schemars(range(min=1,max=16))] max_nic_slots: Option<u8>,
+    #[schemars(range(min=1,max=33))] max_nic_slots: Option<u8>,
     /// Unset = one default NIC. Set to [] = zero NICs in format 0.6.
     /// List order determines NIC slots; use Up/Down to reorder.
     #[serde(skip_serializing_if="Option::is_none")] nics: Option<Vec<Nic>>,

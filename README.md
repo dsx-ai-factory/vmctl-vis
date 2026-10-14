@@ -20,6 +20,9 @@ to choose one. There is no deployment polling or packet capture.
 
 - Use **+ Add resource** for VMs, networks, native devices, volumes, and legacy
   image builds. Click a resource in the list or graph to edit it.
+- Selecting a resource keeps it and its directly connected resources clear while
+  fading unrelated resources and connections. Click empty canvas to clear the
+  selection and restore the full topology's brightness.
 - Property forms come from JSON Schema derived from the Rust types. They expose
   every field in the supported stack schema, including image builds/arguments,
   firmware, SMBIOS, device bindings/lifecycle grants, NICs, volumes, publications,

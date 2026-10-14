@@ -241,6 +241,7 @@ impl Graph {
             }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
+            let painter = dimmed_painter(&painter, self.selected.is_some() && !active && !related);
             let dim = !matches_filter(node, &filter)
                 && !layout::members(t, id)
                     .iter()
@@ -355,6 +356,7 @@ impl Graph {
             }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
+            let painter = dimmed_painter(&painter, self.selected.is_some() && !active && !related);
             let dim = !matches_filter(n, &filter);
             let accent = color(n.kind).gamma_multiply(if dim { 0.3 } else { 1.0 });
             if related {
@@ -392,8 +394,6 @@ impl Graph {
             let n = t.node(&port.network).unwrap();
             let r = view.rect(port.rect);
             let c = network_color(&port.network);
-            let active = self.selected.as_ref() == Some(&port.network)
-                || self.selected.as_ref() == Some(&e.from);
             let local = self.focused.as_ref() == Some(&port.network);
             let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
             if hit.clicked() {
@@ -402,6 +402,9 @@ impl Graph {
             if hit.double_clicked() {
                 focus_request = Some(port.network.clone());
             }
+            let active = self.selected.as_ref() == Some(&port.network)
+                || self.selected.as_ref() == Some(&e.from);
+            let painter = dimmed_painter(&painter, self.selected.is_some() && !active);
             painter.rect(
                 r,
                 3.0,
@@ -462,6 +465,7 @@ impl Graph {
                 .selected
                 .as_ref()
                 .is_some_and(|s| s == &e.from || s == &e.to);
+            let p = dimmed_painter(p, self.selected.is_some() && !active);
             let accent = if e.kind.is_relationship() {
                 Color32::from_rgb(173, 141, 213)
             } else {
@@ -487,7 +491,7 @@ impl Graph {
                     .windows(2)
                     .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
                     .unwrap();
-                edge_label(ui, p, e, t, longest[0].lerp(longest[1], 0.5), accent);
+                edge_label(ui, &p, e, t, longest[0].lerp(longest[1], 0.5), accent);
             }
         }
         // Draw active NICs last so their routes remain legible at crossings.
@@ -504,6 +508,7 @@ impl Graph {
             };
             let points = points.map(|q| view.point(q));
             let active = active(e);
+            let p = dimmed_painter(p, self.selected.is_some() && !active);
             let accent = network_color(&e.to);
             let c = accent.gamma_multiply(if active { 1.0 } else { 0.35 });
             if active {
@@ -531,7 +536,7 @@ impl Graph {
             );
             hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
             if active {
-                edge_label(ui, p, e, t, start + vec2(0.0, 11.0), accent);
+                edge_label(ui, &p, e, t, start + vec2(0.0, 11.0), accent);
             }
         }
     }
@@ -575,6 +580,13 @@ fn connected(t: &Topology, selected: Option<&str>, id: &str) -> bool {
             .iter()
             .any(|e| (e.from == s && e.to == id) || (e.to == s && e.from == id))
     })
+}
+fn dimmed_painter(painter: &egui::Painter, dim: bool) -> egui::Painter {
+    let mut painter = painter.clone();
+    if dim {
+        painter.multiply_opacity(0.35);
+    }
+    painter
 }
 fn matches_filter(n: &vmctl_viz_core::Node, filter: &str) -> bool {
     filter.is_empty()

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["playwright>=1.64,<2"]
+# ///
+"""Exercise a packaged browser app, including real uploads and artifact downloads.
+
+Build with `just web-build`, install Chromium with
+`uv run --with 'playwright>=1.64,<2' playwright install chromium`, then run
+`uv run scripts/check_web.py`. Use --browser to select an installed Chromium.
+Screenshots and downloaded artifacts are saved under artifacts/web-check/.
+
+The editor is an egui canvas. Click coordinates intentionally use a fixed
+1500x960 viewport; assertions inspect real downloads, not internal app state.
+The temporary server hosts the site under /dist/ to test subdirectory loading.
+"""
+
+import argparse
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "artifacts/web-check"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--browser",
+    help="Path to a Chromium executable (defaults to Playwright's installed browser)",
+)
+args = parser.parse_args()
+if not (ROOT / "dist/index.html").is_file():
+    parser.error("Build the browser app first with `just web-build`.")
+OUT.mkdir(parents=True, exist_ok=True)
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=ROOT))
+Thread(target=server.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{server.server_port}/dist/"
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=args.browser, args=["--enable-unsafe-swiftshader"]
+        )
+        page = browser.new_page(
+            viewport={"width": 1500, "height": 960},
+            device_scale_factor=1,
+            accept_downloads=True,
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "console",
+            lambda message: (
+                errors.append(message.text) if message.type == "error" else None
+            ),
+        )
+        requests = []
+        page.on("request", lambda request: requests.append(request))
+        page.goto(url)
+        page.wait_for_selector("#loading", state="detached")
+        page.wait_for_timeout(300)
+
+        def click(x, y):
+            page.mouse.click(x, y)
+            page.wait_for_timeout(200)
+
+        def drop(name, text):
+            data = page.evaluate_handle(
+                """([name,text])=>{const d=new DataTransfer();d.items.add(new File([text],name,{type:'application/yaml'}));return d;}""",
+                [name, text],
+            )
+            page.dispatch_event("#vmctl-canvas", "drop", {"dataTransfer": data})
+            page.wait_for_timeout(400)
+
+        def download_at(x, y, name):
+            with page.expect_download(timeout=15000) as result:
+                click(x, y)
+            d = result.value
+            assert d.failure() is None
+            d.save_as(OUT / name)
+            print(
+                "download",
+                d.suggested_filename,
+                (OUT / name).stat().st_size,
+                flush=True,
+            )
+            return (OUT / name).read_bytes()
+
+        # Exercise the actual file chooser, not a JS import hook.
+        with page.expect_file_chooser() as chooser:
+            click(1085, 23)
+        chooser.value.set_files(ROOT / "examples/demo.yaml")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(OUT / "imported.png"))
+        y = download_at(1315, 23, "demo.edited.yaml")
+        assert b"name: lab" in y
+        t = json.loads(download_at(1190, 23, "demo.json"))
+        assert len(t["nodes"]) == 12 and len(t["edges"]) == 15
+        # Invalid imports must preserve the existing graph/document.
+        drop("broken.yaml", "vms: [")
+        page.screenshot(path=str(OUT / "invalid.png"))
+        assert json.loads(download_at(1190, 23, "after-invalid.json")) == t
+        # Modal geometry for diagram export.
+        click(682, 95)
+        page.screenshot(path=str(OUT / "export-dialog.png"))
+        svg = download_at(75, 187, "demo.svg")
+        assert b"<svg" in svg and b"<text" not in svg
+        click(682, 95)
+        click(120, 70)
+        click(105, 132)
+        page.screenshot(path=str(OUT / "png-dialog.png"))
+        png = download_at(75, 213, "demo.png")
+        assert png.startswith(b"\x89PNG\r\n\x1a\n")
+        click(682, 95)
+        click(120, 70)
+        click(105, 163)
+        page.screenshot(path=str(OUT / "mermaid-dialog.png"))
+        mmd = download_at(75, 187, "demo.mmd")
+        assert b"flowchart" in mmd
+        # Edit the stack name, then try replacing the dirty document.
+        click(1200, 203)
+        page.keyboard.press("Control+a")
+        page.keyboard.type("browser-edited")
+        page.keyboard.press("Tab")
+        drop(
+            "controllers.yaml",
+            (ROOT / "examples/nico-netris/controllers.yaml").read_text(),
+        )
+        page.screenshot(path=str(OUT / "unsaved.png"))
+        click(505, 506)  # Keep editing.
+        # It must retain the edit and not silently replace it with the dropped stack.
+        edited = json.loads(download_at(1190, 23, "kept.json"))
+        assert edited["name"] == "browser-edited"
+        drop(
+            "controllers.yaml",
+            (ROOT / "examples/nico-netris/controllers.yaml").read_text(),
+        )
+        saved = download_at(640, 506, "before-replace.yaml")
+        assert b"name: browser-edited" in saved
+        page.wait_for_timeout(500)
+        controller = json.loads(download_at(1190, 23, "controllers.json"))
+        assert controller["name"] == "nico-netris-demo-controllers"
+        drop("nico-dpf.yaml", (ROOT / "examples/nico-netris/nico-dpf.yaml").read_text())
+        large = json.loads(download_at(1190, 23, "nico-dpf.json"))
+        assert len(large["nodes"]) > len(controller["nodes"])
+        page.screenshot(path=str(OUT / "large-stack.png"))
+        print("large topology", len(large["nodes"]), len(large["edges"]))
+        print("errors", errors)
+        assert not errors, errors
+        assert all(
+            request.method == "GET" and request.url.startswith(url)
+            for request in requests
+        ), "Unexpected network access"
+        print(
+            "Browser smoke test passed: picker, drop, all downloads, invalid input, unsaved changes, large stack."
+        )
+        browser.close()
+finally:
+    server.shutdown()
+    server.server_close()

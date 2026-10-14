@@ -3,10 +3,11 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::VecDeque,
-    io::Write,
     path::{Path, PathBuf},
-    time::Duration,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use std::{io::Write, time::Duration};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::{process::Command, time::timeout};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -86,6 +87,7 @@ impl Document {
             redo: Vec::new(),
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load(file: &Path) -> Result<Self> {
         let source = std::fs::canonicalize(file)
             .with_context(|| format!("cannot open {}", file.display()))?;
@@ -98,6 +100,29 @@ impl Document {
         doc.source = Some(source);
         Ok(doc)
     }
+    /// Import a browser file without filesystem access or path resolution.
+    /// The filename supplies a display name only; relative paths stay untouched.
+    pub fn from_upload(filename: &str, bytes: &[u8]) -> Result<Self> {
+        ensure!(
+            bytes.len() <= 16 * 1024 * 1024,
+            "YAML files must be 16 MiB or smaller"
+        );
+        let filename = filename.rsplit(['/', '\\']).next().unwrap_or("stack.yaml");
+        let path = Path::new(filename);
+        ensure!(
+            path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                s.eq_ignore_ascii_case("yaml") || s.eq_ignore_ascii_case("yml")
+            }),
+            "Choose a .yaml or .yml stack config"
+        );
+        let text = std::str::from_utf8(bytes).context("stack config must be UTF-8 text")?;
+        let config = from_yaml(text.trim_start_matches('\u{feff}'))
+            .context("unsupported or invalid stack schema")?;
+        let mut doc = Self::new(config, PathBuf::from(path.file_stem().unwrap_or_default()));
+        doc.source = Some(path.into());
+        Ok(doc)
+    }
+
     pub fn name(&self) -> String {
         self.config
             .name
@@ -368,6 +393,7 @@ impl ExportJob {
         }
         c
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn validate(&self, vm_bin: &Path, deadline: Duration) -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut file = tempfile::Builder::new()
@@ -377,6 +403,7 @@ impl ExportJob {
         file.write_all(serde_yaml_ng::to_string(&self.for_directory(dir.path()))?.as_bytes())?;
         validate_file(file.path(), vm_bin, deadline).await
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn export(
         &self,
         destination: &Path,
@@ -405,6 +432,7 @@ impl ExportJob {
         Ok(output)
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn validate_file(path: &Path, vm_bin: &Path, deadline: Duration) -> Result<()> {
     let output = timeout(
         deadline,

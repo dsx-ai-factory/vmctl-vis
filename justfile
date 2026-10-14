@@ -29,3 +29,20 @@ netris-controllers *args:
     cargo run --bin vmctl-viz -- examples/nico-netris/controllers.yaml "$@"
 
 alias nico-dpf := netris
+
+# Install the browser target and current Trunk packaging tool.
+web-setup:
+    rustup target add wasm32-unknown-unknown
+    cargo install --locked trunk --version 0.21.14
+
+# Serve the browser editor with automatic rebuilds.
+web *args:
+    NO_COLOR=true trunk serve "$@"
+
+# Package a static website in dist/ (accepts --public-url /your/subpath/).
+web-build *args:
+    NO_COLOR=true trunk build --release "$@"
+
+# Check the browser target without packaging it.
+web-check:
+    cargo check --locked -p vmctl-viz-web --target wasm32-unknown-unknown

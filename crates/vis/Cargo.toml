@@ -7,9 +7,18 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-eframe.workspace = true
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 serde_json.workspace = true
+vmctl-viz-core.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+eframe = { workspace = true, features = ["wgpu", "x11", "wayland"] }
 tempfile.workspace = true
 tokio.workspace = true
-vmctl-viz-core.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+eframe = { workspace = true, features = ["glow"] }
+js-sys = "0.3.106"
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys = { workspace = true, features = ["HtmlCanvasElement", "Window", "Document", "Element"] }

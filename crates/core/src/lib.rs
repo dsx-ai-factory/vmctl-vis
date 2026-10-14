@@ -7,9 +7,13 @@ pub mod schema;
 pub use document::{Document, ExportJob, ResourceId, ResourceKind};
 pub use model::{Edge, EdgeKind, Field, Node, NodeKind, Topology};
 pub fn demo() -> anyhow::Result<Document> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let base = std::env::current_dir()?;
+    #[cfg(target_arch = "wasm32")]
+    let base = std::path::PathBuf::from("demo");
     Ok(Document::new(
         schema::from_yaml(include_str!("../../../examples/demo.yaml"))?,
-        std::env::current_dir()?,
+        base,
     ))
 }
 pub fn document_yaml(config: &schema::StackConfig) -> anyhow::Result<String> {

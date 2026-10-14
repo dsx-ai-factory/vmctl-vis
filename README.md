@@ -24,9 +24,15 @@ to choose one. There is no deployment polling or packet capture.
   accents adjusted for contrast. The editor remembers your choice on restart.
 - Use **+ Add resource** for VMs, networks, native devices, volumes, and legacy
   image builds. Click a resource in the list or graph to edit it.
-- Click a resource section's heading to collapse or expand it. Each resource's
-  checkbox shows or hides it in the topology and recalculates the layout. Hidden
-  resources remain in the sidebar so they can be shown again; the YAML is unchanged.
+- Click a resource section's heading to collapse or expand it. Each section and
+  resource row has two icons on the right: a **node** to show or hide resources,
+  and **connected dots** to show or hide their incoming and outgoing connections.
+  Section controls apply to every resource in the group, even while collapsed.
+  A slash means hidden; a small dash below a section icon means mixed visibility,
+  and clicking it shows all. Hiding nodes recalculates the layout; hiding connections
+  keeps nodes and their positions in place. A connection stays hidden if either
+  endpoint hides it.
+  Hidden resources remain in the sidebar so they can be shown again; the YAML is unchanged.
 - Clicking a sidebar resource shows, centers, and zooms to it in the graph.
   Clicking a graph resource selects its sidebar row, expands its section, and
   scrolls the row into view.
@@ -52,10 +58,6 @@ to choose one. There is no deployment polling or packet capture.
   updating when bands move. NIC numbers retain their configuration order.
   Native device uplinks also appear as network connections, labeled with their
   binding and port. Network rename and deletion checks include these attachments.
-- Uncheck **Network links** beside **Layout** to hide network and egress lines
-  while keeping resource cards, network bands, and other connections visible.
-  Network links start enabled on every launch. Checking the box restores the
-  same layout after hiding them during a session.
 - Click a network's header or border to edit it and highlight its member VMs.
   Double-click the header, or select **Focus network**, to arrange its members
   inside a network rectangle. NIC labels beneath each VM preserve its connections

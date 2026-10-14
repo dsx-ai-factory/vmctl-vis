@@ -1,7 +1,108 @@
 //! Stable resource rows: selection and canvas visibility are separate controls.
 use crate::{graph::Graph, theme::Palette};
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, RichText, vec2};
 use vmctl_viz_core::{ResourceId, ResourceKind};
+
+#[derive(Clone, Copy, Debug, Hash)]
+enum Control {
+    Node,
+    Links,
+}
+
+impl Control {
+    fn visible(self, graph: &Graph, id: &ResourceId) -> bool {
+        match self {
+            Self::Node => graph.is_visible(id),
+            Self::Links => graph.links_visible(id),
+        }
+    }
+
+    fn set_visible(self, graph: &mut Graph, id: &ResourceId, visible: bool) {
+        match self {
+            Self::Node => graph.set_visible(id, visible),
+            Self::Links => graph.set_links_visible(id, visible),
+        }
+    }
+}
+
+// Called in a right-to-left row so both icon columns stay aligned, regardless
+// of label length, indentation, selection, or the section's collapsed state.
+fn visibility_controls(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    items: &[&ResourceId],
+    target: &str,
+    graph: &mut Graph,
+) {
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for control in [Control::Links, Control::Node] {
+        let count = items.iter().filter(|id| control.visible(graph, id)).count();
+        let all = count == items.len();
+        let mixed = count > 0 && !all;
+        let action = if all { "Hide" } else { "Show" };
+        let label = match control {
+            Control::Node => format!("{action} {target} in topology"),
+            Control::Links => format!("{action} connections to and from {target}"),
+        };
+        let tooltip = if mixed {
+            format!("{label}\nSome are hidden; click to show all.")
+        } else {
+            label.clone()
+        };
+        let (_, rect) = ui.allocate_space(vec2(24.0, 28.0));
+        let response = ui
+            .interact(rect, id.with(control), egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tooltip);
+        response.widget_info(|| {
+            if mixed {
+                egui::WidgetInfo::labeled(egui::WidgetType::Checkbox, ui.is_enabled(), &label)
+            } else {
+                egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), all, &label)
+            }
+        });
+        if response.clicked() {
+            for id in items {
+                control.set_visible(graph, id, !all);
+            }
+        }
+        if ui.is_rect_visible(rect) {
+            let colors = Palette::of(ui);
+            let painter = ui.painter();
+            if response.hovered() || response.has_focus() {
+                painter.rect_filled(rect.shrink(1.0), 4.0, colors.raised);
+            }
+            let color = if count > 0 {
+                colors.accent
+            } else {
+                colors.muted
+            };
+            let stroke = egui::Stroke::new(1.5, color);
+            let center = rect.center();
+            match control {
+                Control::Node => {
+                    painter.circle_stroke(center, 4.5, stroke);
+                    if all {
+                        painter.circle_filled(center, 2.5, color);
+                    }
+                }
+                Control::Links => {
+                    let a = center + vec2(-5.0, 4.0);
+                    let b = center + vec2(5.0, -4.0);
+                    let direction = (b - a).normalized() * 2.5;
+                    painter.line_segment([a + direction, b - direction], stroke);
+                    painter.circle_stroke(a, 2.5, stroke);
+                    painter.circle_stroke(b, 2.5, stroke);
+                }
+            }
+            if mixed {
+                painter.line_segment([center + vec2(-3.0, 9.0), center + vec2(3.0, 9.0)], stroke);
+            } else if !all {
+                painter.line_segment([center + vec2(-7.0, -7.0), center + vec2(7.0, 7.0)], stroke);
+            }
+        }
+    }
+}
 
 pub(crate) fn show(
     ui: &mut egui::Ui,
@@ -24,57 +125,95 @@ pub(crate) fn show(
                     continue;
                 }
                 let reveal_section = reveal.as_ref().is_some_and(|id| id.kind == kind);
-                let section = egui::CollapsingHeader::new(
-                    RichText::new(format!("{} ({})", kind.label(), items.len()))
-                        .small()
-                        .color(colors.muted),
-                )
-                .id_salt(kind)
-                .default_open(true)
-                .open(reveal_section.then_some(true))
-                .show(ui, |ui| {
+                let mut section = egui::collapsing_header::CollapsingState::load_with_default_open(
+                    ui.ctx(),
+                    ui.make_persistent_id(kind),
+                    true,
+                );
+                if reveal_section {
+                    section.set_open(true);
+                }
+                let header = ui.horizontal(|ui| {
+                    section.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        visibility_controls(
+                            ui,
+                            egui::Id::new(("section_visibility", kind)),
+                            &items,
+                            &format!("all {}", kind.collection()),
+                            graph,
+                        );
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 28.0],
+                                egui::Button::selectable(false, ())
+                                    .left_text(
+                                        RichText::new(format!(
+                                            "{} ({})",
+                                            kind.label(),
+                                            items.len()
+                                        ))
+                                        .small()
+                                        .color(colors.muted),
+                                    )
+                                    .stroke(egui::Stroke::NONE)
+                                    .truncate(),
+                            )
+                            .clicked()
+                        {
+                            section.toggle(ui);
+                        }
+                    });
+                });
+                section.show_body_indented(&header.response, ui, |ui| {
                     for id in items {
                         ui.push_id(id, |ui| {
                             ui.horizontal(|ui| {
-                                let mut visible = graph.is_visible(id);
-                                if ui
-                                    .add(egui::Checkbox::without_text(&mut visible))
-                                    .on_hover_text(format!("Show {} in topology", id.name))
-                                    .changed()
-                                {
-                                    graph.set_visible(id, visible);
-                                }
-                                let text = RichText::new(&id.name).color(if visible {
-                                    colors.text
-                                } else {
-                                    colors.muted
-                                });
-                                // A selectable button's hover frame otherwise changes its
-                                // allocated size in egui. Reserve a whole single-line row
-                                // and keep its stroke out of the layout calculation.
-                                let response = ui
-                                    .add_sized(
-                                        [ui.available_width(), 30.0],
-                                        egui::Button::selectable(selected == Some(id), ())
-                                            .left_text(text)
-                                            .stroke(egui::Stroke::NONE)
-                                            .truncate(),
-                                    )
-                                    .on_hover_text(&id.name);
-                                if response.clicked() {
-                                    selection = Some(id.clone());
-                                }
-                                if reveal.as_ref() == Some(id) {
-                                    response.scroll_to_me_animation(
-                                        None,
-                                        egui::style::ScrollAnimation::none(),
-                                    );
-                                }
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        visibility_controls(
+                                            ui,
+                                            egui::Id::new(("resource_visibility", id)),
+                                            &[id],
+                                            &id.name,
+                                            graph,
+                                        );
+                                        let text = RichText::new(&id.name).color(
+                                            if graph.is_visible(id) {
+                                                colors.text
+                                            } else {
+                                                colors.muted
+                                            },
+                                        );
+                                        // A selectable button's hover frame otherwise changes its
+                                        // allocated size in egui. Reserve a whole single-line row
+                                        // and keep its stroke out of the layout calculation.
+                                        let response = ui
+                                            .add_sized(
+                                                [ui.available_width(), 30.0],
+                                                egui::Button::selectable(selected == Some(id), ())
+                                                    .left_text(text)
+                                                    .stroke(egui::Stroke::NONE)
+                                                    .truncate(),
+                                            )
+                                            .on_hover_text(&id.name);
+                                        if response.clicked() {
+                                            selection = Some(id.clone());
+                                        }
+                                        if reveal.as_ref() == Some(id) {
+                                            response.scroll_to_me_animation(
+                                                None,
+                                                egui::style::ScrollAnimation::none(),
+                                            );
+                                        }
+                                    },
+                                );
                             });
                         });
                     }
                 });
-                if reveal_section && section.fully_open() {
+                if reveal_section && section.openness(ui.ctx()) == 1.0 {
                     *reveal = None;
                 }
                 ui.add_space(8.0);
@@ -97,6 +236,7 @@ mod tests {
         reveal: Option<ResourceId>,
         labels: BTreeMap<String, Rect>,
         panel: Rect,
+        width: f32,
         time: f64,
     }
 
@@ -125,6 +265,7 @@ mod tests {
                 reveal: None,
                 labels: BTreeMap::new(),
                 panel: Rect::NOTHING,
+                width: 210.0,
                 time: 0.0,
             }
         }
@@ -139,7 +280,7 @@ mod tests {
             };
             let mut output = self.ctx.run_ui(input, |ui| {
                 self.panel = egui::Panel::left("resources")
-                    .default_size(210.0)
+                    .default_size(self.width)
                     .min_size(160.0)
                     .show(ui, |ui| {
                         if let Some(id) = show(
@@ -196,6 +337,22 @@ mod tests {
             }
             self.settle();
         }
+
+        fn resource_control(&self, resource: &ResourceId, control: Control) -> Pos2 {
+            self.ctx
+                .read_response(egui::Id::new(("resource_visibility", resource)).with(control))
+                .unwrap()
+                .rect
+                .center()
+        }
+
+        fn section_control(&self, kind: ResourceKind, control: Control) -> Pos2 {
+            self.ctx
+                .read_response(egui::Id::new(("section_visibility", kind)).with(control))
+                .unwrap()
+                .rect
+                .center()
+        }
     }
 
     #[test]
@@ -246,23 +403,163 @@ mod tests {
     }
 
     #[test]
-    fn visibility_checkbox_keeps_the_row_available_without_selecting_it() {
+    fn node_icon_keeps_the_row_available_without_selecting_it() {
         let mut h = Harness::new(3, true);
         h.settle();
         let first = h.resources[0].clone();
         let labels = h.labels.clone();
-        // The checkbox is immediately before the fixed label column.
-        let checkbox = pos2(
-            labels[&first.name].left() - 28.0,
-            labels[&first.name].center().y,
-        );
-        h.click(checkbox);
+        let icon = h.resource_control(&first, Control::Node);
+        h.click(icon);
         assert!(!h.graph.is_visible(&first));
         assert!(h.selected.is_none());
         assert_eq!(h.labels[&first.name], labels[&first.name]);
-        h.click(checkbox);
+        h.click(icon);
         assert!(h.graph.is_visible(&first));
         assert!(h.selected.is_none());
+    }
+
+    #[test]
+    fn section_node_icons_toggle_only_their_resources_even_when_collapsed() {
+        for kind in ResourceKind::ALL {
+            for dark in [false, true] {
+                let mut h = Harness::new(0, dark);
+                let other = ResourceId::new(
+                    if kind == ResourceKind::Vm {
+                        ResourceKind::Network
+                    } else {
+                        ResourceKind::Vm
+                    },
+                    "unrelated",
+                );
+                h.resources = vec![
+                    ResourceId::new(kind, "first"),
+                    ResourceId::new(kind, "second"),
+                    other.clone(),
+                ];
+                h.selected = Some(other.clone());
+                h.settle();
+                let labels = h.labels.clone();
+                let heading = format!("{} (2)", kind.label());
+                let header = labels[&heading];
+                let icon = h.section_control(kind, Control::Node);
+
+                h.click(icon);
+                assert!(!h.graph.is_visible(&h.resources[0]));
+                assert!(!h.graph.is_visible(&h.resources[1]));
+                assert!(h.graph.is_visible(&other));
+                assert_eq!(h.selected.as_ref(), Some(&other));
+                assert_eq!(h.labels, labels, "toggling visibility moved resource rows");
+
+                h.click(header.center());
+                assert!(!h.labels.contains_key("first"));
+                h.click(icon);
+                assert!(h.graph.is_visible(&h.resources[0]));
+                assert!(h.graph.is_visible(&h.resources[1]));
+                assert!(h.graph.is_visible(&other));
+                assert_eq!(h.selected.as_ref(), Some(&other));
+                assert!(!h.labels.contains_key("first"));
+                h.click(header.center());
+                assert!(h.labels.contains_key("first"));
+                assert!(h.labels.contains_key("second"));
+            }
+        }
+    }
+
+    #[test]
+    fn section_node_icon_shows_all_after_individual_visibility_changes() {
+        let mut h = Harness::new(3, true);
+        h.settle();
+        let section_icon = h.section_control(ResourceKind::Vm, Control::Node);
+        let row_icon = h.resource_control(&h.resources[0], Control::Node);
+
+        // A mixed section becomes fully visible with one click.
+        h.click(row_icon);
+        assert!(!h.graph.is_visible(&h.resources[0]));
+        assert!(h.graph.is_visible(&h.resources[1]));
+        h.click(section_icon);
+        assert!(h.resources.iter().all(|id| h.graph.is_visible(id)));
+
+        // Individual controls still work after the section has hidden everything.
+        h.click(section_icon);
+        h.click(row_icon);
+        assert!(h.graph.is_visible(&h.resources[0]));
+        assert!(!h.graph.is_visible(&h.resources[1]));
+        h.click(section_icon);
+        assert!(h.resources.iter().all(|id| h.graph.is_visible(id)));
+        assert!(h.selected.is_none());
+    }
+
+    #[test]
+    fn node_and_connection_icons_align_on_the_right_in_both_themes() {
+        for width in [160.0, 210.0, 350.0] {
+            for dark in [false, true] {
+                let mut h = Harness::new(3, dark);
+                h.width = width;
+                h.settle();
+                let labels = h.labels.clone();
+                for control in [Control::Node, Control::Links] {
+                    let header = h.section_control(ResourceKind::Vm, control);
+                    for resource in h.resources.clone() {
+                        let point = h.resource_control(&resource, control);
+                        assert_eq!(point.x, header.x);
+                        assert!(h.panel.contains(point));
+                        assert!(point.x > h.labels[&resource.name].right());
+                        h.frame(vec![Event::PointerMoved(point)]);
+                        h.settle();
+                        assert_eq!(h.labels, labels, "hovering icons moved labels");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn connection_icons_work_independently_for_rows_and_collapsed_sections() {
+        for kind in ResourceKind::ALL {
+            let mut h = Harness::new(0, true);
+            h.resources = vec![
+                ResourceId::new(kind, "first"),
+                ResourceId::new(kind, "second"),
+                ResourceId::new(
+                    if kind == ResourceKind::Vm {
+                        ResourceKind::Network
+                    } else {
+                        ResourceKind::Vm
+                    },
+                    "unrelated",
+                ),
+            ];
+            h.settle();
+            let first = h.resources[0].clone();
+            let second = h.resources[1].clone();
+            let other = h.resources[2].clone();
+            let row_links = h.resource_control(&first, Control::Links);
+            let section_links = h.section_control(kind, Control::Links);
+            h.click(row_links);
+            assert!(!h.graph.links_visible(&first));
+            assert!(h.graph.links_visible(&second));
+            assert!(h.resources.iter().all(|id| h.graph.is_visible(id)));
+            h.click(section_links);
+            assert!(h.resources.iter().all(|id| h.graph.links_visible(id)));
+
+            h.click(h.labels[&format!("{} (2)", kind.label())].center());
+            h.click(section_links);
+            assert!(!h.graph.links_visible(&first));
+            assert!(!h.graph.links_visible(&second));
+            assert!(h.graph.links_visible(&other));
+            assert!(h.resources.iter().all(|id| h.graph.is_visible(id)));
+            assert!(!h.labels.contains_key("first"));
+
+            let section_node = h.section_control(kind, Control::Node);
+            h.click(section_node);
+            h.click(section_node);
+            assert!(!h.graph.links_visible(&first));
+            assert!(!h.graph.links_visible(&second));
+            h.click(section_links);
+            assert!(h.resources.iter().all(|id| h.graph.links_visible(id)));
+            assert!(h.selected.is_none());
+            assert!(!h.labels.contains_key("first"));
+        }
     }
 
     #[test]

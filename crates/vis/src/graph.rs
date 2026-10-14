@@ -12,11 +12,12 @@ use eframe::egui::{
 };
 use layout::{Scene, is_network};
 use std::collections::{BTreeMap, BTreeSet};
-use vmctl_viz_core::{EdgeKind, NodeKind, ResourceId, Topology};
+use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
 #[derive(Clone)]
 pub struct Graph {
     hidden: BTreeSet<ResourceId>,
+    hidden_links: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
     focus_positions: BTreeMap<String, Pos2>,
     focused: Option<String>,
@@ -24,7 +25,6 @@ pub struct Graph {
     reveal: Option<String>,
     pub selected: Option<String>,
     pub fit: bool,
-    show_network_links: bool,
     zoom: f32,
     pan: Vec2,
 }
@@ -33,6 +33,7 @@ impl Default for Graph {
     fn default() -> Self {
         Self {
             hidden: BTreeSet::new(),
+            hidden_links: BTreeSet::new(),
             positions: BTreeMap::new(),
             focus_positions: BTreeMap::new(),
             focused: None,
@@ -40,7 +41,6 @@ impl Default for Graph {
             reveal: None,
             selected: None,
             fit: true,
-            show_network_links: true,
             zoom: 1.0,
             pan: Vec2::ZERO,
         }
@@ -70,6 +70,21 @@ impl Graph {
     pub fn remap_resource(&mut self, old: &ResourceId, new: &ResourceId) {
         if self.hidden.remove(old) {
             self.hidden.insert(new.clone());
+        }
+        if self.hidden_links.remove(old) {
+            self.hidden_links.insert(new.clone());
+        }
+    }
+
+    pub fn links_visible(&self, id: &ResourceId) -> bool {
+        !self.hidden_links.contains(id)
+    }
+
+    pub fn set_links_visible(&mut self, id: &ResourceId, visible: bool) {
+        if visible {
+            self.hidden_links.remove(id);
+        } else {
+            self.hidden_links.insert(id.clone());
         }
     }
 
@@ -218,8 +233,6 @@ impl Graph {
                 ui.colored_label(colors.accent, format!("Network: {}", t.short_name(&n.name)));
             }
         } else {
-            ui.checkbox(&mut self.show_network_links, "Network links")
-                .on_hover_text("Show network connections and egress. Resource cards and network bands remain visible.");
             let network = self
                 .selected
                 .as_ref()
@@ -429,7 +442,7 @@ impl Graph {
                 FontId::monospace((9.0 * view.zoom).max(7.0)),
                 colors.muted,
             );
-            if !focused && self.show_network_links {
+            if !focused && self.node_links_visible(node) {
                 painter.line_segment(
                     [
                         view.point(pos2(
@@ -517,6 +530,9 @@ impl Graph {
         }
         for port in &scene.ports {
             let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();
+            if !self.edge_visible(e, t) {
+                continue;
+            }
             let n = t.node(&port.network).unwrap();
             let r = view.rect(port.rect);
             let c = colors.network(&port.network);
@@ -573,9 +589,19 @@ impl Graph {
         selection_clicked
     }
 
-    fn edge_visible(&self, kind: EdgeKind) -> bool {
-        self.show_network_links
-            || !matches!(kind, EdgeKind::Nic | EdgeKind::Link | EdgeKind::Egress)
+    fn node_links_visible(&self, node: &Node) -> bool {
+        // Derived nodes can record just one of several owners (e.g. a shared
+        // host interface). Their declared endpoint controls each connection.
+        matches!(
+            node.kind,
+            NodeKind::Interface | NodeKind::Egress | NodeKind::Missing
+        ) || node.resources.iter().all(|id| self.links_visible(id))
+    }
+
+    fn edge_visible(&self, edge: &Edge, t: &Topology) -> bool {
+        [&edge.from, &edge.to]
+            .iter()
+            .all(|id| t.node(id).is_some_and(|node| self.node_links_visible(node)))
     }
 
     fn draw_edges(
@@ -593,7 +619,7 @@ impl Graph {
         for e in t
             .edges
             .iter()
-            .filter(|e| e.kind != EdgeKind::Nic && self.edge_visible(e.kind))
+            .filter(|e| e.kind != EdgeKind::Nic && self.edge_visible(e, t))
         {
             let Some(path) = scene.attachment_path(t, e) else {
                 continue;
@@ -632,11 +658,12 @@ impl Graph {
                 edge_label(ui, &p, e, t, longest[0].lerp(longest[1], 0.5), accent);
             }
         }
-        if !self.show_network_links {
-            return;
-        }
         // Draw active NICs last so their routes remain legible at crossings.
-        let mut nics: Vec<_> = t.edges.iter().filter(|e| e.kind == EdgeKind::Nic).collect();
+        let mut nics: Vec<_> = t
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Nic && self.edge_visible(e, t))
+            .collect();
         let active = |e: &vmctl_viz_core::Edge| {
             self.selected
                 .as_ref()

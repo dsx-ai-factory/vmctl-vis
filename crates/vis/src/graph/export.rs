@@ -146,7 +146,7 @@ impl Graph {
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
         if graph.focused.is_none() {
-            for edge in t.edges.iter().filter(|e| graph.edge_visible(e.kind)) {
+            for edge in t.edges.iter().filter(|e| graph.edge_visible(e, t)) {
                 if let Some(path) = scene.attachment_path(t, edge) {
                     for point in path {
                         bounds.extend_with(point);
@@ -303,13 +303,21 @@ mod tests {
     }
 
     #[test]
-    fn hiding_network_links_preserves_resources_layout_and_other_connections() {
-        let t = demo();
+    fn hiding_network_group_connections_preserves_resources_layout_and_other_connections() {
+        let doc = vmctl_viz_core::demo().unwrap();
+        let t = manifest::topology(&doc);
+        let networks: Vec<_> = doc
+            .resources()
+            .into_iter()
+            .filter(|id| id.kind == vmctl_viz_core::ResourceKind::Network)
+            .collect();
         let mut graph = Graph::default();
         graph.sync(&t);
         let positions = graph.positions.clone();
         let visible = graph.svg(&t, Options::default()).unwrap();
-        graph.show_network_links = false;
+        for resource in &networks {
+            graph.set_links_visible(resource, false);
+        }
         let hidden = graph.svg(&t, Options::default()).unwrap();
         let xml = usvg::roxmltree::Document::parse(&hidden).unwrap();
         let paths = xml
@@ -327,13 +335,14 @@ mod tests {
                         | crate::graph::EdgeKind::Dependency
                         | crate::graph::EdgeKind::Power
                         | crate::graph::EdgeKind::Image
+                        | crate::graph::EdgeKind::Egress
                 )
             })
             .count();
         assert!(attachments > 0);
         assert_eq!(
             paths, attachments,
-            "only non-network connections should be drawn"
+            "connections to hidden networks should be omitted; other connections, including egress, remain"
         );
         let text = xml
             .descendants()
@@ -351,8 +360,94 @@ mod tests {
             "all resource labels and membership counts must remain visible"
         );
         assert_eq!(graph.positions, positions);
-        graph.show_network_links = true;
+        for resource in &networks {
+            graph.set_links_visible(resource, true);
+        }
         assert_eq!(graph.svg(&t, Options::default()).unwrap(), visible);
+    }
+
+    #[test]
+    fn resource_connection_toggles_affect_exports_without_removing_nodes() {
+        let t = demo();
+        let mut graph = Graph::default();
+        graph.sync(&t);
+        let positions = graph.positions.clone();
+        let original = graph.svg(&t, Options::default()).unwrap();
+        let labels = |source: &str| {
+            usvg::roxmltree::Document::parse(source)
+                .unwrap()
+                .descendants()
+                .filter(|n| n.has_tag_name("text"))
+                .filter_map(|n| n.text())
+                .collect::<String>()
+        };
+        for (kind, name, node) in [
+            (
+                vmctl_viz_core::ResourceKind::Vm,
+                "controller",
+                "vm:controller",
+            ),
+            (
+                vmctl_viz_core::ResourceKind::Network,
+                "admin",
+                "network:admin",
+            ),
+        ] {
+            let resource = vmctl_viz_core::ResourceId::new(kind, name);
+            graph.set_links_visible(&resource, false);
+            let hidden = graph.svg(&t, Options::default()).unwrap();
+            let xml = usvg::roxmltree::Document::parse(&hidden).unwrap();
+            let paths = xml
+                .descendants()
+                .filter(|n| n.has_tag_name("polyline"))
+                .count();
+            let remaining = t
+                .edges
+                .iter()
+                .filter(|e| e.from != node && e.to != node)
+                .count();
+            assert_eq!(paths, remaining);
+            assert_eq!(labels(&hidden), labels(&original));
+            assert_eq!(graph.positions, positions);
+            graph.set_links_visible(&resource, true);
+            assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn hiding_connections_in_network_focus_hides_ports_but_keeps_members_and_layout() {
+        let doc = vmctl_viz_core::demo().unwrap();
+        let t = manifest::topology(&doc);
+        let mut graph = Graph::default();
+        graph.focus("network:admin", &t);
+        graph.sync(&t);
+        let positions = graph.focus_positions.clone();
+        let original = graph.svg(&t, Options::default()).unwrap();
+        let resources = doc.resources();
+        let networks: Vec<_> = resources
+            .iter()
+            .filter(|id| id.kind == vmctl_viz_core::ResourceKind::Network)
+            .collect();
+        for resource in &networks {
+            graph.set_links_visible(resource, false);
+        }
+        let hidden = graph.svg(&t, Options::default()).unwrap();
+        let xml = usvg::roxmltree::Document::parse(&hidden).unwrap();
+        let labels: String = xml
+            .descendants()
+            .filter(|n| n.has_tag_name("text"))
+            .filter_map(|n| n.text())
+            .collect();
+        assert!(!labels.contains("NIC0"));
+        for member in ["controller", "gateway", "worker-01", "worker-02"] {
+            assert!(labels.contains(member));
+        }
+        assert_eq!(graph.focus_positions, positions);
+        assert_eq!(graph.focused.as_deref(), Some("network:admin"));
+        for resource in networks {
+            graph.set_links_visible(resource, true);
+        }
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
     }
 
     #[test]

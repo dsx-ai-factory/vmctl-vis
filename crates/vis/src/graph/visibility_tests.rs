@@ -151,3 +151,142 @@ vms:
             .is_some()
     );
 }
+
+#[test]
+fn connection_visibility_filters_both_endpoints_and_every_edge_kind_without_relayout() {
+    let doc = Document::new(
+        schema::from_yaml(
+            r#"
+version: "0.1"
+name: connections
+networks:
+  admin: {link: {interface: eth0}}
+  fabric: {}
+images:
+  base: {build: .}
+devices:
+  switch: {image: device}
+volumes:
+  data: {size: 1GiB}
+vms:
+  router:
+    image: base
+    nics: [{network: admin}, {network: fabric}]
+    devices:
+      uplink: {source: switch, port: port0, network: fabric}
+    volumes: [{source: data}]
+    depends_on: [worker]
+    power_target: worker
+    allow_egress: true
+  worker: {image: base, nics: []}
+"#,
+        )
+        .unwrap(),
+        "/tmp".into(),
+    );
+    let t = manifest::topology(&doc);
+    let mut graph = Graph::default();
+    graph.sync(&t);
+    graph.positions.get_mut("vm:router").unwrap().x += 123.0;
+    graph.fit = false;
+    let positions = graph.positions.clone();
+    for (kind, name, node) in [
+        (ResourceKind::Vm, "router", "vm:router"),
+        (ResourceKind::Vm, "worker", "vm:worker"),
+        (ResourceKind::Network, "admin", "network:admin"),
+        (ResourceKind::Device, "switch", "device:switch"),
+        (ResourceKind::Volume, "data", "volume:data"),
+        (ResourceKind::Image, "base", "image:base"),
+    ] {
+        let resource = ResourceId::new(kind, name);
+        graph.set_links_visible(&resource, false);
+        assert!(t.edges.iter().any(|e| e.from == node || e.to == node));
+        for edge in &t.edges {
+            assert_eq!(
+                graph.edge_visible(edge, &t),
+                edge.from != node && edge.to != node,
+                "{name}: {}",
+                edge.id
+            );
+        }
+        let visible = graph.visible_topology(&t);
+        assert_eq!(visible.nodes.len(), t.nodes.len());
+        assert_eq!(visible.edges.len(), t.edges.len());
+        graph.sync(&visible);
+        assert_eq!(graph.positions, positions);
+        assert!(!graph.fit);
+        graph.set_links_visible(&resource, true);
+        assert!(t.edges.iter().all(|e| graph.edge_visible(e, &t)));
+    }
+    assert!(!doc.dirty());
+    assert!(!doc.can_undo());
+}
+
+#[test]
+fn connection_visibility_combines_endpoint_controls_and_survives_rename() {
+    let mut doc = vmctl_viz_core::demo().unwrap();
+    let t = manifest::topology(&doc);
+    let mut graph = Graph::default();
+    let vm = ResourceId::new(ResourceKind::Vm, "controller");
+    let network = ResourceId::new(ResourceKind::Network, "admin");
+    let edge = t
+        .edges
+        .iter()
+        .find(|e| e.from == "vm:controller" && e.to == "network:admin")
+        .unwrap();
+    graph.set_links_visible(&vm, false);
+    graph.set_links_visible(&network, false);
+    graph.set_links_visible(&vm, true);
+    assert!(!graph.edge_visible(edge, &t));
+    graph.set_links_visible(&network, true);
+    assert!(graph.edge_visible(edge, &t));
+
+    graph.set_links_visible(&vm, false);
+    graph.set_visible(&vm, false);
+    graph.select_resource(Some(&vm), &t);
+    assert!(graph.is_visible(&vm));
+    assert!(!graph.links_visible(&vm));
+    let renamed = doc.rename(&vm, "renamed").unwrap();
+    graph.remap_resource(&vm, &renamed);
+    assert!(!graph.links_visible(&renamed));
+    let t = manifest::topology(&doc);
+    assert!(
+        t.edges
+            .iter()
+            .filter(|e| e.from == "vm:renamed" || e.to == "vm:renamed")
+            .all(|e| !graph.edge_visible(e, &t))
+    );
+}
+
+#[test]
+fn hiding_alias_connections_does_not_hide_other_networks_shared_host_links() {
+    let doc = Document::new(
+        schema::from_yaml(
+            r#"
+version: "0.6"
+name: shared
+networks:
+  first: {link: {interface: eth0}}
+  second: {link: {interface: eth0}}
+  alias: {name: first}
+vms:
+  machine: {image: base, nics: [{network: first}, {network: second}]}
+"#,
+        )
+        .unwrap(),
+        "/tmp".into(),
+    );
+    let t = manifest::topology(&doc);
+    let mut graph = Graph::default();
+    for name in ["first", "alias"] {
+        let resource = ResourceId::new(ResourceKind::Network, name);
+        graph.set_links_visible(&resource, false);
+        for edge in &t.edges {
+            assert_eq!(
+                graph.edge_visible(edge, &t),
+                edge.from != "network:first" && edge.to != "network:first"
+            );
+        }
+        graph.set_links_visible(&resource, true);
+    }
+}

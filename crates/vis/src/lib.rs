@@ -1,91 +1,25 @@
-//! Native stack editor, rendered by egui on eframe's WebGPU backend.
+//! Shared native and browser stack editor, rendered by egui.
 mod graph;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod properties;
 mod resources;
 mod theme;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::run;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 use anyhow::Result;
 use eframe::egui::{self, RichText};
 use graph::Graph;
 pub use graph::export;
-use std::{
-    path::PathBuf,
-    sync::mpsc::{self, Receiver},
-    time::{Duration, Instant},
-};
+use std::{path::PathBuf, sync::mpsc::Receiver, time::Duration};
 use theme::Palette;
 use vmctl_viz_core::{
     Document, ResourceId, ResourceKind, Topology, manifest,
     schema::{self, StackConfig},
 };
 
-pub fn run(
-    doc: Document,
-    vm_bin: PathBuf,
-    deadline: Duration,
-    quit_after: Option<Duration>,
-) -> Result<()> {
-    let options = eframe::NativeOptions {
-        renderer: eframe::Renderer::Wgpu,
-        viewport: egui::ViewportBuilder::default()
-            .with_title("vmctl-viz / stack editor")
-            .with_inner_size([1500.0, 960.0])
-            .with_min_inner_size([1050.0, 700.0]),
-        ..Default::default()
-    };
-    let output = doc
-        .source
-        .as_ref()
-        .map(|p| {
-            p.with_file_name(format!(
-                "{}.edited.yaml",
-                p.file_stem().unwrap_or_default().to_string_lossy()
-            ))
-        })
-        .unwrap_or_else(|| doc.base.join("stack.yaml"))
-        .display()
-        .to_string();
-    let doc_diagram_path = PathBuf::from(&output)
-        .with_extension("svg")
-        .display()
-        .to_string();
-    eframe::run_native(
-        "vmctl-viz",
-        options,
-        Box::new(move |cc| {
-            theme::install(&cc.egui_ctx);
-            let theme = theme::restore(cc.storage);
-            cc.egui_ctx.set_theme(theme);
-            Ok(Box::new(App {
-                doc,
-                theme,
-                graph: Graph::default(),
-                selected: None,
-                sidebar_reveal: None,
-                rename: String::new(),
-                filter: String::new(),
-                property_filter: String::new(),
-                schema: schema::json_schema(),
-                output,
-                diagram_open: false,
-                diagram_path: doc_diagram_path,
-                diagram_format: export::Format::Svg,
-                png_scale: 2.0,
-                diagram_pending: None,
-                vm_bin,
-                deadline,
-                pending: None,
-                status: String::new(),
-                status_error: false,
-                yaml: false,
-                started: Instant::now(),
-                quit_after,
-                confirm_close: false,
-                allow_close: false,
-            }))
-        }),
-    )
-    .map_err(|e| anyhow::anyhow!("cannot open WebGPU window: {e}"))
-}
 struct WorkResult {
     result: Result<Option<PathBuf>>,
     config: StackConfig,
@@ -106,51 +40,77 @@ struct App {
     diagram_format: export::Format,
     png_scale: f32,
     diagram_pending: Option<Receiver<Result<PathBuf>>>,
+    #[cfg(not(target_arch = "wasm32"))]
     vm_bin: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
     deadline: Duration,
     pending: Option<Receiver<WorkResult>>,
     status: String,
     status_error: bool,
     yaml: bool,
-    started: Instant,
+    #[cfg(not(target_arch = "wasm32"))]
+    started: std::time::Instant,
+    #[cfg(not(target_arch = "wasm32"))]
     quit_after: Option<Duration>,
     confirm_close: bool,
     allow_close: bool,
+    #[cfg(target_arch = "wasm32")]
+    browser: web::Browser,
 }
 impl App {
-    fn start_diagram_export(&mut self) {
-        if self.diagram_pending.is_some() {
-            return;
+    fn new(cc: &eframe::CreationContext<'_>, doc: Document) -> Self {
+        theme::install(&cc.egui_ctx);
+        let theme = theme::restore(cc.storage);
+        cc.egui_ctx.set_theme(theme);
+        let output = doc
+            .source
+            .as_ref()
+            .map(|p| {
+                p.with_file_name(format!(
+                    "{}.edited.yaml",
+                    p.file_stem().unwrap_or_default().to_string_lossy()
+                ))
+            })
+            .unwrap_or_else(|| doc.base.join("stack.yaml"))
+            .display()
+            .to_string();
+        let doc_diagram_path = PathBuf::from(&output)
+            .with_extension("svg")
+            .display()
+            .to_string();
+        Self {
+            doc,
+            theme,
+            graph: Graph::default(),
+            selected: None,
+            sidebar_reveal: None,
+            rename: String::new(),
+            filter: String::new(),
+            property_filter: String::new(),
+            schema: schema::json_schema(),
+            output,
+            diagram_open: false,
+            diagram_path: doc_diagram_path,
+            diagram_format: export::Format::Svg,
+            png_scale: 2.0,
+            diagram_pending: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            vm_bin: PathBuf::from("vm"),
+            #[cfg(not(target_arch = "wasm32"))]
+            deadline: Duration::from_secs(30),
+            pending: None,
+            status: String::new(),
+            status_error: false,
+            yaml: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            started: std::time::Instant::now(),
+            #[cfg(not(target_arch = "wasm32"))]
+            quit_after: None,
+            confirm_close: false,
+            allow_close: false,
+            #[cfg(target_arch = "wasm32")]
+            browser: web::Browser::default(),
         }
-        let path = PathBuf::from(&self.diagram_path);
-        match export::Format::from_path(&path) {
-            Ok(format) if format == self.diagram_format => {}
-            _ => {
-                self.report(
-                    Err(anyhow::anyhow!(
-                        "Use a .{} filename for {} export",
-                        self.diagram_format.extension(),
-                        self.diagram_format.label()
-                    )),
-                    "",
-                );
-                return;
-            }
-        }
-        let graph = self.graph.clone();
-        let topology = manifest::topology(&self.doc);
-        let options = export::Options {
-            dark: self.theme == egui::Theme::Dark,
-            png_scale: self.png_scale,
-        };
-        let (tx, rx) = mpsc::channel();
-        self.diagram_pending = Some(rx);
-        self.status = format!("Exporting {} diagram...", self.diagram_format.label());
-        self.status_error = false;
-        self.diagram_open = false;
-        std::thread::spawn(move || {
-            let _ = tx.send(graph.export(&topology, &path, options));
-        });
     }
 
     fn diagram_dialog(&mut self, ctx: &egui::Context) {
@@ -179,8 +139,9 @@ impl App {
                     ui.add(egui::Slider::new(&mut self.png_scale, 0.25..=4.0).text("PNG scale"));
                 }
             }
-            ui.label("Save to");
+            ui.label(if cfg!(target_arch = "wasm32") { "Download filename" } else { "Save to" });
             ui.add(egui::TextEdit::singleline(&mut self.diagram_path).desired_width(560.0));
+            #[cfg(not(target_arch = "wasm32"))]
             ui.label("Existing files are never overwritten.");
             if ui.add_enabled(self.diagram_pending.is_none(), egui::Button::new("Export diagram")).clicked() {
                 self.start_diagram_export();
@@ -209,42 +170,6 @@ impl App {
                 self.status_error = true;
             }
         }
-    }
-    fn start_work(&mut self, export: bool) {
-        if self.pending.is_some() {
-            return;
-        }
-        let job = self.doc.export_job();
-        let path = PathBuf::from(&self.output);
-        let vm = self.vm_bin.clone();
-        let deadline = self.deadline;
-        let (tx, rx) = mpsc::channel();
-        self.pending = Some(rx);
-        self.status = if export {
-            "Validating export with vmctl..."
-        } else {
-            "Validating with vmctl..."
-        }
-        .into();
-        self.status_error = false;
-        std::thread::spawn(move || {
-            let result = (|| -> Result<Option<PathBuf>> {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?;
-                rt.block_on(async {
-                    if export {
-                        job.export(&path, &vm, deadline).await.map(Some)
-                    } else {
-                        job.validate(&vm, deadline).await.map(|_| None)
-                    }
-                })
-            })();
-            let _ = tx.send(WorkResult {
-                result,
-                config: job.config,
-            });
-        });
     }
     fn properties(&mut self, ui: &mut egui::Ui, t: &Topology) {
         let colors = Palette::of(ui);
@@ -366,7 +291,11 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let colors = Palette::of(ui);
+        #[cfg(target_arch = "wasm32")]
+        self.browser_input(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
         let timed_close = self.quit_after.is_some_and(|d| self.started.elapsed() >= d);
+        #[cfg(not(target_arch = "wasm32"))]
         if timed_close {
             self.allow_close = true;
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -450,23 +379,30 @@ impl eframe::App for App {
                         .add_enabled(
                             self.pending.is_none(),
                             egui::Button::new(
-                                RichText::new("Export YAML")
+                                RichText::new(if cfg!(target_arch = "wasm32") { "Download YAML" } else { "Export YAML" })
                                     .color(colors.on_accent)
                                     .strong(),
                             )
                             .fill(colors.accent),
                         )
-                        .on_hover_text("Validate and write a new YAML file. Existing files are not overwritten.")
+                        .on_hover_text(if cfg!(target_arch = "wasm32") {
+                            "Download the current draft. Validate it with vmctl before deployment."
+                        } else {
+                            "Validate and write a new YAML file. Existing files are not overwritten."
+                        })
                         .clicked()
                     {
                         self.start_work(true);
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
                     if ui
                         .add_enabled(self.pending.is_none(), egui::Button::new("Validate"))
                         .clicked()
                     {
                         self.start_work(false);
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    self.browser_buttons(ui);
                     if ui
                         .add_enabled(self.doc.can_redo(), egui::Button::new("Redo"))
                         .clicked()
@@ -481,10 +417,13 @@ impl eframe::App for App {
                     }
                 });
             });
+            #[cfg(not(target_arch = "wasm32"))]
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Export to").color(colors.muted));
                 ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(640.0));
             });
+            #[cfg(target_arch = "wasm32")]
+            ui.label(RichText::new("Drop a .yaml or .yml stack here, or choose Open YAML. Files stay in your browser.").small().color(colors.muted));
             ui.add_space(6.0);
         });
         if !self.status.is_empty() || !t.diagnostics.is_empty() {
@@ -618,6 +557,8 @@ impl eframe::App for App {
                 }
             });
         self.diagram_dialog(ui.ctx());
+        #[cfg(target_arch = "wasm32")]
+        self.browser_dialogs(ui.ctx());
         if self.confirm_close {
             egui::Modal::new(egui::Id::new("unsaved")).show(ui.ctx(), |ui| {
                 ui.heading("Unexported changes");

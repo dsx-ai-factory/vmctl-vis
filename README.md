@@ -16,6 +16,68 @@ editing, and drawing work without `vm` installed. **Validate** and **Export YAML
 require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
 to choose one. There is no deployment polling or packet capture.
 
+## Browser editor (WebAssembly)
+
+The same editor runs entirely in your browser, compiled for
+`wasm32-unknown-unknown`. It uses Rust 2024, eframe 0.36, wasm-bindgen 0.2.129,
+and [Trunk 0.21.14](https://github.com/trunk-rs/trunk/releases/tag/v0.21.14)
+to package a static site. No Node/npm build or backend service is required.
+The native app uses wgpu; the browser uses eframe's WebGL renderer for broad
+browser compatibility.
+
+```sh
+just web-setup            # install the Wasm target and Trunk (once)
+just web                  # build and serve at http://127.0.0.1:8080
+just web-check            # cargo check for wasm32-unknown-unknown
+just web-build            # optimized static website in dist/
+```
+
+Without `just`, run `rustup target add wasm32-unknown-unknown`,
+`cargo install --locked trunk --version 0.21.14`, then `trunk serve` or
+`trunk build --release` from the repository root. Trunk selects the dedicated
+`crates/web` entry point and manages the matching wasm-bindgen CLI. The committed
+Cargo lockfile is used by the build; native process and filesystem dependencies
+are excluded from the browser target.
+
+- Drop one `.yaml` / `.yml` stack onto the editor, or use **Open YAML…**.
+  Files are read locally and never uploaded to a server. UTF-8 files up to
+  16 MiB are supported. Invalid input leaves the current document intact.
+- Edit, arrange, focus, filter, undo, and switch themes as in the native editor.
+  Opening a new stack resets its layout and selection. Unexported edits prompt
+  you to download, keep editing, or discard before replacing the document.
+- **Download YAML** (Ctrl/Cmd+S) downloads the current draft. **Topology JSON**
+  downloads the complete topology. **Export diagram…** downloads SVG, PNG, or
+  Mermaid; SVG/PNG preserve the current layout, visibility, focus, and theme.
+  Browser download settings control the save location.
+
+Browser YAML downloads retain relative build/firmware paths and omitted stack
+names exactly as represented in the document. The browser cannot inspect
+neighboring files, infer the source directory's stack name, or run `vm stack
+validate`. Set an explicit stack name when needed, keep downloaded YAML beside
+its referenced assets, and validate it with vmctl before deployment. Download
+messages confirm that the browser was asked to save, not that a save completed.
+Documents are kept in memory; only the color theme persists across reloads.
+
+Deploy the contents of `dist/` to any static HTTP(S) host that serves `.wasm` as
+`application/wasm`. The default relative public URL supports subdirectory
+hosting; alternatively use `just web-build --public-url /vmctl-viz/`. Serve the
+files over HTTP(S), rather than opening `index.html` with a `file://` URL.
+
+Browser smoke test (requires Python and `uv`):
+
+```sh
+just web-build
+uv run --with 'playwright>=1.64,<2' playwright install chromium
+uv run scripts/check_web.py
+```
+
+The test serves the built site beneath `/dist/`, exercises the actual picker,
+drag-and-drop, editing/replacement flow, all five download formats, and the
+large NICo/DPF example. It checks for browser errors and unexpected network
+requests and saves screenshots/downloads in `artifacts/web-check/`. Use
+`--browser /path/to/chromium` to reuse an installed browser. Unit/regression
+checks remain `cargo test --workspace` and `just web-check`.
+
 ## Just shortcuts
 
 With `just` installed, run these commands from this checkout:

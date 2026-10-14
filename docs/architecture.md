@@ -109,6 +109,32 @@ omitted. SVG serialization retains clipping, shapes, and positioned glyphs.
 drawing to PNG without a display/GPU or external renderer. GUI exports run on a
 worker thread, commit with `persist_noclobber`, and never mark a draft as saved.
 
+## Browser target
+
+`crates/web` starts an eframe `WebRunner` on an HTML canvas. Trunk compiles only
+this entry point for `wasm32-unknown-unknown`, bundles the matching wasm-bindgen
+loader and its JavaScript snippets, and emits a static `dist/` website. The
+browser enables eframe's glow/WebGL backend; native retains wgpu. Neither a
+backend nor an npm build participates in file loading or rendering.
+
+The document model, schema, property forms, canvas, and in-memory diagram
+renderers are shared. Native-only dependency sections exclude Tokio and tempfile
+from Wasm. Native process/file APIs are compiled only for native targets. Browser
+imports use `Document::from_upload` and egui's asynchronous dropped-file API or a
+file picker. Input is size-limited, decoded as UTF-8, and parsed strictly before
+replacing the active document. Dirty replacements require an explicit choice.
+
+Diagram rendering now returns bytes before its platform-specific save step.
+Native saves retain atomic no-clobber semantics; browser saves use Blob URLs and
+download anchors, with delayed URL revocation. YAML downloads serialize the
+typed config directly, preserving relative paths and omitted names. They are
+drafts with no vmctl semantic validation. A download request marks that revision
+exported; browsers cannot confirm whether the user completed the disk save.
+JSON/Mermaid describe the complete topology; SVG/PNG capture the current graph
+view. File parsing and diagram rendering run on the browser UI thread, so large
+PNG exports can briefly pause interaction. Document edits stay in memory; a
+before-unload handler warns while changes remain unexported.
+
 ## Next iterations
 
 - Field-level semantic diagnostics instead of a single vmctl validation message.

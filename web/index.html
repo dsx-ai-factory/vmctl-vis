@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1d2021">
+    <meta name="description" content="Open, edit, and visualize vmctl YAML stacks locally in your browser.">
+    <title>vmctl-viz · stack editor</title>
+    <link rel="icon" href="data:,">
+    <link data-trunk rel="rust" href="../crates/web/Cargo.toml" data-bin="vmctl-viz-web" data-cargo-profile-release="web-release">
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1d2021; color: #fbf1c7; font: 16px system-ui, sans-serif; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      #loading { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1rem; padding: 2rem; }
+      #loading strong { font-size: 1.8rem; color: #fabd2f; }
+      #loading p { color: #bdae93; }
+    </style>
+  </head>
+  <body>
+    <canvas id="vmctl-canvas" aria-label="vmctl stack editor"></canvas>
+    <div id="loading" role="status"><strong>vmctl-viz</strong><p>Loading the stack editor…</p></div>
+    <noscript>This editor needs JavaScript and WebAssembly enabled.</noscript>
+    <script>
+      // Also report failures before the Rust entry point can run (e.g. a missing Wasm asset).
+      const reportLoadError = () => {
+        const loading = document.getElementById("loading");
+        if (loading) loading.textContent = "Could not load the editor. Reload the page or check the browser console.";
+      };
+      window.addEventListener("error", reportLoadError);
+      window.addEventListener("unhandledrejection", reportLoadError);
+    </script>
+  </body>
+</html>

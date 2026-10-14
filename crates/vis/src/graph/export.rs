@@ -5,10 +5,9 @@ use super::Graph;
 use anyhow::{Context, Result, bail, ensure};
 use eframe::egui::{self, Pos2, Rect, Vec2, vec2};
 use resvg::{tiny_skia, usvg};
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{io::Write, path::PathBuf};
 use vmctl_viz_core::{Topology, mermaid};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,20 +65,15 @@ impl Default for Options {
 }
 
 /// Export the complete topology using its default layout. Never replaces a file.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn write(t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
     Graph::default().export(t, path, options)
 }
 
 impl Graph {
-    /// Export a snapshot of the active layout/focus, independent of its camera.
-    pub(crate) fn export(&self, t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
+    /// Render a snapshot to memory for either browser downloads or native files.
+    pub(crate) fn render(&self, t: &Topology, format: Format, options: Options) -> Result<Vec<u8>> {
         t.validate()?;
-        let format = Format::from_path(path)?;
-        ensure!(
-            !path.exists(),
-            "destination already exists: {}",
-            path.display()
-        );
         let bytes = match format {
             Format::Mermaid => mermaid::render(t).into_bytes(),
             Format::Svg | Format::Png => {
@@ -118,6 +112,20 @@ impl Graph {
                 }
             }
         };
+        Ok(bytes)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Export a snapshot of the active layout/focus, independent of its camera.
+    pub(crate) fn export(&self, t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
+        t.validate()?;
+        let format = Format::from_path(path)?;
+        ensure!(
+            !path.exists(),
+            "destination already exists: {}",
+            path.display()
+        );
+        let bytes = self.render(t, format, options)?;
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -198,7 +206,7 @@ impl Graph {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use vmctl_viz_core::{Document, NodeKind, manifest, schema};

@@ -1,7 +1,12 @@
 //! Stable resource rows: selection and canvas visibility are separate controls.
-use crate::{graph::Graph, theme::Palette};
+use crate::{
+    graph::Graph,
+    theme::{Palette, tint},
+};
 use eframe::egui::{self, RichText, vec2};
 use vmctl_viz_core::{ResourceId, ResourceKind};
+
+const ROW_HEIGHT: f32 = 24.0;
 
 #[derive(Clone, Copy, Debug, Hash)]
 enum Control {
@@ -49,7 +54,7 @@ fn visibility_controls(
         } else {
             label.clone()
         };
-        let (_, rect) = ui.allocate_space(vec2(24.0, 28.0));
+        let (_, rect) = ui.allocate_space(vec2(24.0, ROW_HEIGHT));
         let response = ui
             .interact(rect, id.with(control), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -119,11 +124,20 @@ pub(crate) fn show(
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
         .show(ui, |ui| {
+            // Keep the compact list independent of the roomier editor forms.
+            ui.spacing_mut().item_spacing = vec2(4.0, 0.0);
+            ui.spacing_mut().button_padding = vec2(6.0, 2.0);
+            ui.spacing_mut().interact_size.y = ROW_HEIGHT;
+            let mut first_section = true;
             for kind in ResourceKind::ALL {
                 let items: Vec<_> = resources.iter().filter(|r| r.kind == kind).collect();
                 if items.is_empty() {
                     continue;
                 }
+                if !first_section {
+                    ui.add_space(6.0);
+                }
+                first_section = false;
                 let reveal_section = reveal.as_ref().is_some_and(|id| id.kind == kind);
                 let mut section = egui::collapsing_header::CollapsingState::load_with_default_open(
                     ui.ctx(),
@@ -133,42 +147,70 @@ pub(crate) fn show(
                 if reveal_section {
                     section.set_open(true);
                 }
-                let header = ui.horizontal(|ui| {
-                    section.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        visibility_controls(
-                            ui,
-                            egui::Id::new(("section_visibility", kind)),
-                            &items,
-                            &format!("all {}", kind.collection()),
-                            graph,
-                        );
-                        if ui
-                            .add_sized(
-                                [ui.available_width(), 28.0],
-                                egui::Button::selectable(false, ())
-                                    .left_text(
-                                        RichText::new(format!(
-                                            "{} ({})",
-                                            kind.label(),
-                                            items.len()
-                                        ))
-                                        .small()
-                                        .color(colors.muted),
-                                    )
-                                    .stroke(egui::Stroke::NONE)
-                                    .truncate(),
-                            )
-                            .clicked()
-                        {
-                            section.toggle(ui);
-                        }
+                let heading = format!("{} ({})", kind.label().to_uppercase(), items.len());
+                egui::Frame::NONE
+                    .fill(colors.raised)
+                    .inner_margin(egui::Margin::symmetric(0, 2))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            section.show_toggle_button(
+                                ui,
+                                egui::collapsing_header::paint_default_icon,
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    visibility_controls(
+                                        ui,
+                                        egui::Id::new(("section_visibility", kind)),
+                                        &items,
+                                        &format!("all {}", kind.collection()),
+                                        graph,
+                                    );
+                                    if ui
+                                        .add_sized(
+                                            [ui.available_width(), ROW_HEIGHT],
+                                            egui::Button::selectable(false, ())
+                                                .left_text(
+                                                    RichText::new(&heading)
+                                                        .size(12.0)
+                                                        .extra_letter_spacing(0.4)
+                                                        .color(colors.text),
+                                                )
+                                                .stroke(egui::Stroke::NONE)
+                                                .truncate(),
+                                        )
+                                        .on_hover_text(&heading)
+                                        .clicked()
+                                    {
+                                        section.toggle(ui);
+                                    }
+                                },
+                            );
+                        })
                     });
-                });
-                section.show_body_indented(&header.response, ui, |ui| {
-                    for id in items {
+                section.show_body_unindented(ui, |ui| {
+                    for (index, id) in items.into_iter().enumerate() {
                         ui.push_id(id, |ui| {
-                            ui.horizontal(|ui| {
+                            let is_selected = selected == Some(id);
+                            let fill = if is_selected {
+                                ui.visuals().selection.bg_fill
+                            } else if index % 2 == 1 {
+                                tint(colors.panel, colors.raised, 0.55)
+                            } else {
+                                colors.panel
+                            };
+                            // Paint across the full row, including the indentation and
+                            // visibility controls, so each stripe reads as one resource.
+                            let mut row = egui::Frame::NONE
+                                .fill(fill)
+                                .inner_margin(egui::Margin {
+                                    left: ui.spacing().indent as i8,
+                                    ..Default::default()
+                                })
+                                .begin(ui);
+                            let mut hovered = false;
+                            row.content_ui.horizontal(|ui| {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -191,13 +233,14 @@ pub(crate) fn show(
                                         // and keep its stroke out of the layout calculation.
                                         let response = ui
                                             .add_sized(
-                                                [ui.available_width(), 30.0],
-                                                egui::Button::selectable(selected == Some(id), ())
+                                                [ui.available_width(), ROW_HEIGHT],
+                                                egui::Button::selectable(is_selected, ())
                                                     .left_text(text)
                                                     .stroke(egui::Stroke::NONE)
                                                     .truncate(),
                                             )
                                             .on_hover_text(&id.name);
+                                        hovered = response.hovered() || response.has_focus();
                                         if response.clicked() {
                                             selection = Some(id.clone());
                                         }
@@ -210,13 +253,21 @@ pub(crate) fn show(
                                     },
                                 );
                             });
+                            if hovered && !is_selected {
+                                row.frame.fill = tint(colors.raised, colors.accent, 0.12);
+                            }
+                            let response = row.end(ui);
+                            if is_selected {
+                                let mut marker = response.rect;
+                                marker.set_width(3.0);
+                                ui.painter().rect_filled(marker, 0.0, colors.accent);
+                            }
                         });
                     }
                 });
                 if reveal_section && section.openness(ui.ctx()) == 1.0 {
                     *reveal = None;
                 }
-                ui.add_space(8.0);
             }
         });
     selection
@@ -388,11 +439,11 @@ mod tests {
         let mut h = Harness::new(3, true);
         h.settle();
         let header = h.labels["VM (3)"].center();
-        let network_y = h.labels["Network (1)"].top();
+        let network_y = h.labels["NETWORK (1)"].top();
         h.click(header);
         assert!(!h.labels.contains_key(&h.resources[0].name));
         assert!(h.labels.contains_key("admin"));
-        assert!(h.labels["Network (1)"].top() < network_y);
+        assert!(h.labels["NETWORK (1)"].top() < network_y);
         h.resources
             .push(ResourceId::new(ResourceKind::Vm, "new-vm"));
         h.settle();
@@ -439,7 +490,7 @@ mod tests {
                 h.selected = Some(other.clone());
                 h.settle();
                 let labels = h.labels.clone();
-                let heading = format!("{} (2)", kind.label());
+                let heading = format!("{} (2)", kind.label().to_uppercase());
                 let header = labels[&heading];
                 let icon = h.section_control(kind, Control::Node);
 
@@ -542,7 +593,7 @@ mod tests {
             h.click(section_links);
             assert!(h.resources.iter().all(|id| h.graph.links_visible(id)));
 
-            h.click(h.labels[&format!("{} (2)", kind.label())].center());
+            h.click(h.labels[&format!("{} (2)", kind.label().to_uppercase())].center());
             h.click(section_links);
             assert!(!h.graph.links_visible(&first));
             assert!(!h.graph.links_visible(&second));

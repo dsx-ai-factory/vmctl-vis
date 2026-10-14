@@ -24,6 +24,7 @@ pub struct Graph {
     reveal: Option<String>,
     pub selected: Option<String>,
     pub fit: bool,
+    show_network_links: bool,
     zoom: f32,
     pan: Vec2,
 }
@@ -39,6 +40,7 @@ impl Default for Graph {
             reveal: None,
             selected: None,
             fit: true,
+            show_network_links: true,
             zoom: 1.0,
             pan: Vec2::ZERO,
         }
@@ -216,6 +218,8 @@ impl Graph {
                 ui.colored_label(colors.accent, format!("Network: {}", t.short_name(&n.name)));
             }
         } else {
+            ui.checkbox(&mut self.show_network_links, "Network links")
+                .on_hover_text("Show network connections and egress. Resource cards and network bands remain visible.");
             let network = self
                 .selected
                 .as_ref()
@@ -316,7 +320,7 @@ impl Graph {
             let delta = ui.input(|i| i.smooth_scroll_delta.y);
             if delta != 0.0 {
                 let old = self.zoom;
-                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.08, 3.0);
+                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.08, 30.0);
                 let offset =
                     ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
                 self.pan = offset - (offset - self.pan) * (self.zoom / old);
@@ -425,7 +429,7 @@ impl Graph {
                 FontId::monospace((9.0 * view.zoom).max(7.0)),
                 colors.muted,
             );
-            if !focused {
+            if !focused && self.show_network_links {
                 painter.line_segment(
                     [
                         view.point(pos2(
@@ -436,7 +440,7 @@ impl Graph {
                     ],
                     Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.6)),
                 );
-            } else if scene.cards.is_empty() {
+            } else if focused && scene.cards.is_empty() {
                 painter.text(
                     r.center() + vec2(0.0, 20.0),
                     Align2::CENTER_CENTER,
@@ -569,6 +573,11 @@ impl Graph {
         selection_clicked
     }
 
+    fn edge_visible(&self, kind: EdgeKind) -> bool {
+        self.show_network_links
+            || !matches!(kind, EdgeKind::Nic | EdgeKind::Link | EdgeKind::Egress)
+    }
+
     fn draw_edges(
         &self,
         ui: &mut egui::Ui,
@@ -581,7 +590,11 @@ impl Graph {
             return;
         }
         let colors = Palette::of(ui);
-        for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
+        for e in t
+            .edges
+            .iter()
+            .filter(|e| e.kind != EdgeKind::Nic && self.edge_visible(e.kind))
+        {
             let Some(path) = scene.attachment_path(t, e) else {
                 continue;
             };
@@ -618,6 +631,9 @@ impl Graph {
                     .unwrap();
                 edge_label(ui, &p, e, t, longest[0].lerp(longest[1], 0.5), accent);
             }
+        }
+        if !self.show_network_links {
+            return;
         }
         // Draw active NICs last so their routes remain legible at crossings.
         let mut nics: Vec<_> = t.edges.iter().filter(|e| e.kind == EdgeKind::Nic).collect();

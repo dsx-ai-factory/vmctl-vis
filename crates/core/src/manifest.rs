@@ -38,6 +38,19 @@ fn edge(
     }
 }
 
+fn external_network(name: String) -> Node {
+    node(
+        format!("network:{name}"),
+        name,
+        NodeKind::ExternalNetwork,
+        Vec::new(),
+        vec![Field::new(
+            "Reference",
+            "Undeclared; must exist at deployment",
+        )],
+    )
+}
+
 pub fn topology(doc: &Document) -> Topology {
     let config = &doc.config;
     let version = config.version.unwrap_or(Version::V1);
@@ -194,7 +207,15 @@ pub fn topology(doc: &Document) -> Topology {
                         .map(|v| v.to_string())
                         .unwrap_or_else(|| "image / runtime default".into()),
                 ),
-                Field::new("Managed NICs", nics.len().to_string()),
+                Field::new(
+                    "Managed NICs",
+                    (nics.len()
+                        + vm.devices
+                            .values()
+                            .filter(|d| d.network.as_ref().is_some_and(|n| !n.is_empty()))
+                            .count())
+                    .to_string(),
+                ),
             ],
         ));
         if let VmImage::Tag(tag) = &vm.image
@@ -211,18 +232,9 @@ pub fn topology(doc: &Document) -> Topology {
         }
         for (slot, nic) in nics.iter().enumerate() {
             let name = actual(&nic.network);
-            let net = networks.entry(name.clone()).or_insert_with(|| {
-                node(
-                    format!("network:{name}"),
-                    name,
-                    NodeKind::ExternalNetwork,
-                    Vec::new(),
-                    vec![Field::new(
-                        "Reference",
-                        "Undeclared; must exist at deployment",
-                    )],
-                )
-            });
+            let net = networks
+                .entry(name.clone())
+                .or_insert_with(|| external_network(name));
             t.edges.push(edge(
                 format!("nic:{key}:{slot}"),
                 &id,
@@ -240,6 +252,28 @@ pub fn topology(doc: &Document) -> Topology {
             ));
         }
         for (binding, d) in &vm.devices {
+            if let Some(network) = d.network.as_deref().filter(|n| !n.is_empty()) {
+                let name = actual(network);
+                let net = networks
+                    .entry(name.clone())
+                    .or_insert_with(|| external_network(name));
+                t.edges.push(edge(
+                    format!("device-nic:{key}:{binding}"),
+                    &id,
+                    net.id.clone(),
+                    EdgeKind::Nic,
+                    format!("{binding}:{}", d.port),
+                    vec![
+                        Field::new("Network reference", network),
+                        Field::new("Device", &d.source),
+                        Field::new("Port", &d.port),
+                        Field::new(
+                            "PCI address",
+                            d.pci_address.as_deref().unwrap_or("automatic"),
+                        ),
+                    ],
+                ));
+            }
             t.edges.push(edge(
                 format!("binding:{key}:{binding}"),
                 &id,

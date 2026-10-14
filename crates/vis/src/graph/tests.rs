@@ -179,6 +179,112 @@ fn stacked_machines_do_not_share_nic_tracks() {
 }
 
 #[test]
+fn dense_nic_fan_follows_destinations_without_crossing_itself() {
+    let mut config = schema::StackConfig::default();
+    for i in 0..33 {
+        config
+            .networks
+            .insert(format!("uplink-{i:02}"), Default::default());
+    }
+    config.vms.insert(
+        "tor".into(),
+        schema::VmConfig {
+            // Deliberately scramble declaration order relative to destination order.
+            nics: Some(
+                (0..33)
+                    .map(|i| schema::Nic {
+                        network: format!("uplink-{:02}", (i * 7) % 33),
+                        ..Default::default()
+                    })
+                    .collect(),
+            ),
+            ..Default::default()
+        },
+    );
+    let doc = Document::new(config, "/tmp".into());
+    let before = doc.config.clone();
+    let t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    let mut paths: Vec<_> = t
+        .edges
+        .iter()
+        .map(|e| scene.nic_path(&t, e).unwrap())
+        .collect();
+    paths.sort_by(|a, b| a[3].y.total_cmp(&b[3].y));
+    for pair in paths.windows(2) {
+        assert!(
+            pair[0][0].x < pair[1][0].x,
+            "exit points must follow destination order"
+        );
+        assert!(
+            pair[0][3].x < pair[1][3].x,
+            "lanes must follow destination order"
+        );
+    }
+    // The horizontal elbow of one link must not cross another link's vertical legs.
+    for (i, a) in paths.iter().enumerate() {
+        for (j, b) in paths.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            for leg in [[b[0], b[1]], [b[2], b[3]]] {
+                let crosses = leg[0].x > a[1].x
+                    && leg[0].x < a[2].x
+                    && a[1].y > leg[0].y.min(leg[1].y)
+                    && a[1].y < leg[0].y.max(leg[1].y);
+                assert!(!crosses, "links {i} and {j} cross within the fan");
+            }
+        }
+    }
+    assert_eq!(doc.config, before);
+    assert_eq!(t.edges[1].label, "NIC 1");
+    assert_eq!(t.edges[1].to, "network:uplink-07");
+}
+
+#[test]
+fn column_nic_order_tracks_moved_destinations_and_keeps_parallel_links_distinct() {
+    let t = manifest::topology(&fixture());
+    let mut g = Graph::default();
+    g.sync(&t);
+    // Multiple machines share a routing gutter, including two NICs on one network.
+    for (i, name) in ["a", "b", "z"].into_iter().enumerate() {
+        g.positions
+            .insert(format!("vm:{name}"), pos2(0.0, i as f32 * 170.0));
+    }
+    let before = g.scene(&t);
+    let edge = t.edges.iter().find(|e| e.id == "nic:a:2").unwrap();
+    let old = before.nic_path(&t, edge).unwrap();
+    let top = g.positions["network:admin"].y;
+    g.positions.get_mut("network:fabric").unwrap().y = top - 80.0;
+    let scene = g.scene(&t);
+    let moved = scene.nic_path(&t, edge).unwrap();
+    assert!(moved[0].x < old[0].x);
+    assert!(moved[3].x < old[3].x);
+    let mut paths: Vec<_> = t
+        .edges
+        .iter()
+        .map(|e| scene.nic_path(&t, e).unwrap())
+        .collect();
+    paths.sort_by(|a, b| a[3].x.total_cmp(&b[3].x));
+    for pair in paths.windows(2) {
+        assert!(
+            pair[0][3].x < pair[1][3].x,
+            "parallel links need separate lanes"
+        );
+        assert!(
+            pair[0][3].y <= pair[1][3].y,
+            "lanes must follow moved destinations"
+        );
+    }
+    // Stable sorting preserves NIC order when destinations coincide.
+    let first = scene.nic_path(&t, &t.edges[0]).unwrap();
+    let second = scene.nic_path(&t, &t.edges[1]).unwrap();
+    assert!(first[0].x < second[0].x);
+}
+
+#[test]
 fn adding_resources_keeps_cards_above_existing_network_bands() {
     let mut doc = fixture();
     let mut g = Graph::default();

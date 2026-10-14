@@ -4,6 +4,124 @@ use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema};
 fn demo() -> Topology {
     manifest::topology(&vmctl_viz_core::demo().unwrap())
 }
+
+/// CPU-only benchmark for the shared native/Wasm graph code. No GPU required.
+/// Run with `cargo test -p vmctl-viz-vis profile_nico_navigation -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn profile_nico_navigation() {
+    use std::time::Instant;
+    let doc = Document::from_upload(
+        "nico-dpf.yaml",
+        include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+    )
+    .unwrap();
+    let t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    let ctx = egui::Context::default();
+    let viewport = Rect::from_min_size(Pos2::ZERO, vec2(900.0, 800.0));
+    for phase in ["pan-fit", "zoom", "pan-zoomed"] {
+        let mut samples = Vec::new();
+        let mut uploads = 0;
+        for i in 0..120 {
+            if phase == "zoom" {
+                g.zoom *= 1.025;
+            } else {
+                g.pan.x += 1.0;
+            }
+            let start = Instant::now();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(viewport),
+                    ..Default::default()
+                },
+                |ui| {
+                    g.controls(ui, &t);
+                    g.show(ui, &t, "");
+                },
+            );
+            uploads += output.textures_delta.set.len();
+            output.textures_delta.clear();
+            std::hint::black_box(ctx.tessellate(output.shapes, output.pixels_per_point));
+            if i > 5 {
+                samples.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+        samples.sort_by(f64::total_cmp);
+        eprintln!(
+            "{phase}: median {:.2} ms, p95 {:.2} ms, texture updates {uploads}",
+            samples[samples.len() / 2],
+            samples[samples.len() * 95 / 100]
+        );
+    }
+}
+
+#[test]
+fn smooth_zoom_reuses_rasterized_glyphs_and_keeps_text_anchored() {
+    let ctx = egui::Context::default();
+    let anchor = pos2(150.0, 80.0);
+    let mut uploads = 0;
+    for i in 0..60 {
+        let zoom = 1.1 + i as f32 / 600.0;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            View {
+                zoom,
+                center: Pos2::ZERO,
+            }
+            .text(
+                ui.painter(),
+                anchor,
+                Align2::CENTER_CENTER,
+                "nico-local-dpf-tor",
+                FontId::proportional(14.0 * zoom),
+                Color32::WHITE,
+            );
+        });
+        uploads += output.textures_delta.set.len();
+        output.textures_delta.clear();
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(text) => Some(text),
+                _ => None,
+            })
+            .unwrap();
+        let center = text.pos + text.galley.size() / 2.0;
+        assert!(center.distance(anchor) < 0.01);
+    }
+    // Continuous camera motion within a raster-size bucket must not upload a
+    // new glyph atlas every frame. This used to issue 60 updates.
+    assert!(uploads <= 2, "continuous zoom uploaded {uploads} textures");
+}
+
+#[test]
+fn offscreen_graph_labels_do_not_rasterize_during_zoom() {
+    let t = demo();
+    let ctx = egui::Context::default();
+    let mut graph = Graph {
+        fit: false,
+        pan: vec2(1e6, 1e6),
+        ..Default::default()
+    };
+    for i in 0..20 {
+        graph.zoom = 1.1 + i as f32 * 0.07;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            graph.show(ui, &t, "");
+        });
+        let uploads = output.textures_delta.set.len();
+        output.textures_delta.clear();
+        if i > 0 {
+            assert_eq!(uploads, 0, "offscreen labels updated the atlas");
+        }
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|s| matches!(s.shape, egui::Shape::Text(_)))
+        );
+    }
+}
 fn fixture() -> Document {
     Document::new(
         schema::from_yaml(
@@ -49,7 +167,7 @@ fn overview_places_each_resource_once_and_networks_below_cards() {
         }
     }
     for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
-        let points = scene.nic_path(&t, e).unwrap();
+        let points = scene.nic_path(e).unwrap();
         assert!(scene.bands[&e.to].contains(points[3]));
         assert!(points[3].y > points[0].y);
         for pair in points.windows(2) {
@@ -103,7 +221,7 @@ fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct()
         .edges
         .iter()
         .filter(|e| e.kind == EdgeKind::Nic && e.to == "network:admin" && e.from == "vm:a")
-        .map(|e| scene.nic_path(&t, e).unwrap())
+        .map(|e| scene.nic_path(e).unwrap())
         .collect();
     assert_eq!(paths.len(), 2);
     assert_ne!(paths[0][3], paths[1][3]);
@@ -171,8 +289,8 @@ fn stacked_machines_do_not_share_nic_tracks() {
     for (i, a) in nics.iter().enumerate() {
         for b in &nics[i + 1..] {
             assert_ne!(
-                scene.nic_path(&t, a).unwrap()[3].x,
-                scene.nic_path(&t, b).unwrap()[3].x
+                scene.nic_path(a).unwrap()[3].x,
+                scene.nic_path(b).unwrap()[3].x
             );
         }
     }
@@ -207,11 +325,7 @@ fn dense_nic_fan_follows_destinations_without_crossing_itself() {
     let mut g = Graph::default();
     g.sync(&t);
     let scene = g.scene(&t);
-    let mut paths: Vec<_> = t
-        .edges
-        .iter()
-        .map(|e| scene.nic_path(&t, e).unwrap())
-        .collect();
+    let mut paths: Vec<_> = t.edges.iter().map(|e| scene.nic_path(e).unwrap()).collect();
     paths.sort_by(|a, b| a[3].y.total_cmp(&b[3].y));
     for pair in paths.windows(2) {
         assert!(
@@ -255,18 +369,14 @@ fn column_nic_order_tracks_moved_destinations_and_keeps_parallel_links_distinct(
     }
     let before = g.scene(&t);
     let edge = t.edges.iter().find(|e| e.id == "nic:a:2").unwrap();
-    let old = before.nic_path(&t, edge).unwrap();
+    let old = before.nic_path(edge).unwrap();
     let top = g.positions["network:admin"].y;
     g.positions.get_mut("network:fabric").unwrap().y = top - 80.0;
     let scene = g.scene(&t);
-    let moved = scene.nic_path(&t, edge).unwrap();
+    let moved = scene.nic_path(edge).unwrap();
     assert!(moved[0].x < old[0].x);
     assert!(moved[3].x < old[3].x);
-    let mut paths: Vec<_> = t
-        .edges
-        .iter()
-        .map(|e| scene.nic_path(&t, e).unwrap())
-        .collect();
+    let mut paths: Vec<_> = t.edges.iter().map(|e| scene.nic_path(e).unwrap()).collect();
     paths.sort_by(|a, b| a[3].x.total_cmp(&b[3].x));
     for pair in paths.windows(2) {
         assert!(
@@ -279,8 +389,8 @@ fn column_nic_order_tracks_moved_destinations_and_keeps_parallel_links_distinct(
         );
     }
     // Stable sorting preserves NIC order when destinations coincide.
-    let first = scene.nic_path(&t, &t.edges[0]).unwrap();
-    let second = scene.nic_path(&t, &t.edges[1]).unwrap();
+    let first = scene.nic_path(&t.edges[0]).unwrap();
+    let second = scene.nic_path(&t.edges[1]).unwrap();
     assert!(first[0].x < second[0].x);
 }
 

@@ -13,14 +13,16 @@ Screenshots and downloaded artifacts are saved under artifacts/web-check/.
 The editor is an egui canvas. Click coordinates intentionally use a fixed
 1500x960 viewport; assertions inspect real downloads, not internal app state.
 The temporary server hosts the site under /dist/ to test subdirectory loading.
+Use --dist to test another packaged directory (still served beneath its name).
 """
 
 import argparse
+import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import json
 from pathlib import Path
 from threading import Thread
+from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright
 
@@ -31,8 +33,12 @@ parser.add_argument(
     "--browser",
     help="Path to a Chromium executable (defaults to Playwright's installed browser)",
 )
+parser.add_argument(
+    "--dist", type=Path, default=ROOT / "dist", help="Packaged site directory"
+)
 args = parser.parse_args()
-if not (ROOT / "dist/index.html").is_file():
+args.dist = args.dist.resolve()
+if not (args.dist / "index.html").is_file():
     parser.error("Build the browser app first with `just web-build`.")
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -42,9 +48,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=ROOT))
+server = ThreadingHTTPServer(
+    ("127.0.0.1", 0), partial(QuietHandler, directory=args.dist.parent)
+)
 Thread(target=server.serve_forever, daemon=True).start()
-url = f"http://127.0.0.1:{server.server_port}/dist/"
+url = f"http://127.0.0.1:{server.server_port}/{quote(args.dist.name)}/"
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(

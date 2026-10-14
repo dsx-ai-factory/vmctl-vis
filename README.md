@@ -1,0 +1,115 @@
+# vmctl-viz
+
+A prototype **vmctl stack editor** in Rust. Open a stack YAML file, edit its
+resources through typed property forms, inspect the resulting topology, and
+export a new validated YAML file. The native GUI uses egui with the wgpu renderer.
+
+```sh
+cargo run -- --demo
+cargo run -- /path/to/stack.yaml
+cargo run -- --file /path/to/stack.yaml
+cargo run -- --new
+```
+
+Rust 1.95+ and a native graphics/display environment are required. Loading,
+editing, and drawing work without `vm` installed. **Validate** and **Export YAML**
+require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
+to choose one. There is no deployment polling or packet capture.
+
+## Editor workflow
+
+- Use **+ Add resource** for VMs, networks, native devices, volumes, and legacy
+  image builds. Click a resource in the list or graph to edit it.
+- Property forms come from JSON Schema derived from the Rust types. They expose
+  every field in the supported stack schema, including image builds/arguments,
+  firmware, SMBIOS, device bindings/lifecycle grants, NICs, volumes, publications,
+  environment values/references, probes, dependencies, and power targets.
+- Optional-field checkboxes distinguish an omitted field from an explicit value.
+  In format 0.6, unset `nics` means a default NIC; a set, empty list means no NICs.
+  Lists support add, remove, and reordering; map entries support add, rename, and
+  remove. Reference pickers suggest resources while allowing external names.
+- Rename updates explicit references. Deleting an attached resource is blocked
+  with the referencing VM's name; remove that attachment first. **Undo/Redo**
+  restore document changes. Ctrl+Z/Ctrl+Y work outside text inputs, which retain
+  their own editing shortcuts.
+- Drag nodes, pan the canvas, scroll to zoom, or use **Fit/Layout**. Resource kinds
+  have different geometry, icons, and labels, as well as colors. Hover nodes and
+  connection labels for detail. **YAML preview** shows the current document.
+- Set an output path and select **Export YAML** (Ctrl+S). The editor runs
+  `vm stack validate -f` on a temporary file in the destination directory, then
+  atomically creates the requested file. Existing files are never overwritten.
+  Relative build/firmware paths and an implicit stack name retain their meaning
+  when exporting to another directory. Validation errors leave the draft intact.
+
+**Export changes formatting and does not preserve YAML comments.** Host environment
+references stay references; their values are never resolved. The editor preserves
+schema values, including optional defaults and explicit empty NICs, but canonicalizes
+empty default collections and null optional fields. Unknown fields fail at import
+so a newer field cannot silently disappear on export.
+
+## Topology semantics
+
+| Resource | Visual | Meaning |
+| --- | --- | --- |
+| VM | Server card with a rack icon | Declared machine, without invented runtime values |
+| Network | Hexagonal switch | Owned L2 network; aliases use actual network identity |
+| External network | Double-outline switch | Declared external network or undeclared reference |
+| Device | Chip with pins | Native device declaration; edges identify binding/port |
+| Volume | Cylinder | Persistent volume with read/write attachment edges |
+| Image | Stacked sheets | Format 0.1 top-level image build |
+| Host interface | Connector | Required host interface from a network's `link` |
+| Egress | Rounded capsule with an arrow | Separate host-mediated egress for one VM |
+| Missing reference | Red warning card | Incomplete draft reference to fix before export |
+
+NIC slots follow list order. Dependency and power-control edges have arrowheads.
+Image defaults, device package port inventories, host interface availability, and
+runtime addresses are not discovered. The canvas describes declared intent;
+`vmctl` remains the authority for deployment semantics. The demo's package and
+interface names are illustrative and are not guaranteed to exist on your host.
+
+## Headless commands
+
+```sh
+cargo run -- stack.yaml --validate
+cargo run -- stack.yaml --export /tmp/new-stack.yaml
+cargo run -- stack.yaml --dump       # topology JSON
+cargo run -- --schema                # full generated JSON Schema
+```
+
+No command starts, stops, builds, or deploys resources. The only vmctl subprocess
+is its local-only `stack validate` command. Validation has a configurable deadline
+(`--timeout 20`) and runs off the GUI thread.
+
+## Workspace and schema coverage
+
+- `crates/core`: strongly typed wire schema, document transactions/history,
+  topology projection, path-aware validation and export; no GUI dependencies.
+- `crates/vis`: generated property forms, resource-specific canvas rendering,
+  interaction, and native window.
+- `crates/cli`: file/demo/new document selection and headless commands.
+
+The initial schema mirrors vmctl formats **0.1–0.6**, checked against vmctl commit
+`2913a371e6cacdd87382cd9c13180df537da7cf3`. `schema.rs` is the single source for
+Rust deserialization and the property UI. `vm stack validate` checks cross-field,
+format, path, probe-provider, and reference rules before export. Syntactically
+well-typed but semantically incomplete drafts can be edited before validation.
+The prototype does not automatically follow future vmctl schema changes.
+
+## Checks
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+VMCTL_BIN=/path/to/vm cargo test -p vmctl-viz-core --test editor -- --include-ignored
+cargo run -- --demo --quit-after 5    # native renderer smoke test
+python3 scripts/check_schema.py ../vmctl  # optional upstream field-coverage check
+```
+
+Tests cover full-schema round trips, unknown-field rejection, union forms,
+version-specific NIC defaults, network aliases, device/volume/dependency edges,
+missing references, CRUD/rename/undo, moved export paths, and failed/no-clobber
+exports. The opt-in test exports through real vmctl and compares topology with its
+normalized output. The schema coverage script compares 77 YAML fields across 19
+upstream Go structs plus the custom probe mapping. See [architecture](docs/architecture.md) for boundaries and
+remaining prototype work.

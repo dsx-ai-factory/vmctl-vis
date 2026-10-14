@@ -1,0 +1,95 @@
+# Stack editor architecture
+
+The stack document is the source of truth. Both the properties and topology are
+projections of the same typed Rust configuration; neither owns a second mutable
+copy of resource state.
+
+```text
+YAML -> strict StackConfig -> Document (transactions, undo/redo)
+                                  |             |
+                              topology      JSON Schema
+                                  |             |
+                            wgpu canvas     property form
+                                  \             /
+                                   typed edits
+                                        |
+                           path-aware export candidate
+                                        |
+                           vm stack validate (local)
+                                        |
+                            atomic new-file YAML export
+```
+
+## Schema boundary
+
+`core/schema.rs` mirrors the public YAML wire format, including the custom Go
+marshal/unmarshal forms for images, firmware, environment values, and probes.
+Enums represent format versions and closed choices; untagged enums represent
+scalar/mapping alternatives. Nested objects reject unknown fields. YAML is
+first decoded to values and then through JSON into the Rust model to reject
+implicit scalar-to-string coercion. The editor never uses untyped flatten maps
+to store unspecified resource fields.
+
+`schemars` derives the property schema directly from these definitions. The form
+renderer handles references, required/optional fields, enums, unions, primitive
+values, lists, and maps. Its JSON values are transient widget state; a changed
+form must deserialize to `StackConfig` before it can enter document history.
+Default-empty maps/lists stay accessible even when serde omits them from YAML.
+`Option<Vec<Nic>>` preserves the special unset-versus-empty distinction.
+
+Rust types enforce structural constraints. vmctl enforces evolving semantic
+rules: format availability, durations/CIDRs, OCI references, path requirements,
+probe field compatibility, cycles, attachment ownership, and device lifecycle
+rules. This deliberately permits incomplete drafts without presenting them as
+validated deployable configurations. Unknown fields or unsupported variants
+produce import errors, rather than being discarded during export.
+
+Schema updates should compare vmctl's `internal/stack/config.go`, `devices.go`,
+`config_yaml.go`, `internal/domain/probe.go`, and the stack specification. Extend
+the Rust types and round-trip fixtures together; the form gains the new fields
+from the same derivation. Baseline: vmctl commit
+`2913a371e6cacdd87382cd9c13180df537da7cf3`, formats 0.1–0.6.
+
+## Document and graph
+
+`Document` groups edits into snapshots with bounded undo/redo history. Resource
+rename rewrites typed references in the same transaction. Deletion refuses to
+leave explicit local references dangling. The graph coalesces network aliases
+by actual name, preserves NIC slots, treats egress as per-VM, and draws missing
+references explicitly while editing. Every declaration retains its resource ID
+for property selection. Derived nodes navigate to an owning declaration when
+one exists; undeclared external references show explanatory inspection text.
+
+The canvas uses different silhouettes/icons for each kind and distinct directed
+relationship edges. It stores only layout/selection, not resource configuration.
+It uses egui geometry through eframe's forced wgpu renderer; a custom GPU pipeline
+is unnecessary for this prototype's graph sizes. Node positions survive edits
+within a session. Host interfaces and device package contents are not probed.
+
+## File operations
+
+Import reads the original YAML, rather than vmctl's normalized output, to retain
+omitted defaults and relative paths. The source file is never overwritten.
+Export rebases relative file paths if needed and materializes an implicit stack
+name to preserve its meaning outside the source directory. It writes a temporary
+file in the output directory, validates that exact candidate, and commits with
+`persist_noclobber` only on success. Temporary files are cleaned on failure.
+
+The validator runs in a worker thread with an asynchronous subprocess deadline
+and kill-on-drop. Editing stays responsive while it runs. Results retain their
+revision, so validating or exporting an older snapshot cannot mark later edits
+as saved. No deployment command, image resolution, environment-variable lookup,
+packet capture, state database access, or polling is involved.
+
+## Next iterations
+
+- Field-level semantic diagnostics instead of a single vmctl validation message.
+- Schema change detection against a versioned upstream schema, if vmctl exposes one.
+- Searchable sectioned VM properties, richer resource reference navigation, and
+  graphical attachment editing.
+- Persisted layouts, document tabs, and optional comment-preserving YAML edits.
+- Coalesce rapid property edits into larger undo units; current history records
+  individual edited frames and is capped at 100 snapshots.
+
+Do not add live observation until it has a concrete user workflow. A future
+observed-state layer should remain distinct from editable configuration intent.

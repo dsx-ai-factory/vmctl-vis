@@ -1,0 +1,43 @@
+version: "0.6"
+name: lab
+networks:
+  admin: {mtu: 1500, link: {interface: lab-uplink}}
+  fabric: {mtu: 9000}
+  storage: {name: shared-storage, external: true}
+devices:
+  fabric-switch: {image: registry.example.com/devices/switch:latest}
+volumes:
+  data: {size: 20GiB}
+vms:
+  gateway:
+    image: library/nat:latest
+    nics:
+      - {network: admin, ip: 10.10.0.1/24}
+    allow_egress: true
+  controller:
+    image: library/ubuntu:latest
+    cpus: 4
+    memory_mib: 4096
+    nics:
+      - {network: admin, ip: 10.10.0.2/24}
+      - {network: fabric}
+    depends_on: [gateway]
+  worker-01:
+    image: library/ubuntu:latest
+    nics:
+      - {network: admin}
+      - {network: fabric}
+      - {network: storage}
+    devices:
+      fabric-port: {source: fabric-switch, port: port0, lifecycle: [observe]}
+    volumes: [{source: data}]
+    depends_on: [controller]
+  worker-02:
+    image: library/ubuntu:latest
+    nics:
+      - {network: admin}
+      - {network: fabric}
+    depends_on: [controller]
+  isolated:
+    image: library/ubuntu:latest
+    nics: []

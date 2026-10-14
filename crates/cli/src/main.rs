@@ -2,6 +2,14 @@ use anyhow::Result;
 use clap::{ArgGroup, Parser};
 use std::{path::PathBuf, time::Duration};
 use vmctl_viz_core::{Document, manifest, schema};
+use vmctl_viz_vis::export;
+
+#[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
+enum DiagramTheme {
+    #[default]
+    Dark,
+    Light,
+}
 #[derive(Debug, Parser)]
 #[command(
     version,
@@ -38,6 +46,15 @@ struct Args {
     /// Validate and export to a new file, then exit
     #[arg(long)]
     export: Option<PathBuf>,
+    /// Export a diagram (.svg, .png, .mmd, or .mermaid) without opening a window
+    #[arg(long, conflicts_with_all = ["schema", "dump", "validate", "export"])]
+    export_diagram: Option<PathBuf>,
+    /// Diagram color theme (SVG/PNG only)
+    #[arg(long, value_enum, default_value = "dark", requires = "export_diagram")]
+    diagram_theme: DiagramTheme,
+    /// PNG pixels per diagram point, from 0.25 to 4
+    #[arg(long, default_value_t = 2.0, requires = "export_diagram")]
+    png_scale: f32,
     /// Renderer smoke-test deadline
     #[arg(long, hide = true)]
     quit_after: Option<u64>,
@@ -67,6 +84,18 @@ fn run(args: Args) -> Result<()> {
     if args.dump {
         serde_json::to_writer_pretty(std::io::stdout().lock(), &manifest::topology(&doc))?;
         println!();
+        return Ok(());
+    }
+    if let Some(path) = args.export_diagram {
+        export::write(
+            &manifest::topology(&doc),
+            &path,
+            export::Options {
+                dark: matches!(args.diagram_theme, DiagramTheme::Dark),
+                png_scale: args.png_scale,
+            },
+        )?;
+        println!("Exported diagram {}", path.display());
         return Ok(());
     }
     let deadline = Duration::from_secs(args.timeout);
@@ -109,5 +138,35 @@ mod tests {
     fn sources_are_exclusive() {
         assert!(Args::try_parse_from(["vmctl-viz", "stack.yaml", "--demo"]).is_err());
         assert!(Args::try_parse_from(["vmctl-viz"]).is_ok());
+    }
+    #[test]
+    fn diagram_export_is_a_separate_headless_mode() {
+        assert!(
+            Args::try_parse_from([
+                "vmctl-viz",
+                "--demo",
+                "--export-diagram",
+                "out.svg",
+                "--diagram-theme",
+                "light"
+            ])
+            .is_ok()
+        );
+        for flag in ["--dump", "--schema", "--validate"] {
+            assert!(
+                Args::try_parse_from(["vmctl-viz", "--export-diagram", "out.svg", flag]).is_err()
+            );
+        }
+        assert!(
+            Args::try_parse_from([
+                "vmctl-viz",
+                "--export-diagram",
+                "out.png",
+                "--export",
+                "out.yaml"
+            ])
+            .is_err()
+        );
+        assert!(Args::try_parse_from(["vmctl-viz", "--png-scale", "3"]).is_err());
     }
 }

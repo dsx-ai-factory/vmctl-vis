@@ -99,6 +99,16 @@ revision, so validating or exporting an older snapshot cannot mark later edits
 as saved. No deployment command, image resolution, environment-variable lookup,
 packet capture, state database access, or polling is involved.
 
+Diagram exports are separate from validated YAML exports. Mermaid is a pure
+projection of the complete core topology with generated node IDs and escaped
+labels. SVG/PNG capture the graph's existing egui vector primitives in an isolated
+headless context, using a cloned layout and the active network focus. The export
+camera fits the whole drawing, including routed edges; selection and grid are
+omitted. SVG serialization retains clipping, shapes, and positioned glyphs.
+`usvg` outlines text using egui's bundled fonts; `resvg` rasterizes the same
+drawing to PNG without a display/GPU or external renderer. GUI exports run on a
+worker thread, commit with `persist_noclobber`, and never mark a draft as saved.
+
 ## Next iterations
 
 - Field-level semantic diagnostics instead of a single vmctl validation message.

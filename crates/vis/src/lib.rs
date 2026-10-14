@@ -5,6 +5,7 @@ mod theme;
 use anyhow::Result;
 use eframe::egui::{self, RichText};
 use graph::Graph;
+pub use graph::export;
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
@@ -42,6 +43,10 @@ pub fn run(
         .unwrap_or_else(|| doc.base.join("stack.yaml"))
         .display()
         .to_string();
+    let doc_diagram_path = PathBuf::from(&output)
+        .with_extension("svg")
+        .display()
+        .to_string();
     eframe::run_native(
         "vmctl-viz",
         options,
@@ -59,6 +64,11 @@ pub fn run(
                 property_filter: String::new(),
                 schema: schema::json_schema(),
                 output,
+                diagram_open: false,
+                diagram_path: doc_diagram_path,
+                diagram_format: export::Format::Svg,
+                png_scale: 2.0,
+                diagram_pending: None,
                 vm_bin,
                 deadline,
                 pending: None,
@@ -88,6 +98,11 @@ struct App {
     property_filter: String,
     schema: serde_json::Value,
     output: String,
+    diagram_open: bool,
+    diagram_path: String,
+    diagram_format: export::Format,
+    png_scale: f32,
+    diagram_pending: Option<Receiver<Result<PathBuf>>>,
     vm_bin: PathBuf,
     deadline: Duration,
     pending: Option<Receiver<WorkResult>>,
@@ -100,6 +115,77 @@ struct App {
     allow_close: bool,
 }
 impl App {
+    fn start_diagram_export(&mut self) {
+        if self.diagram_pending.is_some() {
+            return;
+        }
+        let path = PathBuf::from(&self.diagram_path);
+        match export::Format::from_path(&path) {
+            Ok(format) if format == self.diagram_format => {}
+            _ => {
+                self.report(
+                    Err(anyhow::anyhow!(
+                        "Use a .{} filename for {} export",
+                        self.diagram_format.extension(),
+                        self.diagram_format.label()
+                    )),
+                    "",
+                );
+                return;
+            }
+        }
+        let graph = self.graph.clone();
+        let topology = manifest::topology(&self.doc);
+        let options = export::Options {
+            dark: self.theme == egui::Theme::Dark,
+            png_scale: self.png_scale,
+        };
+        let (tx, rx) = mpsc::channel();
+        self.diagram_pending = Some(rx);
+        self.status = format!("Exporting {} diagram...", self.diagram_format.label());
+        self.status_error = false;
+        self.diagram_open = false;
+        std::thread::spawn(move || {
+            let _ = tx.send(graph.export(&topology, &path, options));
+        });
+    }
+
+    fn diagram_dialog(&mut self, ctx: &egui::Context) {
+        if !self.diagram_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Export diagram").open(&mut open).resizable(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Format");
+                let previous = self.diagram_format;
+                egui::ComboBox::from_id_salt("diagram_format").selected_text(self.diagram_format.label()).show_ui(ui, |ui| {
+                    for format in [export::Format::Svg, export::Format::Png, export::Format::Mermaid] {
+                        ui.selectable_value(&mut self.diagram_format, format, format.label());
+                    }
+                });
+                if previous != self.diagram_format {
+                    self.diagram_path = PathBuf::from(&self.diagram_path).with_extension(self.diagram_format.extension()).display().to_string();
+                }
+            });
+            if self.diagram_format == export::Format::Mermaid {
+                ui.label("Complete topology with connection labels; Mermaid chooses the layout.");
+            } else {
+                ui.label("Current layout, network focus, and theme; full drawing beyond the viewport.");
+                if self.diagram_format == export::Format::Png {
+                    ui.add(egui::Slider::new(&mut self.png_scale, 0.25..=4.0).text("PNG scale"));
+                }
+            }
+            ui.label("Save to");
+            ui.add(egui::TextEdit::singleline(&mut self.diagram_path).desired_width(560.0));
+            ui.label("Existing files are never overwritten.");
+            if ui.add_enabled(self.diagram_pending.is_none(), egui::Button::new("Export diagram")).clicked() {
+                self.start_diagram_export();
+            }
+        });
+        self.diagram_open &= open;
+    }
+
     fn select(&mut self, id: Option<ResourceId>, topology: &Topology) {
         self.rename = id.as_ref().map(|r| r.name.clone()).unwrap_or_default();
         self.graph.selected = id
@@ -307,6 +393,17 @@ impl eframe::App for App {
                 Err(e) => self.report(Err(e), ""),
             }
         }
+        if let Some(result) = self
+            .diagram_pending
+            .as_ref()
+            .and_then(|rx| rx.try_recv().ok())
+        {
+            self.diagram_pending = None;
+            match result {
+                Ok(path) => self.report(Ok(()), &format!("Exported diagram {}", path.display())),
+                Err(e) => self.report(Err(e), ""),
+            }
+        }
         let t = manifest::topology(&self.doc);
         if !ui.ctx().egui_wants_keyboard_input() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
@@ -390,7 +487,7 @@ impl eframe::App for App {
         if !self.status.is_empty() || !t.diagnostics.is_empty() {
             egui::Panel::bottom("footer").show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if self.pending.is_some() {
+                    if self.pending.is_some() || self.diagram_pending.is_some() {
                         ui.spinner();
                     }
                     ui.colored_label(
@@ -498,6 +595,9 @@ impl eframe::App for App {
                             self.graph.reset();
                         }
                         self.graph.controls(ui, &t);
+                        if ui.add_enabled(self.diagram_pending.is_none(), egui::Button::new("Export diagram…")).clicked() {
+                            self.diagram_open = true;
+                        }
                     }
                 });
                 if self.yaml {
@@ -519,6 +619,7 @@ impl eframe::App for App {
                     }
                 }
             });
+        self.diagram_dialog(ui.ctx());
         if self.confirm_close {
             egui::Modal::new(egui::Id::new("unsaved")).show(ui.ctx(), |ui| {
                 ui.heading("Unexported changes");

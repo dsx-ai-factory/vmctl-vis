@@ -1,6 +1,7 @@
 //! Strongly typed stack documents, editing, validation/export and desired topology.
 pub mod document;
 pub mod manifest;
+pub mod mermaid;
 pub mod model;
 pub mod schema;
 pub use document::{Document, ExportJob, ResourceId, ResourceKind};

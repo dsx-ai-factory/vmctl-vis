@@ -1,0 +1,355 @@
+//! Portable diagram exports. Rendering needs neither a display nor a GPU.
+mod svg;
+
+use super::Graph;
+use anyhow::{Context, Result, bail, ensure};
+use eframe::egui::{self, Pos2, Rect, Vec2, vec2};
+use resvg::{tiny_skia, usvg};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+use vmctl_viz_core::{Topology, mermaid};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Svg,
+    Png,
+    Mermaid,
+}
+
+impl Format {
+    pub fn from_path(path: &Path) -> Result<Self> {
+        match path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "svg" => Ok(Self::Svg),
+            "png" => Ok(Self::Png),
+            "mmd" | "mermaid" => Ok(Self::Mermaid),
+            _ => bail!("diagram path must end in .svg, .png, .mmd, or .mermaid"),
+        }
+    }
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Svg => "svg",
+            Self::Png => "png",
+            Self::Mermaid => "mmd",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Svg => "SVG",
+            Self::Png => "PNG",
+            Self::Mermaid => "Mermaid",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub dark: bool,
+    /// Pixels per diagram point. Used only for PNG; valid range is 0.25–4.
+    pub png_scale: f32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            png_scale: 2.0,
+        }
+    }
+}
+
+/// Export the complete topology using its default layout. Never replaces a file.
+pub fn write(t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
+    Graph::default().export(t, path, options)
+}
+
+impl Graph {
+    /// Export a snapshot of the active layout/focus, independent of its camera.
+    pub(crate) fn export(&self, t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
+        t.validate()?;
+        let format = Format::from_path(path)?;
+        ensure!(
+            !path.exists(),
+            "destination already exists: {}",
+            path.display()
+        );
+        let bytes = match format {
+            Format::Mermaid => mermaid::render(t).into_bytes(),
+            Format::Svg | Format::Png => {
+                let source = self.svg(t, options)?;
+                let mut svg_options = usvg::Options::default();
+                // Use the editor's bundled fonts, even on machines without fonts installed.
+                for font in egui::FontDefinitions::default().font_data.values() {
+                    svg_options.fontdb_mut().load_font_data(font.font.to_vec());
+                }
+                svg_options.fontdb_mut().set_sans_serif_family("Ubuntu");
+                svg_options.fontdb_mut().set_monospace_family("Hack");
+                let tree = usvg::Tree::from_str(&source, &svg_options)
+                    .context("could not parse the generated SVG")?;
+                if format == Format::Svg {
+                    // Outlined text travels with the SVG; no local fonts are required to view it.
+                    tree.to_string(&usvg::WriteOptions::default()).into_bytes()
+                } else {
+                    ensure!(
+                        options.png_scale.is_finite() && (0.25..=4.0).contains(&options.png_scale),
+                        "PNG scale must be between 0.25 and 4"
+                    );
+                    let width = (tree.size().width() * options.png_scale).ceil() as u32;
+                    let height = (tree.size().height() * options.png_scale).ceil() as u32;
+                    ensure!(
+                        u64::from(width) * u64::from(height) <= 64_000_000,
+                        "PNG exceeds 64 megapixels; reduce PNG scale or export SVG"
+                    );
+                    let mut pixmap = tiny_skia::Pixmap::new(width, height)
+                        .context("cannot allocate PNG image")?;
+                    resvg::render(
+                        &tree,
+                        tiny_skia::Transform::from_scale(options.png_scale, options.png_scale),
+                        &mut pixmap.as_mut(),
+                    );
+                    pixmap.encode_png().context("cannot encode PNG")?
+                }
+            }
+        };
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut file = tempfile::NamedTempFile::new_in(parent)
+            .with_context(|| format!("cannot create export in {}", parent.display()))?;
+        file.write_all(&bytes)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(path).with_context(|| {
+            format!(
+                "cannot export to {} (existing files are never overwritten)",
+                path.display()
+            )
+        })?;
+        Ok(path.to_path_buf())
+    }
+
+    fn svg(&self, t: &Topology, options: Options) -> Result<String> {
+        let mut graph = self.clone();
+        graph.sync(t);
+        graph.selected = None;
+        let scene = graph.scene(t);
+        let mut bounds = scene.bounds();
+        // Include routed edges outside the card/band bounds, including self-loops.
+        if graph.focused.is_none() {
+            for edge in &t.edges {
+                if let Some(path) = scene.attachment_path(t, edge) {
+                    for point in path {
+                        bounds.extend_with(point);
+                    }
+                }
+                if let Some(path) = scene.nic_path(t, edge) {
+                    for point in path {
+                        bounds.extend_with(point);
+                    }
+                }
+            }
+        }
+        if !bounds.is_finite() {
+            bounds = Rect::from_min_size(Pos2::ZERO, vec2(480.0, 240.0));
+        }
+        bounds = bounds.expand(40.0);
+        let size = bounds.size().ceil();
+        ensure!(
+            size.x <= 100_000.0 && size.y <= 100_000.0,
+            "diagram is too large; reset the layout before exporting"
+        );
+        graph.fit = false;
+        graph.zoom = 1.0;
+        graph.pan = -bounds.min.to_vec2() - size / 2.0;
+        let ctx = egui::Context::default();
+        ctx.set_theme(if options.dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    graph.show_canvas(ui, t, "", false);
+                });
+        });
+        output.textures_delta.clear();
+        svg::render(
+            size,
+            &output.shapes,
+            crate::theme::Palette::for_theme(ctx.theme()).canvas,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmctl_viz_core::{Document, NodeKind, manifest, schema};
+
+    fn demo() -> Topology {
+        manifest::topology(&vmctl_viz_core::demo().unwrap())
+    }
+
+    #[test]
+    fn svg_and_png_render_the_same_portable_drawing() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = demo();
+        for dark in [false, true] {
+            let options = Options {
+                dark,
+                png_scale: 0.5,
+            };
+            let svg = dir.path().join(format!("{dark}.svg"));
+            let png = dir.path().join(format!("{dark}.png"));
+            write(&t, &svg, options).unwrap();
+            write(&t, &png, options).unwrap();
+            let source = std::fs::read_to_string(svg).unwrap();
+            assert!(
+                !source.contains("<text"),
+                "text should be outlined for portability"
+            );
+            assert!(!source.contains("<image"), "SVG must stay vector");
+            let tree = usvg::Tree::from_str(&source, &usvg::Options::default()).unwrap();
+            let actual = tiny_skia::Pixmap::load_png(png).unwrap();
+            assert_eq!(actual.width(), (tree.size().width() * 0.5).ceil() as u32);
+            assert_eq!(actual.height(), (tree.size().height() * 0.5).ceil() as u32);
+            let mut expected = tiny_skia::Pixmap::new(actual.width(), actual.height()).unwrap();
+            resvg::render(
+                &tree,
+                tiny_skia::Transform::from_scale(0.5, 0.5),
+                &mut expected.as_mut(),
+            );
+            // Serialized paths can round at a subpixel level; the visual result should agree.
+            let mean_error = actual
+                .data()
+                .iter()
+                .zip(expected.data())
+                .map(|(a, b)| a.abs_diff(*b) as u64)
+                .sum::<u64>() as f64
+                / actual.data().len() as f64;
+            assert!(mean_error < 0.2, "SVG/PNG pixel difference: {mean_error}");
+            let bg = actual.pixel(0, 0).unwrap();
+            let expected_bg = crate::theme::Palette::for_theme(if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            })
+            .canvas;
+            assert_eq!(
+                [bg.red(), bg.green(), bg.blue()],
+                [expected_bg.r(), expected_bg.g(), expected_bg.b()]
+            );
+            assert!(
+                actual.pixels().iter().any(|p| *p != bg),
+                "export should not be blank"
+            );
+        }
+    }
+
+    #[test]
+    fn snapshot_preserves_layout_and_focus_without_camera_or_selection() {
+        let t = demo();
+        let mut g = Graph::default();
+        g.sync(&t);
+        let original = g.svg(&t, Options::default()).unwrap();
+        g.zoom = 0.08;
+        g.pan = vec2(8000.0, -2000.0);
+        g.selected = Some(t.nodes[0].id.clone());
+        assert_eq!(original, g.svg(&t, Options::default()).unwrap());
+        let moved = t
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Machine)
+            .unwrap();
+        g.positions.get_mut(&moved.id).unwrap().x -= 500.0;
+        let positions = g.positions.clone();
+        assert_ne!(original, g.svg(&t, Options::default()).unwrap());
+        assert_eq!(g.positions, positions);
+        let network = t
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Network)
+            .unwrap();
+        g.focus(&network.id, &t);
+        let focused = g.svg(&t, Options::default()).unwrap();
+        assert_ne!(original, focused);
+        let xml = usvg::roxmltree::Document::parse(&focused).unwrap();
+        let text = xml
+            .descendants()
+            .filter(|n| n.has_tag_name("text"))
+            .filter_map(|n| n.text())
+            .collect::<String>();
+        assert!(text.contains("NIC"));
+        assert!(!text.contains("Host interface"));
+        assert_eq!(g.focused.as_deref(), Some(network.id.as_str()));
+    }
+
+    #[test]
+    fn exports_empty_topology_and_escapes_labels() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = manifest::topology(&Document::new(
+            schema::StackConfig::default(),
+            dir.path().into(),
+        ));
+        for ext in ["svg", "png", "mmd"] {
+            write(
+                &t,
+                &dir.path().join(format!("empty.{ext}")),
+                Options::default(),
+            )
+            .unwrap();
+        }
+        let mut t = demo();
+        t.nodes[0].name = "<&\"\nUnicode λ".into();
+        let source = Graph::default().svg(&t, Options::default()).unwrap();
+        usvg::roxmltree::Document::parse(&source).unwrap();
+    }
+
+    #[test]
+    fn rejects_invalid_exports_and_never_clobbers_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = demo();
+        for ext in ["svg", "png", "mmd", "mermaid"] {
+            let path = dir.path().join(format!("existing.{ext}"));
+            std::fs::write(&path, "keep me").unwrap();
+            assert!(write(&t, &path, Options::default()).is_err());
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "keep me");
+        }
+        for scale in [0.0, -1.0, 5.0, f32::NAN, f32::INFINITY] {
+            let path = dir.path().join("invalid.png");
+            assert!(
+                write(
+                    &t,
+                    &path,
+                    Options {
+                        png_scale: scale,
+                        ..Options::default()
+                    }
+                )
+                .is_err()
+            );
+            assert!(!path.exists());
+        }
+        assert!(write(&t, &dir.path().join("bad.txt"), Options::default()).is_err());
+        assert!(write(&t, &dir.path().join("missing/out.svg"), Options::default()).is_err());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            4,
+            "failed exports must leave no temporary files"
+        );
+    }
+}

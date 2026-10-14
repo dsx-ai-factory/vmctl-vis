@@ -58,6 +58,15 @@ to choose one. There is no deployment polling or packet capture.
   atomically creates the requested file. Existing files are never overwritten.
   Relative build/firmware paths and an implicit stack name retain their meaning
   when exporting to another directory. Validation errors leave the draft intact.
+- Use **Export diagram…** in the topology toolbar to save **SVG**, **PNG**, or
+  **Mermaid** (`.mmd`/`.mermaid`). SVG and PNG include the full current drawing,
+  preserving dragged positions, network focus, and the color theme. Camera zoom,
+  selection fading, search highlighting, and the dot grid are omitted. SVG text
+  is converted to vector outlines for portable viewing. PNG defaults to 2× scale
+  (adjustable from 0.25× to 4×, limited to 64 megapixels).
+  Mermaid includes the complete topology with resource kinds and connection labels,
+  including parallel NICs; its renderer chooses the layout. Diagram exports do
+  not require vmctl or mark the YAML draft as saved. Existing files are never overwritten.
 
 **Export changes formatting and does not preserve YAML comments.** Host environment
 references stay references; their values are never resolved. The editor preserves
@@ -96,7 +105,14 @@ cargo run -- stack.yaml --validate
 cargo run -- stack.yaml --export /tmp/new-stack.yaml
 cargo run -- stack.yaml --dump       # topology JSON
 cargo run -- --schema                # full generated JSON Schema
+cargo run -- stack.yaml --export-diagram topology.svg
+cargo run -- stack.yaml --export-diagram topology.png --png-scale 3 --diagram-theme light
+cargo run -- stack.yaml --export-diagram topology.mmd
 ```
+
+Headless diagram exports use the complete topology's default layout and a dark
+theme. They run without a display or GPU; use `--diagram-theme light` for a light
+SVG or PNG. Mermaid uses the viewing application's theme.
 
 No command starts, stops, builds, or deploys resources. The only vmctl subprocess
 is its local-only `stack validate` command. Validation has a configurable deadline

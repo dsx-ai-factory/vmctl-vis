@@ -1,3 +1,4 @@
+pub mod export;
 mod layout;
 mod paint;
 #[cfg(test)]
@@ -11,6 +12,7 @@ use layout::{Scene, is_network};
 use std::collections::BTreeMap;
 use vmctl_viz_core::{EdgeKind, NodeKind, Topology};
 
+#[derive(Clone)]
 pub struct Graph {
     positions: BTreeMap<String, Pos2>,
     focus_positions: BTreeMap<String, Pos2>,
@@ -165,6 +167,10 @@ impl Graph {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) {
+        self.show_canvas(ui, t, filter, true);
+    }
+
+    fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) {
         let colors = Palette::of(ui);
         self.sync(t);
         let scene = self.scene(t);
@@ -203,7 +209,9 @@ impl Graph {
             zoom: self.zoom,
             center: rect.center() + self.pan,
         };
-        draw_grid(&painter, rect, view);
+        if grid {
+            draw_grid(&painter, rect, view);
+        }
         let filter = filter.to_lowercase();
         let mut focus_request = None;
         for (id, bounds) in &scene.bands {

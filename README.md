@@ -16,6 +16,30 @@ editing, and drawing work without `vm` installed. **Validate** and **Export YAML
 require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
 to choose one. There is no deployment polling or packet capture.
 
+## Just shortcuts
+
+With `just` installed, run these commands from this checkout:
+
+```sh
+just                    # list available targets
+just build              # build the workspace (or: just build --release)
+just clean              # remove Cargo build outputs
+just demo               # bundled synthetic example
+just netris             # large bundled NICo/DPF topology from the Netris branch
+just netris-controllers # smaller NICo/Netris controllers and switches (4 VMs)
+just run /path/to/stack.yaml
+```
+
+The run targets build automatically and forward extra arguments to the editor,
+for example `just netris --dump` or `just demo --quit-after 5`.
+
+`just nico-dpf` is an alias for `just netris`. The large example is bundled in
+[`examples/nico-netris/nico-dpf.yaml`](examples/nico-netris/nico-dpf.yaml), copied
+from `examples/nico-local/vm.yaml` at vmctl's Netris branch commit `976cb198`.
+Viewing it requires no neighboring checkout. Build and firmware paths are
+preserved from upstream; vmctl validation and YAML export require those assets.
+These targets open stack files in the editor; they do not deploy VMs.
+
 ## Editor workflow
 
 - Use **Light mode / Dark mode** at the top right to switch between warm ivory

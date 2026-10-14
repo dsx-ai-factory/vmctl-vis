@@ -76,6 +76,11 @@ fn machine_order(t: &Topology) -> Vec<&Node> {
 
 pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>) {
     positions.retain(|id, _| t.node(id).is_some());
+    // Camera changes do not need the placement heuristics. Existing positions
+    // are intentionally preserved even when attachments are edited.
+    if positions.len() == t.nodes.len() {
+        return;
+    }
     let machines = machine_order(t);
     let columns = (machines.len() as f32).sqrt().ceil().clamp(1.0, 4.0) as usize;
     for (i, n) in machines.iter().enumerate() {
@@ -276,6 +281,7 @@ pub(super) struct Scene {
     pub cards: BTreeMap<String, Rect>,
     pub bands: BTreeMap<String, Rect>,
     pub ports: Vec<Port>,
+    nic_paths: BTreeMap<String, [Pos2; 4]>,
 }
 
 impl Scene {
@@ -305,11 +311,14 @@ impl Scene {
                 )
             })
             .collect();
-        Self {
+        let mut scene = Self {
             cards,
             bands,
             ports: Vec::new(),
-        }
+            nic_paths: BTreeMap::new(),
+        };
+        scene.route_nics(t);
+        scene
     }
 
     pub fn focused(t: &Topology, network: &str, positions: &BTreeMap<String, Pos2>) -> Self {
@@ -349,6 +358,7 @@ impl Scene {
             cards,
             bands: BTreeMap::from([(network.into(), bounds)]),
             ports,
+            nic_paths: BTreeMap::new(),
         }
     }
 
@@ -431,53 +441,76 @@ impl Scene {
         Some(path)
     }
 
-    pub fn nic_path(&self, t: &Topology, edge: &vmctl_viz_core::Edge) -> Option<[Pos2; 4]> {
-        let machine = self.cards.get(&edge.from)?;
-        let network = self.bands.get(&edge.to)?;
-        // Every NIC in a column gets its own track, including NICs belonging to
-        // different rows. Sharing a track would falsely imply a connection.
-        let mut column_nics: Vec<_> = t
-            .edges
-            .iter()
-            .filter(|e| {
-                e.kind == EdgeKind::Nic
-                    && self.bands.contains_key(&e.to)
-                    && self
-                        .cards
-                        .get(&e.from)
-                        .is_some_and(|r| (r.center().x - machine.center().x).abs() < 1.0)
-            })
-            .collect();
-        // Follow the destinations' current positions, including dragged bands.
-        // Stable sorting keeps parallel NICs in declaration order. Only drawing
-        // positions change; the edge identity and NIC slot labels stay intact.
-        column_nics.sort_by(|a, b| {
-            self.bands[&a.to]
-                .center()
-                .y
-                .total_cmp(&self.bands[&b.to].center().y)
-                .then(a.to.cmp(&b.to))
-        });
-        let nics: Vec<_> = column_nics.iter().filter(|e| e.from == edge.from).collect();
-        let slot = nics.iter().position(|e| e.id == edge.id)?;
-        let fraction = (slot + 1) as f32 / (nics.len() + 1) as f32;
-        let start = pos2(
-            machine.left() + 20.0 + (machine.width() - 40.0) * fraction,
-            machine.bottom(),
-        );
-        let track = column_nics.iter().position(|e| e.id == edge.id)?;
-        let gutter =
-            machine.right() + 12.0 + (track + 1) as f32 / (column_nics.len() + 1) as f32 * 56.0;
-        let x = gutter.clamp(network.left() + HEADER_WIDTH + 16.0, network.right() - 12.0);
-        // Rightmost exits turn first, so their vertical stubs stop before the
-        // horizontal runs from the left. This nests the fan without crossings.
-        let y = start.y + 18.0 + (1.0 - fraction) * 28.0;
-        // An initial stub, a turn into the gutter, then a drop to the bus.
-        Some([
-            start,
-            pos2(start.x, y),
-            pos2(x, y),
-            pos2(x, network.center().y),
-        ])
+    pub fn nic_path(&self, edge: &vmctl_viz_core::Edge) -> Option<[Pos2; 4]> {
+        self.nic_paths.get(&edge.id).copied()
+    }
+
+    fn route_nics(&mut self, t: &Topology) {
+        // Compute a source's column ordering once for all its NICs. Previously
+        // the 33-NIC TOR in the DPF example repeated the same sort 33 times.
+        for (id, machine) in &self.cards {
+            if !t
+                .edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Nic && e.from == *id)
+            {
+                continue;
+            }
+            // Every NIC in a column gets its own track, including NICs belonging to
+            // different rows. Sharing a track would falsely imply a connection.
+            let mut column_nics: Vec<_> = t
+                .edges
+                .iter()
+                .filter(|e| {
+                    e.kind == EdgeKind::Nic
+                        && self.bands.contains_key(&e.to)
+                        && self
+                            .cards
+                            .get(&e.from)
+                            .is_some_and(|r| (r.center().x - machine.center().x).abs() < 1.0)
+                })
+                .collect();
+            // Follow the destinations' current positions, including dragged bands.
+            // Stable sorting keeps parallel NICs in declaration order. Only drawing
+            // positions change; the edge identity and NIC slot labels stay intact.
+            column_nics.sort_by(|a, b| {
+                self.bands[&a.to]
+                    .center()
+                    .y
+                    .total_cmp(&self.bands[&b.to].center().y)
+                    .then(a.to.cmp(&b.to))
+            });
+            let count = column_nics.iter().filter(|e| e.from == *id).count();
+            let mut slot = 0;
+            for (track, edge) in column_nics.iter().enumerate() {
+                if edge.from != *id {
+                    continue;
+                }
+                let network = self.bands[&edge.to];
+                let fraction = (slot + 1) as f32 / (count + 1) as f32;
+                slot += 1;
+                let start = pos2(
+                    machine.left() + 20.0 + (machine.width() - 40.0) * fraction,
+                    machine.bottom(),
+                );
+                let gutter = machine.right()
+                    + 12.0
+                    + (track + 1) as f32 / (column_nics.len() + 1) as f32 * 56.0;
+                let x = gutter.clamp(network.left() + HEADER_WIDTH + 16.0, network.right() - 12.0);
+                // Rightmost exits turn first, so their vertical stubs stop before the
+                // horizontal runs from the left. This nests the fan without crossings.
+                let y = start.y + 18.0 + (1.0 - fraction) * 28.0;
+                // An initial stub, a turn into the gutter, then a drop to the bus.
+                self.nic_paths.insert(
+                    edge.id.clone(),
+                    [
+                        start,
+                        pos2(start.x, y),
+                        pos2(x, y),
+                        pos2(x, network.center().y),
+                    ],
+                );
+            }
+        }
     }
 }

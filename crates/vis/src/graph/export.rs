@@ -160,7 +160,7 @@ impl Graph {
                         bounds.extend_with(point);
                     }
                 }
-                if let Some(path) = scene.nic_path(t, edge) {
+                if let Some(path) = scene.nic_path(edge) {
                     for point in path {
                         bounds.extend_with(point);
                     }

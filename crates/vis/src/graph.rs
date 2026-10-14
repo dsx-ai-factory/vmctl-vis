@@ -375,6 +375,9 @@ impl Graph {
             if hit.dragged() {
                 self.move_network(id, ui.input(|i| i.pointer.delta()) / view.zoom);
             }
+            if !painter.clip_rect().intersects(r) {
+                continue;
+            }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
             let dim = !matches_filter(node, &filter)
@@ -410,7 +413,8 @@ impl Graph {
                 );
             }
             let text_painter = painter.with_clip_rect(header.shrink(4.0));
-            text_painter.text(
+            view.text(
+                &text_painter,
                 header.left_top() + vec2(12.0, 10.0) * view.zoom,
                 Align2::LEFT_TOP,
                 ellipsize(
@@ -435,7 +439,8 @@ impl Graph {
                     "L2"
                 }
             );
-            text_painter.text(
+            view.text(
+                &text_painter,
                 header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
                 Align2::LEFT_BOTTOM,
                 label,
@@ -494,6 +499,9 @@ impl Graph {
                 };
                 *positions.get_mut(id).unwrap() += ui.input(|i| i.pointer.delta()) / view.zoom;
             }
+            if !painter.clip_rect().intersects(r.expand(6.0)) {
+                continue;
+            }
             let active = self.selected.as_ref() == Some(id);
             let related = connected(t, self.selected.as_deref(), id);
             let dim = !matches_filter(n, &filter);
@@ -512,14 +520,16 @@ impl Graph {
             }
             paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
             let font = (14.0 * view.zoom).max(9.0);
-            painter.with_clip_rect(r).text(
+            view.text(
+                &painter.with_clip_rect(r),
                 r.center() + vec2(0.0, 4.0) * view.zoom,
                 Align2::CENTER_CENTER,
                 ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
                 FontId::proportional(font),
                 colors.text,
             );
-            painter.text(
+            view.text(
+                &painter.with_clip_rect(r),
                 r.center() + vec2(0.0, 27.0) * view.zoom,
                 Align2::CENTER_CENTER,
                 paint::short_kind(n.kind),
@@ -545,6 +555,9 @@ impl Graph {
             if hit.double_clicked() {
                 focus_request = Some(port.network.clone());
             }
+            if !painter.clip_rect().intersects(r) {
+                continue;
+            }
             let active = self.selected.as_ref() == Some(&port.network)
                 || self.selected.as_ref() == Some(&e.from);
             let painter = dimmed_painter(&painter, self.selected.is_some() && !active);
@@ -562,7 +575,8 @@ impl Graph {
                 t.short_name(&n.name)
             );
             let font = (10.0 * view.zoom).max(8.0);
-            painter.with_clip_rect(r).text(
+            view.text(
+                &painter.with_clip_rect(r),
                 r.left_center() + vec2(7.0, 0.0),
                 Align2::LEFT_CENTER,
                 ellipsize(&label, r.width() - 14.0, font),
@@ -671,7 +685,7 @@ impl Graph {
         };
         nics.sort_by_key(|e| active(e));
         for e in nics {
-            let Some(points) = scene.nic_path(t, e) else {
+            let Some(points) = scene.nic_path(e) else {
                 continue;
             };
             let points = points.map(|q| view.point(q));
@@ -721,6 +735,40 @@ impl View {
     }
     fn rect(self, r: Rect) -> Rect {
         Rect::from_min_max(self.point(r.min), self.point(r.max))
+    }
+
+    /// Reuse a small set of raster sizes during continuous zoom. Scaling the
+    /// cached glyph geometry keeps motion smooth without rasterizing a new font
+    /// atlas on every wheel frame. Half-octave buckets stay within 19% of the
+    /// displayed size. Exports use zoom=1 and retain exact font sizes/metrics.
+    fn text(
+        self,
+        painter: &egui::Painter,
+        pos: Pos2,
+        anchor: Align2,
+        text: impl ToString,
+        mut font: FontId,
+        color: Color32,
+    ) {
+        if !painter.clip_rect().is_positive() {
+            return;
+        }
+        let size = font.size;
+        if self.zoom != 1.0 {
+            font.size = 2.0_f32.powf((size.log2() * 2.0).round() / 2.0);
+        }
+        let scale = size / font.size;
+        let galley = painter.layout_no_wrap(text.to_string(), font, color);
+        let rect = anchor.anchor_size(pos, galley.size() * scale);
+        if !painter.clip_rect().intersects(rect) {
+            return;
+        }
+        let mut shape = egui::epaint::TextShape::new(Pos2::ZERO, galley, color);
+        if scale != 1.0 {
+            shape.transform(egui::emath::TSTransform::from_scaling(scale));
+        }
+        shape.pos = rect.min;
+        painter.add(shape);
     }
 }
 fn network_header(r: Rect, focused: bool, zoom: f32) -> Rect {

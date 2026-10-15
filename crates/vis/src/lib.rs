@@ -173,48 +173,64 @@ impl App {
     }
     fn properties(&mut self, ui: &mut egui::Ui, t: &Topology) {
         let colors = Palette::of(ui);
-        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+        ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+        ui.spacing_mut().interact_size.y = 22.0;
+        ui.add_space(4.0);
         if let Some(id) = self
             .selected
             .clone()
             .filter(|id| self.doc.resource(id).is_some())
         {
-            ui.heading(&id.name);
-            ui.label(RichText::new(id.kind.label()).color(colors.muted));
+            let mut rename = false;
+            let mut delete = false;
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(200.0));
-                if ui
-                    .add_enabled(self.rename != id.name, egui::Button::new("Rename"))
-                    .clicked()
-                {
-                    match self.doc.rename(&id, &self.rename) {
-                        Ok(next) => {
-                            self.graph.remap_resource(&id, &next);
-                            let next_topology = manifest::topology(&self.doc);
-                            if let (Some(old), Some(new)) = (
-                                t.nodes.iter().find(|n| n.resources.contains(&id)),
-                                next_topology
-                                    .nodes
-                                    .iter()
-                                    .find(|n| n.resources.contains(&next)),
-                            ) {
-                                self.graph.remap(&old.id, &new.id);
-                            }
-                            self.selected = Some(next);
-                            self.status = "Renamed resource".into();
-                            self.status_error = false;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.menu_button("...", |ui| {
+                        ui.label("Resource name");
+                        ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(200.0));
+                        if ui.add_enabled(self.rename != id.name, egui::Button::new("Rename")).clicked() {
+                            rename = true;
+                            ui.close();
                         }
-                        Err(e) => self.report(Err(e), ""),
-                    }
-                }
+                        ui.separator();
+                        if ui.button("Delete resource")
+                            .on_hover_text("Referenced resources must be detached first. Undo restores deletions.")
+                            .clicked() {
+                            delete = true;
+                            ui.close();
+                        }
+                    }).response.on_hover_text("Resource options");
+                    ui.label(RichText::new(id.kind.label()).small().color(colors.muted));
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(ui.available_width().max(0.0), 22.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| { ui.add(egui::Label::new(RichText::new(&id.name).size(17.0)).truncate()).on_hover_text(&id.name); },
+                    );
+                });
             });
-            if ui
-                .button("Delete resource")
-                .on_hover_text(
-                    "Referenced resources must be detached first. Undo restores deletions.",
-                )
-                .clicked()
-            {
+            if rename {
+                match self.doc.rename(&id, &self.rename) {
+                    Ok(next) => {
+                        self.graph.remap_resource(&id, &next);
+                        let next_topology = manifest::topology(&self.doc);
+                        if let (Some(old), Some(new)) = (
+                            t.nodes.iter().find(|n| n.resources.contains(&id)),
+                            next_topology
+                                .nodes
+                                .iter()
+                                .find(|n| n.resources.contains(&next)),
+                        ) {
+                            self.graph.remap(&old.id, &new.id);
+                        }
+                        self.selected = Some(next);
+                        self.status = "Renamed resource".into();
+                        self.status_error = false;
+                    }
+                    Err(e) => self.report(Err(e), ""),
+                }
+            }
+            if delete {
                 let result = self.doc.delete(&id);
                 let deleted = result.is_ok();
                 self.report(result, "Deleted resource");
@@ -230,9 +246,10 @@ impl App {
                     .hint_text("Find a property...")
                     .desired_width(f32::INFINITY),
             );
+            ui.add_space(2.0);
             if let Some(mut value) = self.doc.resource(&id) {
                 let schema = self.schema["$defs"][id.kind.schema_name()].clone();
-                if properties::form(
+                if properties::panel_form(
                     ui,
                     &mut value,
                     &schema,
@@ -263,7 +280,7 @@ impl App {
                 .as_object_mut()
                 .unwrap()
                 .retain(|k, _| k == "name" || k == "version");
-            if properties::form(
+            if properties::panel_form(
                 ui,
                 &mut value,
                 &schema,
@@ -509,6 +526,7 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(self.selected.clone())
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         self.properties(ui, &t);
                     });

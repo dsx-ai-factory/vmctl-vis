@@ -135,7 +135,7 @@ try:
         mmd = download_at(75, 187, "demo.mmd")
         assert b"flowchart" in mmd
         # Edit the stack name, then try replacing the dirty document.
-        click(1200, 203)
+        click(1330, 173)
         page.keyboard.press("Control+a")
         page.keyboard.type("browser-edited")
         page.keyboard.press("Tab")

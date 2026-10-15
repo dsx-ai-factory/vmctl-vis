@@ -175,6 +175,7 @@ pub fn panel_form(
     filter: &str,
     doc: &Document,
 ) -> bool {
+    profiling::scope!("properties.form");
     ui.push_id(path, |ui| {
         let schema = resolve(schema, root);
         if schema["properties"].as_object().is_none() {

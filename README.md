@@ -215,10 +215,10 @@ requests and saves screenshots/downloads in `artifacts/web-check/`. Use
 `--browser /path/to/chromium` to reuse an installed browser. Unit/regression
 checks remain `cargo test --workspace` and `just web-check`.
 
-For interactive performance, use `just web --release` in the browser, or
-`cargo run --release -- examples/nico-fabric/nico-dpf.yaml` natively. The default
-development builds are unoptimized; the browser renderer also performs
-synchronous WebGL error checks in debug mode. See
+`just web`, `just run`, and the example shortcuts use optimized builds for
+interactive performance. Use `just web-dev` or `just run-dev` for unoptimized
+debugging builds; the browser renderer also performs synchronous WebGL error
+checks in debug mode. Direct Cargo runs still need `--release`. See
 [graph performance](docs/graph-performance.md) for profiling commands and the
 NICo/DPF pan/zoom investigation.
 

@@ -12,8 +12,12 @@ build *args:
 clean:
     cargo clean
 
-# Open the editor (accepts a stack path and any editor flags).
+# Open the optimized app (accepts a stack path and any editor flags).
 run *args:
+    cargo run --release --bin vmctl-viz -- "$@"
+
+# Open an unoptimized build for debugging.
+run-dev *args:
     cargo run --bin vmctl-viz -- "$@"
 
 # Start the host backend (optionally --stack /path/to/vm.yaml --dist dist).
@@ -22,19 +26,19 @@ backend *args:
 
 # Open just the editor; the launcher remains available from Stacks.
 editor *args:
-    cargo run --bin vmctl-viz -- --editor "$@"
+    cargo run --release --bin vmctl-viz -- --editor "$@"
 
 # Open the bundled synthetic example.
 demo *args:
-    cargo run --bin vmctl-viz -- examples/demo.yaml "$@"
+    cargo run --release --bin vmctl-viz -- examples/demo.yaml "$@"
 
 # Open the large bundled NICo/DPF topology from the fabric branch.
 fabric *args:
-    cargo run --bin vmctl-viz -- examples/nico-fabric/nico-dpf.yaml "$@"
+    cargo run --release --bin vmctl-viz -- examples/nico-fabric/nico-dpf.yaml "$@"
 
 # Open the smaller NICo/fabric controller and switch example.
 fabric-controllers *args:
-    cargo run --bin vmctl-viz -- examples/nico-fabric/controllers.yaml "$@"
+    cargo run --release --bin vmctl-viz -- examples/nico-fabric/controllers.yaml "$@"
 
 alias nico-dpf := fabric
 
@@ -43,8 +47,12 @@ web-setup:
     rustup target add wasm32-unknown-unknown
     cargo install --locked trunk --version 0.21.14
 
-# Serve the browser editor with automatic rebuilds.
+# Serve an optimized browser editor with automatic rebuilds.
 web *args:
+    NO_COLOR=true trunk serve --release "$@"
+
+# Serve an unoptimized browser build with WebGL debug checks.
+web-dev *args:
     NO_COLOR=true trunk serve "$@"
 
 # Package a static website in dist/ (accepts --public-url /your/subpath/).

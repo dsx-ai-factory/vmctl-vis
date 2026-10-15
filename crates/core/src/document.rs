@@ -170,24 +170,35 @@ impl Document {
         self.baseline = config;
     }
     pub fn resources(&self) -> Vec<ResourceId> {
-        let value = serde_json::to_value(&self.config).expect("typed config is JSON");
+        profiling::scope!("document.resources");
+        // Enumerating names must not serialize every VM and nested property.
         ResourceKind::ALL
             .into_iter()
             .flat_map(|kind| {
-                value[kind.collection()]
-                    .as_object()
+                let names: Vec<_> = match kind {
+                    ResourceKind::Vm => self.config.vms.keys().collect(),
+                    ResourceKind::Network => self.config.networks.keys().collect(),
+                    ResourceKind::Device => self.config.devices.keys().collect(),
+                    ResourceKind::Volume => self.config.volumes.keys().collect(),
+                    ResourceKind::Image => self.config.images.keys().collect(),
+                };
+                names
                     .into_iter()
-                    .flat_map(|m| m.keys())
                     .map(move |name| ResourceId::new(kind, name))
             })
             .collect()
     }
     pub fn resource(&self, id: &ResourceId) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.config)
-            .ok()?
-            .get(id.kind.collection())?
-            .get(&id.name)
-            .cloned()
+        profiling::scope!("document.resource");
+        // Only the selected resource is needed by the property form.
+        match id.kind {
+            ResourceKind::Vm => serde_json::to_value(self.config.vms.get(&id.name)?),
+            ResourceKind::Network => serde_json::to_value(self.config.networks.get(&id.name)?),
+            ResourceKind::Device => serde_json::to_value(self.config.devices.get(&id.name)?),
+            ResourceKind::Volume => serde_json::to_value(self.config.volumes.get(&id.name)?),
+            ResourceKind::Image => serde_json::to_value(self.config.images.get(&id.name)?),
+        }
+        .ok()
     }
     pub fn replace_resource(&mut self, id: &ResourceId, value: serde_json::Value) -> Result<()> {
         let mut root = serde_json::to_value(&self.config)?;

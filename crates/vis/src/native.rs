@@ -10,6 +10,8 @@ pub fn run(
     connection: (String, String),
     editor: bool,
 ) -> Result<()> {
+    #[cfg(feature = "profile")]
+    let _profile = crate::performance::native_capture()?;
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
@@ -22,6 +24,12 @@ pub fn run(
         "vmctl-viz",
         options,
         Box::new(move |cc| {
+            #[cfg(feature = "profile")]
+            if std::env::var_os("VMCTL_VIZ_TRACE").is_some()
+                && let Some(state) = &cc.wgpu_render_state
+            {
+                eprintln!("Profiling renderer: {:?}", state.adapter.get_info());
+            }
             let mut app = App::new(cc, doc);
             app.vm_bin = vm_bin;
             app.deadline = deadline;

@@ -7,6 +7,38 @@ fn fixture() -> Document {
     )
 }
 #[test]
+fn resource_reads_preserve_wire_values_and_order_without_whole_document_serialization() {
+    let mut doc = fixture();
+    // Ensure every resource kind participates, including legacy images.
+    for kind in ResourceKind::ALL {
+        doc.create(kind).unwrap();
+    }
+    let wire = serde_json::to_value(&doc.config).unwrap();
+    let expected: Vec<_> = ResourceKind::ALL
+        .into_iter()
+        .flat_map(|kind| {
+            wire[kind.collection()]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(move |name| ResourceId::new(kind, name))
+        })
+        .collect();
+    assert_eq!(doc.resources(), expected);
+    for id in expected {
+        assert_eq!(
+            doc.resource(&id).unwrap(),
+            wire[id.kind.collection()][&id.name]
+        );
+    }
+    for kind in ResourceKind::ALL {
+        assert!(
+            doc.resource(&ResourceId::new(kind, "not-present"))
+                .is_none()
+        );
+    }
+}
+#[test]
 fn complete_wire_schema_round_trips_without_field_loss() {
     let yaml = include_str!("fixtures/complete.yaml");
     let typed = from_yaml(yaml).unwrap();

@@ -5,6 +5,8 @@ mod launcher;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(feature = "profile")]
+mod performance;
 mod properties;
 mod resources;
 mod terminal;
@@ -235,7 +237,8 @@ impl App {
             }
         }
     }
-    fn properties(&mut self, ui: &mut egui::Ui, t: &Topology) {
+    fn properties(&mut self, ui: &mut egui::Ui, t: &mut Topology) {
+        profiling::scope!("editor.properties");
         let colors = Palette::of(ui);
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
         ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
@@ -287,6 +290,7 @@ impl App {
                         ) {
                             self.graph.remap(&old.id, &new.id);
                         }
+                        *t = next_topology;
                         self.selected = Some(next);
                         self.status = "Renamed resource".into();
                         self.status_error = false;
@@ -301,6 +305,7 @@ impl App {
                 if deleted {
                     self.selected = None;
                     self.graph.selected = None;
+                    *t = manifest::topology(&self.doc);
                     return;
                 }
             }
@@ -323,6 +328,9 @@ impl App {
                     &self.doc,
                 ) {
                     let result = self.doc.replace_resource(&id, value);
+                    if result.is_ok() {
+                        *t = manifest::topology(&self.doc);
+                    }
                     self.report(result, "Edited resource");
                 }
             }
@@ -338,12 +346,19 @@ impl App {
                 .on_hover_text("Edit the owning resource to change this reference.");
         } else {
             ui.heading("Stack settings");
-            let mut value = serde_json::to_value(&self.doc.config).expect("typed document");
-            let mut schema = self.schema.clone();
-            schema["properties"]
-                .as_object_mut()
-                .unwrap()
-                .retain(|k, _| k == "name" || k == "version");
+            // The stack form edits two fields. Keep all resource data and the
+            // schema definitions out of its per-frame JSON copies.
+            let mut value = serde_json::json!({
+                "name": self.doc.config.name,
+                "version": self.doc.config.version,
+            });
+            let schema = serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "name": self.schema["properties"]["name"],
+                    "version": self.schema["properties"]["version"],
+                },
+            });
             if properties::panel_form(
                 ui,
                 &mut value,
@@ -353,8 +368,14 @@ impl App {
                 "",
                 &self.doc,
             ) {
-                match serde_json::from_value(value) {
-                    Ok(c) => self.doc.commit(c),
+                match serde_json::from_value::<StackConfig>(value) {
+                    Ok(settings) => {
+                        let mut config = self.doc.config.clone();
+                        config.name = settings.name;
+                        config.version = settings.version;
+                        self.doc.commit(config);
+                        *t = manifest::topology(&self.doc);
+                    }
                     Err(e) => self.report(Err(e.into()), ""),
                 }
             }
@@ -371,6 +392,8 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        profiling::finish_frame!();
+        profiling::scope!("editor.ui");
         let colors = Palette::of(ui);
         #[cfg(target_arch = "wasm32")]
         self.browser_input(ui.ctx());
@@ -461,7 +484,6 @@ impl eframe::App for App {
                 Err(e) => self.report(Err(e), ""),
             }
         }
-        let t = manifest::topology(&self.doc);
         if !self.live.terminal_has_focus(ui.ctx()) && !ui.ctx().egui_wants_keyboard_input() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
                 self.doc.undo();
@@ -475,6 +497,9 @@ impl eframe::App for App {
         {
             self.yaml_export_open = true;
         }
+        // One topology per UI pass; edit handlers update this local value when
+        // they commit a change. Camera movement never needs extra projections.
+        let mut t = manifest::topology(&self.doc);
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
         egui::Panel::top("header").show(ui, |ui| {
@@ -538,12 +563,14 @@ impl eframe::App for App {
                         .clicked()
                     {
                         self.doc.redo();
+                        t = manifest::topology(&self.doc);
                     }
                     if ui
                         .add_enabled(self.doc.can_undo(), egui::Button::new("Undo"))
                         .clicked()
                     {
                         self.doc.undo();
+                        t = manifest::topology(&self.doc);
                     }
                 });
             });
@@ -599,7 +626,7 @@ impl eframe::App for App {
                         if ui.button(kind.label()).clicked() {
                             match self.doc.create(kind) {
                                 Ok(id) => {
-                                    let t = manifest::topology(&self.doc);
+                                    t = manifest::topology(&self.doc);
                                     self.select(Some(id), &t);
                                     self.graph.fit = true;
                                     self.status = "Created resource".into();
@@ -642,7 +669,6 @@ impl eframe::App for App {
             self.live
                 .command(ui.ctx(), self.launcher.client(), &live_state, command);
         }
-        let t = manifest::topology(&self.doc);
         egui::Panel::right("properties")
             .default_size(390.0)
             .min_size(310.0)
@@ -652,11 +678,10 @@ impl eframe::App for App {
                     .id_salt(self.selected.clone())
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        self.properties(ui, &t);
+                        self.properties(ui, &mut t);
                     });
             });
         self.live.panel(ui, &self.launcher.client(), &live_state);
-        let t = manifest::topology(&self.doc);
         let t = self.graph.visible_topology(&t);
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0))

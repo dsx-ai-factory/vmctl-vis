@@ -10,6 +10,8 @@ fn demo() -> Topology {
 #[test]
 #[ignore]
 fn profile_nico_navigation() {
+    #[cfg(feature = "profile")]
+    let _capture = crate::performance::native_capture().unwrap();
     use std::time::Instant;
     let doc = Document::from_upload(
         "nico-dpf.yaml",
@@ -70,6 +72,7 @@ fn smooth_zoom_reuses_rasterized_glyphs_and_keeps_text_anchored() {
             }
             .text(
                 ui.painter(),
+                ui.clip_rect(),
                 anchor,
                 Align2::CENTER_CENTER,
                 "nico-local-dpf-tor",
@@ -93,6 +96,45 @@ fn smooth_zoom_reuses_rasterized_glyphs_and_keeps_text_anchored() {
     // Continuous camera motion within a raster-size bucket must not upload a
     // new glyph atlas every frame. This used to issue 60 updates.
     assert!(uploads <= 2, "continuous zoom uploaded {uploads} textures");
+}
+
+#[test]
+fn fitting_labels_batch_with_canvas_but_overflow_stays_clipped() {
+    let ctx = egui::Context::default();
+    for zoom in [0.4, 1.0, 2.75] {
+        let mut clips = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let view = View {
+                zoom,
+                center: Pos2::ZERO,
+            };
+            for (anchor, width) in [(pos2(150.0, 80.0), 240.0), (pos2(150.0, 150.0), 8.0)] {
+                let clip = Rect::from_center_size(anchor, vec2(width, 60.0));
+                clips.push(clip.intersect(ui.clip_rect()));
+                view.text(
+                    ui.painter(),
+                    clip,
+                    anchor,
+                    Align2::CENTER_CENTER,
+                    "Graph label",
+                    FontId::proportional(14.0 * zoom),
+                    Color32::WHITE,
+                );
+            }
+        });
+        let text: Vec<_> = output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Text(_)))
+            .collect();
+        assert_eq!(text.len(), 2);
+        // A fitting label keeps the parent scissor; an overflowing label must
+        // still be clipped to its card, including at fractional text scales.
+        assert_ne!(text[0].clip_rect, clips[0]);
+        assert!(text[0].clip_rect.contains_rect(clips[0]));
+        assert_eq!(text[1].clip_rect, clips[1]);
+        output.textures_delta.clear();
+    }
 }
 
 #[test]

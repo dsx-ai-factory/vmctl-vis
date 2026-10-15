@@ -135,3 +135,63 @@ pub struct TerminalOutput {
     pub exit_code: Option<u32>,
     pub error: Option<String>,
 }
+
+/// A capture is scoped to the observed networks of one stack. No packet payloads
+/// or arbitrary interface/process arguments cross the API.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkCapture {
+    pub id: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct NetworkSnapshot {
+    pub observed_at_ms: u64,
+    pub links: Vec<NetworkLink>,
+    pub flows: Vec<NetworkFlow>,
+    pub evicted_flows: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkLink {
+    pub network: String,
+    pub interface: String,
+    pub state: String,
+    pub detail: String,
+    pub packets: u64,
+    pub bytes: u64,
+    pub undecoded: u64,
+    /// Recently observed VNIs, never a claim about configured reachability.
+    pub vnis: Vec<ObservedVni>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ObservedVni {
+    pub vni: u32,
+    pub last_seen_ms: u64,
+}
+
+/// Directional metadata aggregated into one-second buckets on each bridge.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NetworkFlow {
+    pub id: u64,
+    pub network: String,
+    pub first_seen_ms: u64,
+    pub last_seen_ms: u64,
+    pub source: NetworkEndpoint,
+    pub destination: NetworkEndpoint,
+    pub protocol: String,
+    pub vni: Option<u32>,
+    pub outer_source: Option<String>,
+    pub outer_destination: Option<String>,
+    pub packets: u64,
+    pub bytes: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkEndpoint {
+    /// VM at the captured bridge's outer Ethernet endpoint, when identifiable.
+    pub vm: Option<String>,
+    pub mac: String,
+    /// Inner IP/port for VXLAN; ordinary IP/port for unencapsulated packets.
+    pub ip: Option<String>,
+    pub port: Option<u16>,
+}

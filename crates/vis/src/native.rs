@@ -1,6 +1,25 @@
 //! Native window, filesystem exports, and vmctl subprocess validation.
 use super::*;
 use std::sync::mpsc;
+#[cfg(test)]
+mod tests;
+
+/// Supplied by the native composition root; the UI has no server dependency.
+pub struct NativeLifecycle {
+    pub exit_requested: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Freeze new operations and return whether an admitted operation is active.
+    pub prepare_close: Box<dyn Fn() -> bool>,
+    pub cancel_close: Box<dyn Fn()>,
+}
+impl Default for NativeLifecycle {
+    fn default() -> Self {
+        Self {
+            exit_requested: Default::default(),
+            prepare_close: Box::new(|| false),
+            cancel_close: Box::new(|| {}),
+        }
+    }
+}
 
 pub fn run(
     doc: Document,
@@ -9,6 +28,7 @@ pub fn run(
     quit_after: Option<Duration>,
     connection: (String, String),
     editor: bool,
+    lifecycle: NativeLifecycle,
 ) -> Result<()> {
     #[cfg(feature = "profile")]
     let _profile = crate::performance::native_capture()?;
@@ -36,12 +56,76 @@ pub fn run(
             app.quit_after = quit_after;
             app.launcher.connect(connection.0, connection.1);
             app.show_launcher = !editor;
+            app.lifecycle = lifecycle;
             Ok(Box::new(app))
         }),
     )
     .map_err(|e| anyhow::anyhow!("cannot open WebGPU window: {e}"))
 }
 impl App {
+    pub(super) fn native_close(&mut self, ctx: &egui::Context) {
+        let forced = self
+            .lifecycle
+            .exit_requested
+            .load(std::sync::atomic::Ordering::Acquire)
+            || self.quit_after.is_some_and(|d| self.started.elapsed() >= d);
+        if forced || (self.waiting_for_operation && !(self.lifecycle.prepare_close)()) {
+            self.allow_close = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if !self.allow_close && ctx.input(|i| i.viewport().close_requested()) {
+            let busy = (self.lifecycle.prepare_close)();
+            if self.doc.dirty() || busy {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.confirm_close = true;
+            } else {
+                self.allow_close = true;
+            }
+        }
+    }
+
+    pub(super) fn close_dialog(&mut self, ctx: &egui::Context) {
+        if !self.confirm_close || self.allow_close {
+            return;
+        }
+        let busy = (self.lifecycle.prepare_close)();
+        let dirty = self.doc.dirty();
+        egui::Modal::new(egui::Id::new("close_app")).show(ctx, |ui| {
+            ui.heading(if self.waiting_for_operation { "Waiting for the operation to finish" }
+                else if busy { "An operation is still running" }
+                else if dirty { "Unexported changes" } else { "Close application" });
+            if dirty {
+                ui.label("Export your stack before closing to keep your edits.");
+            }
+            if busy {
+                ui.label("Closing interrupts the operation. Completed VM changes remain; inspect live state before retrying.");
+                ui.label("Deployed VMs are left running. New operations are paused while closing.");
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Keep editing").clicked() {
+                    self.confirm_close = false;
+                    self.waiting_for_operation = false;
+                    (self.lifecycle.cancel_close)();
+                }
+                if busy && !self.waiting_for_operation && ui.button(if dirty {
+                    "Discard edits, wait and close"
+                } else { "Wait and close" }).clicked() {
+                    self.waiting_for_operation = true;
+                }
+                let label = match (busy, dirty) {
+                    (true, true) => "Discard edits, interrupt and close",
+                    (true, false) => "Interrupt and close",
+                    (false, true) => "Discard and close",
+                    (false, false) => "Close",
+                };
+                if ui.button(label).clicked() {
+                    self.allow_close = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+        });
+    }
+
     pub(super) fn start_diagram_export(&mut self) {
         if self.diagram_pending.is_some() {
             return;

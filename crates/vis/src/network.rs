@@ -1,0 +1,570 @@
+//! Live capture controls and searchable stack-wide traffic. View filters never
+//! change what the backend captures, and Terminal can stay open during capture.
+use super::{
+    Palette,
+    client::{Client, Reply},
+};
+use eframe::egui::{self, Color32, RichText};
+use std::{collections::BTreeSet, sync::mpsc::Receiver, time::Duration};
+use vmctl_viz_api::{NetworkCapture, NetworkEndpoint, NetworkFlow, NetworkSnapshot, Stack};
+
+#[derive(Default)]
+pub(super) struct Network {
+    capture: Option<(Client, String)>,
+    pending: Option<(Client, Request, Receiver<Reply>)>,
+    abandoned: Vec<(Client, Receiver<Reply>)>,
+    snapshot: Option<NetworkSnapshot>,
+    frozen: Option<NetworkSnapshot>,
+    next_poll: f64,
+    received: f64,
+    error: String,
+    filter: Filter,
+    cleared: u64,
+    selected: Option<u64>,
+    show_links: bool,
+}
+#[derive(Clone, Copy)]
+enum Request {
+    Start,
+    Poll,
+    Stop,
+}
+#[derive(Default)]
+struct Filter {
+    search: String,
+    network: String,
+    protocol: String,
+    vni: String,
+}
+impl Filter {
+    fn matches(&self, f: &NetworkFlow) -> bool {
+        if !self.network.is_empty() && f.network != self.network {
+            return false;
+        }
+        if !self.protocol.is_empty() && f.protocol != self.protocol {
+            return false;
+        }
+        if !self.vni.is_empty() && f.vni.map(|v| v.to_string()).as_deref() != Some(self.vni.trim())
+        {
+            return false;
+        }
+        if self.search.trim().is_empty() {
+            return true;
+        }
+        let text = format!(
+            "{} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            f.network,
+            f.protocol,
+            f.vni
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "untagged".into()),
+            f.source.vm.as_deref().unwrap_or(""),
+            f.destination.vm.as_deref().unwrap_or(""),
+            f.source.ip.as_deref().unwrap_or(""),
+            f.destination.ip.as_deref().unwrap_or(""),
+            f.source.mac,
+            f.destination.mac,
+            f.source.port.map(|v| v.to_string()).unwrap_or_default(),
+            f.destination
+                .port
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            f.outer_source.as_deref().unwrap_or(""),
+            f.outer_destination.as_deref().unwrap_or(""),
+            if f.vni.is_some() { "VXLAN" } else { "plain" }
+        )
+        .to_lowercase();
+        self.search
+            .to_lowercase()
+            .split_whitespace()
+            .all(|term| text.contains(term))
+    }
+}
+#[derive(Clone)]
+pub(super) struct Pulse {
+    pub flow: NetworkFlow,
+    pub age: f32,
+}
+impl Network {
+    pub fn reset(&mut self, ctx: &egui::Context) {
+        if let Some((client, id)) = self.capture.take() {
+            client.request(
+                ctx,
+                &format!("/network/{id}/close"),
+                Some(serde_json::json!({})),
+            );
+        }
+        let mut abandoned = std::mem::take(&mut self.abandoned);
+        if let Some((client, Request::Start, rx)) = self.pending.take() {
+            abandoned.push((client, rx));
+        }
+        *self = Self {
+            abandoned,
+            ..Self::default()
+        };
+    }
+    pub fn tick(&mut self, ctx: &egui::Context) {
+        self.abandoned.retain(|(client, rx)| match rx.try_recv() {
+            Ok(Ok(value)) => {
+                if let Ok(session) = serde_json::from_value::<NetworkCapture>(value) {
+                    client.request(
+                        ctx,
+                        &format!("/network/{}/close", session.id),
+                        Some(serde_json::json!({})),
+                    );
+                }
+                false
+            }
+            Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+        });
+        let time = ctx.input(|i| i.time);
+        if let Some(reply) = self
+            .pending
+            .as_ref()
+            .and_then(|(_, _, rx)| rx.try_recv().ok())
+        {
+            let (client, kind, _) = self.pending.take().unwrap();
+            let result = reply.and_then(|value| match kind {
+                Request::Start => serde_json::from_value::<NetworkCapture>(value)
+                    .map(|s| {
+                        self.capture = Some((client, s.id));
+                        self.snapshot = None;
+                        self.frozen = None;
+                        self.cleared = 0;
+                        self.selected = None;
+                        self.next_poll = 0.;
+                    })
+                    .map_err(|e| e.to_string()),
+                Request::Poll => serde_json::from_value::<NetworkSnapshot>(value)
+                    .map(|s| {
+                        self.snapshot = Some(s);
+                        self.received = time;
+                    })
+                    .map_err(|e| e.to_string()),
+                Request::Stop => {
+                    self.capture = None;
+                    Ok(())
+                }
+            });
+            self.error = result.err().unwrap_or_default();
+            self.next_poll = time + if self.error.is_empty() { 0.4 } else { 2. };
+        }
+        if let Some((client, id)) = &self.capture
+            && self.pending.is_none()
+            && time >= self.next_poll
+        {
+            self.pending = Some((
+                client.clone(),
+                Request::Poll,
+                client.request(ctx, &format!("/network/{id}"), None),
+            ));
+        }
+        if self.capture.is_some() || self.pending.is_some() || !self.abandoned.is_empty() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+    pub fn pulses(&self, ctx: &egui::Context) -> Vec<Pulse> {
+        if self.capture.is_none() || !self.error.is_empty() {
+            return vec![];
+        }
+        let Some(snapshot) = &self.snapshot else {
+            return vec![];
+        };
+        let elapsed = ctx.input(|i| i.time) - self.received;
+        snapshot
+            .flows
+            .iter()
+            .rev()
+            .filter_map(|f| {
+                let age =
+                    snapshot.observed_at_ms.saturating_sub(f.last_seen_ms) as f64 / 1000. + elapsed;
+                (age < 2. && self.filter.matches(f)).then(|| Pulse {
+                    flow: f.clone(),
+                    age: age as f32,
+                })
+            })
+            .take(128)
+            .collect()
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, stack: Option<&Stack>, fresh: bool) {
+        let colors = Palette::of(ui);
+        ui.horizontal_wrapped(|ui| {
+            if let Some((client, id)) = &self.capture {
+                if ui
+                    .add_enabled(
+                        !matches!(self.pending, Some((_, Request::Start | Request::Stop, _))),
+                        egui::Button::new("Stop capture"),
+                    )
+                    .clicked()
+                {
+                    // A pending read can be discarded; it has no server-side effect.
+                    self.pending = Some((
+                        client.clone(),
+                        Request::Stop,
+                        client.request(
+                            ui.ctx(),
+                            &format!("/network/{id}/close"),
+                            Some(serde_json::json!({})),
+                        ),
+                    ));
+                }
+            } else if ui
+                .add_enabled(
+                    fresh && stack.is_some() && self.pending.is_none(),
+                    egui::Button::new("Start capture"),
+                )
+                .clicked()
+            {
+                self.pending = Some((
+                    client.clone(),
+                    Request::Start,
+                    client.request(
+                        ui.ctx(),
+                        &format!("/stacks/{}/network", stack.unwrap().id),
+                        Some(serde_json::json!({})),
+                    ),
+                ));
+            }
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|(_, kind, _)| matches!(kind, Request::Start | Request::Stop))
+            {
+                ui.spinner();
+            }
+            let paused = self.frozen.is_some();
+            if ui
+                .add_enabled(
+                    self.snapshot.is_some(),
+                    egui::Button::new(if paused { "Resume log" } else { "Pause log" }),
+                )
+                .on_hover_text(
+                    "Freeze the table for inspection. Capture and graph animation continue.",
+                )
+                .clicked()
+            {
+                self.frozen = if paused { None } else { self.snapshot.clone() };
+            }
+            if ui.small_button("Clear log").clicked() {
+                self.cleared = self
+                    .snapshot
+                    .as_ref()
+                    .and_then(|s| s.flows.last())
+                    .map(|f| f.id)
+                    .unwrap_or(0);
+                self.frozen = None;
+                self.selected = None;
+            }
+            ui.separator();
+            if let Some(s) = &self.snapshot {
+                let capturing = s.links.iter().filter(|l| l.state == "capturing").count();
+                let stale = ui.input(|i| i.time) - self.received > 3. || !self.error.is_empty();
+                let label = if self.capture.is_none() {
+                    "Stopped"
+                } else if stale {
+                    "Stale"
+                } else if capturing == 0 {
+                    "No capture"
+                } else if capturing < s.links.len() {
+                    "Partial"
+                } else {
+                    "Live"
+                };
+                ui.colored_label(
+                    if label == "Live" {
+                        colors.green
+                    } else {
+                        colors.warning
+                    },
+                    format!("{label} · {capturing}/{} networks", s.links.len()),
+                );
+                if ui
+                    .selectable_label(self.show_links, "Coverage / VNIs")
+                    .clicked()
+                {
+                    self.show_links = !self.show_links;
+                }
+            } else {
+                ui.weak("Entire stack · all networks · packet metadata");
+            }
+        });
+        if !self.error.is_empty() {
+            ui.colored_label(colors.red, &self.error);
+        }
+        if stack.is_none() {
+            ui.weak("Open a live stack to capture traffic on its backend host.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.filter.search).desired_width(220.).hint_text("Search VM, IP, port, VNI…"))
+                .on_hover_text("Space-separated terms must all match. Searches inner and outer addresses, MACs, VM names, ports, protocol, network, and VNI.");
+            let networks: BTreeSet<_> = self.snapshot.as_ref().into_iter().flat_map(|s| s.links.iter().map(|l| l.network.clone())).collect();
+            egui::ComboBox::from_id_salt("traffic_network_filter").selected_text(if self.filter.network.is_empty() { "All networks" } else { &self.filter.network }).width(125.).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.filter.network, String::new(), "All networks");
+                for n in networks { ui.selectable_value(&mut self.filter.network, n.clone(), n); }
+            });
+            let protocols: BTreeSet<_> = self.snapshot.as_ref().into_iter().flat_map(|s| s.flows.iter().map(|f| f.protocol.clone())).collect();
+            egui::ComboBox::from_id_salt("traffic_protocol_filter").selected_text(if self.filter.protocol.is_empty() { "All protocols" } else { &self.filter.protocol }).width(100.).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.filter.protocol, String::new(), "All protocols");
+                for n in protocols { ui.selectable_value(&mut self.filter.protocol, n.clone(), n); }
+            });
+            ui.add(egui::TextEdit::singleline(&mut self.filter.vni).desired_width(70.).hint_text("VNI"));
+            if ui.small_button("Reset filters").clicked() { self.filter = Filter::default(); }
+        });
+        let Some(snapshot) = self.frozen.as_ref().or(self.snapshot.as_ref()) else {
+            ui.add_space(10.);
+            ui.label("Start capture, then curl or ping between VMs. Observed packets appear here and light up graph links.");
+            ui.weak("VNIs identify observed VXLAN traffic; plain traffic has no VNI. Capture does not prove reachability.");
+            return;
+        };
+        if self.show_links {
+            egui::ScrollArea::vertical().id_salt("capture_coverage").max_height(100.).show(ui, |ui| {
+                for link in &snapshot.links {
+                    ui.horizontal_wrapped(|ui| {
+                        let state = if self.capture.is_none() { "stopped" } else { &link.state };
+                        ui.colored_label(if state == "capturing" { colors.green } else { colors.warning }, state);
+                        if ui.selectable_label(self.filter.network == link.network, &link.network).clicked() { self.filter.network = link.network.clone(); }
+                        ui.weak(format!("{} · {} packets · {} bytes", link.interface, link.packets, link.bytes));
+                        for v in &link.vnis {
+                            if ui.add(egui::Button::new(RichText::new(format!("VNI {}", v.vni)).color(traffic_color(colors, &link.network, Some(v.vni))))).on_hover_text("Seen in the last 60 seconds; click to filter").clicked() { self.filter.vni = v.vni.to_string(); }
+                        }
+                    }).response.on_hover_text(format!("{}\n{} undecoded frames. VNI inventory: up to 256 recent VNIs per link.", link.detail, link.undecoded));
+                    if link.state == "error" || link.state == "unavailable" { ui.label(RichText::new(&link.detail).small().color(colors.warning)); }
+                }
+            });
+        }
+        let flows: Vec<_> = snapshot
+            .flows
+            .iter()
+            .rev()
+            .filter(|f| f.id > self.cleared && self.filter.matches(f))
+            .collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.weak(format!(
+                "{} matching / {} retained · newest first · 1s flow buckets",
+                flows.len(),
+                snapshot
+                    .flows
+                    .iter()
+                    .filter(|f| f.id > self.cleared)
+                    .count()
+            ));
+            if snapshot.evicted_flows > 0 {
+                ui.weak(format!("{} older rows evicted", snapshot.evicted_flows));
+            }
+            if ui.small_button("Copy results JSON").clicked() {
+                match serde_json::to_string_pretty(&flows) {
+                    Ok(json) => ui.ctx().copy_text(json),
+                    Err(e) => self.error = e.to_string(),
+                }
+            }
+        });
+        if let Some(flow) = self
+            .selected
+            .and_then(|id| snapshot.flows.iter().find(|f| f.id == id))
+        {
+            let detail = format!(
+                "{} → {} · {} → {}{}",
+                flow.source.mac,
+                flow.destination.mac,
+                endpoint(&flow.source),
+                endpoint(&flow.destination),
+                flow.outer_source
+                    .as_ref()
+                    .map(|s| format!(
+                        " · VXLAN outer {} → {}",
+                        s,
+                        flow.outer_destination.as_deref().unwrap_or("?")
+                    ))
+                    .unwrap_or_default()
+            );
+            ui.horizontal_wrapped(|ui| {
+                if ui.small_button("×").clicked() {
+                    self.selected = None;
+                }
+                ui.add(egui::Label::new(RichText::new(&detail).small()).selectable(true));
+                if ui.small_button("Copy row").clicked()
+                    && let Ok(json) = serde_json::to_string_pretty(flow)
+                {
+                    ui.ctx().copy_text(json);
+                }
+            });
+        }
+        if flows.is_empty() {
+            ui.weak(if snapshot.flows.is_empty() {
+                "No packets observed yet. Check Coverage / VNIs for capture errors."
+            } else {
+                "No traffic matches these filters."
+            });
+        }
+        egui::ScrollArea::horizontal()
+            .id_salt("traffic_horizontal")
+            .min_scrolled_height(0.)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_min_width(720.);
+                let endpoint_width =
+                    ((ui.available_width() - 394. - 7. * ui.spacing().item_spacing.x) / 2.)
+                        .max(135.);
+                let widths = [84., 88., endpoint_width, endpoint_width, 64., 50., 48., 60.];
+                ui.horizontal(|ui| {
+                    for (title, width) in [
+                        "Time (UTC)",
+                        "Network",
+                        "Source",
+                        "Destination",
+                        "Protocol",
+                        "VNI",
+                        "Packets",
+                        "Bytes",
+                    ]
+                    .into_iter()
+                    .zip(widths)
+                    {
+                        ui.add_sized(
+                            [width, 18.],
+                            egui::Label::new(RichText::new(title).strong()).truncate(),
+                        );
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .id_salt("traffic_rows")
+                    .min_scrolled_height(0.)
+                    .auto_shrink([false, false])
+                    .show_rows(ui, 23., flows.len(), |ui, rows| {
+                        for row in rows {
+                            let f = flows[row];
+                            let ms = f.last_seen_ms;
+                            let timestamp = format!(
+                                "{:02}:{:02}:{:02}.{:03}",
+                                ms / 3_600_000 % 24,
+                                ms / 60_000 % 60,
+                                ms / 1000 % 60,
+                                ms % 1000
+                            );
+                            let values = [
+                                timestamp,
+                                f.network.clone(),
+                                endpoint(&f.source),
+                                endpoint(&f.destination),
+                                f.protocol.clone(),
+                                f.vni.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
+                                f.packets.to_string(),
+                                f.bytes.to_string(),
+                            ];
+                            ui.horizontal(|ui| {
+                                for (column, (value, width)) in
+                                    values.into_iter().zip(widths).enumerate()
+                                {
+                                    let text = RichText::new(&value).monospace().size(11.).color(
+                                        if column == 5 {
+                                            traffic_color(colors, &f.network, f.vni)
+                                        } else {
+                                            colors.text
+                                        },
+                                    );
+                                    let response = ui.add_sized(
+                                        [width, 21.],
+                                        egui::Button::selectable(self.selected == Some(f.id), text)
+                                            .frame(false)
+                                            .truncate(),
+                                    );
+                                    if response.clicked() {
+                                        self.selected = Some(f.id);
+                                    }
+                                    response.on_hover_text(&value);
+                                }
+                            });
+                        }
+                    });
+            });
+    }
+}
+fn endpoint(e: &NetworkEndpoint) -> String {
+    let address = match (&e.ip, e.port) {
+        (Some(ip), Some(port)) if ip.contains(':') => format!("[{ip}]:{port}"),
+        (Some(ip), Some(port)) => format!("{ip}:{port}"),
+        (Some(ip), None) => ip.clone(),
+        _ => e.mac.clone(),
+    };
+    if let Some(vm) = &e.vm {
+        format!("{vm} · {address}")
+    } else {
+        address
+    }
+}
+pub(super) fn traffic_color(p: Palette, network: &str, vni: Option<u32>) -> Color32 {
+    match vni {
+        Some(v) => p.network(&format!("vni:{v}")),
+        None => p.network(network),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn flow() -> NetworkFlow {
+        NetworkFlow {
+            id: 1,
+            network: "fabric".into(),
+            first_seen_ms: 0,
+            last_seen_ms: 0,
+            source: NetworkEndpoint {
+                vm: Some("dpu-a".into()),
+                mac: "02:00:00:00:00:01".into(),
+                ip: Some("10.1.0.2".into()),
+                port: Some(40000),
+            },
+            destination: NetworkEndpoint {
+                vm: Some("dpu-b".into()),
+                mac: "02:00:00:00:00:02".into(),
+                ip: Some("10.1.0.3".into()),
+                port: Some(80),
+            },
+            protocol: "TCP".into(),
+            vni: Some(5001),
+            outer_source: Some("192.0.2.1".into()),
+            outer_destination: Some("192.0.2.2".into()),
+            packets: 4,
+            bytes: 320,
+        }
+    }
+    #[test]
+    fn search_matches_inner_outer_vm_and_vni_and_combines_filters() {
+        let f = flow();
+        let mut filter = Filter {
+            search: "DPU-A 192.0.2.2 80 vxlan".into(),
+            vni: "5001".into(),
+            ..Default::default()
+        };
+        assert!(filter.matches(&f));
+        filter.network = "other".into();
+        assert!(!filter.matches(&f));
+        filter.network = "fabric".into();
+        filter.protocol = "UDP".into();
+        assert!(!filter.matches(&f));
+        filter.protocol = "TCP".into();
+        filter.vni = "5002".into();
+        assert!(!filter.matches(&f));
+    }
+    #[test]
+    fn idle_or_stale_traffic_does_not_animate() {
+        let ctx = egui::Context::default();
+        let f = flow();
+        let mut n = Network {
+            capture: Some((Client::new("test".into(), "test".into()), "id".into())),
+            snapshot: Some(NetworkSnapshot {
+                observed_at_ms: 3000,
+                flows: vec![f],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(n.pulses(&ctx).is_empty());
+        n.snapshot.as_mut().unwrap().observed_at_ms = 0;
+        assert_eq!(n.pulses(&ctx).len(), 1);
+        n.error = "offline".into();
+        assert!(n.pulses(&ctx).is_empty());
+    }
+}

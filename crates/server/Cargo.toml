@@ -8,13 +8,14 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 portable-pty = "0.9"
-nix = { version = "0.28", features = ["signal", "process"] }
+nix = { version = "0.28", features = ["signal", "process", "user"] }
 axum = "0.8"
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "sync", "io-util", "signal"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
 uuid = { version = "1", features = ["v4"] }
 vmctl-viz-core.workspace = true

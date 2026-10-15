@@ -17,6 +17,15 @@ const IDLE_SECONDS: u64 = 600;
 #[derive(Default)]
 pub(super) struct Sessions(Mutex<BTreeMap<String, Arc<Session>>>);
 impl Sessions {
+    pub async fn shutdown(&self) {
+        let sessions = std::mem::take(&mut *self.0.lock().await);
+        let _ = tokio::task::spawn_blocking(move || {
+            for session in sessions.into_values() {
+                session.io.lock().unwrap().take();
+            }
+        })
+        .await;
+    }
     pub async fn reap(&self) {
         self.0
             .lock()
@@ -211,6 +220,9 @@ pub(super) async fn create(
     }
     service.terminals.reap().await;
     let mut sessions = service.terminals.0.lock().await;
+    if service.stop.is_cancelled() {
+        return Err(anyhow::anyhow!("Backend is shutting down.").into());
+    }
     if sessions.len() >= 4 {
         return Err(ApiError(
             StatusCode::CONFLICT,

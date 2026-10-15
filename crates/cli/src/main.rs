@@ -69,7 +69,8 @@ struct Args {
     backend_token: Option<String>,
 }
 fn main() -> std::process::ExitCode {
-    match run(Args::parse()) {
+    let result = vmctl_viz_server::capture_worker().unwrap_or_else(|| run(Args::parse()));
+    match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("vmctl-viz: {e:#}");
@@ -126,27 +127,56 @@ fn run(args: Args) -> Result<()> {
             Ok(())
         })
     } else {
-        let embedded;
+        let signal_runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?;
+        let mut signals = {
+            let _entered = signal_runtime.enter();
+            vmctl_viz_server::ShutdownSignals::new()?
+        };
+        let mut embedded = None;
+        let mut lifecycle = vmctl_viz_vis::NativeLifecycle::default();
         let connection = if let Some(url) = args.backend {
             (url, args.backend_token.unwrap_or_default())
         } else {
-            embedded = vmctl_viz_server::Embedded::start(vmctl_viz_server::Config {
+            let backend = vmctl_viz_server::Embedded::start(vmctl_viz_server::Config {
                 vm_bin: args.vm_bin.clone(),
                 vm_state_dir: args.vm_state_dir,
                 stacks: doc.source.iter().cloned().collect(),
                 registry: Some(vmctl_viz_server::default_registry()),
                 ..Default::default()
             })?;
-            (embedded.url.clone(), embedded.token.clone())
+            let service = backend.service();
+            lifecycle.prepare_close = Box::new(move || service.prepare_close());
+            let service = backend.service();
+            lifecycle.cancel_close = Box::new(move || service.cancel_close());
+            let connection = (backend.url.clone(), backend.token.clone());
+            embedded = Some(backend);
+            connection
         };
-        vmctl_viz_vis::run(
+        let exit_requested = lifecycle.exit_requested.clone();
+        let service = embedded.as_ref().map(|backend| backend.service());
+        signal_runtime.spawn(async move {
+            signals.wait().await;
+            eprintln!("Closing desktop; deployed VMs are left running.");
+            if let Some(service) = service {
+                service.request_shutdown();
+            }
+            exit_requested.store(true, std::sync::atomic::Ordering::Release);
+        });
+        let result = vmctl_viz_vis::run(
             doc,
             args.vm_bin,
             deadline,
             args.quit_after.map(Duration::from_secs),
             connection,
             args.editor,
-        )
+            lifecycle,
+        );
+        drop(embedded);
+        signal_runtime.shutdown_timeout(Duration::from_secs(1));
+        result
     }
 }
 #[cfg(test)]

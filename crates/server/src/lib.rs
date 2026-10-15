@@ -1,5 +1,7 @@
 //! Local host service for the shared launcher UI.
+mod network;
 mod observe;
+mod shutdown;
 mod terminal;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
@@ -10,6 +12,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+pub use shutdown::ShutdownSignals;
 use std::{
     collections::BTreeMap,
     hash::{Hash, Hasher},
@@ -25,6 +28,7 @@ use tokio::{
     process::Command,
     sync::{Mutex, Notify, Semaphore},
 };
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tower_http::{cors::CorsLayer, services::ServeDir};
 use vmctl_viz_api::*;
 use vmctl_viz_core::Document;
@@ -32,6 +36,7 @@ use vmctl_viz_core::Document;
 #[derive(Clone)]
 pub struct Config {
     pub vm_bin: PathBuf,
+    pub capture_bin: Option<PathBuf>,
     pub vm_state_dir: Option<PathBuf>,
     pub registry: Option<PathBuf>,
     pub stacks: Vec<PathBuf>,
@@ -46,6 +51,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             vm_bin: "vm".into(),
+            capture_bin: None,
             vm_state_dir: None,
             registry: None,
             stacks: vec![],
@@ -83,6 +89,10 @@ pub struct Service {
     actions: Arc<Semaphore>,
     refresh: Notify,
     terminals: terminal::Sessions,
+    captures: network::Captures,
+    closing: std::sync::Mutex<bool>,
+    stop: CancellationToken,
+    tasks: TaskTracker,
 }
 fn now() -> u64 {
     SystemTime::now()
@@ -130,6 +140,10 @@ impl Service {
             actions: Arc::new(Semaphore::new(1)),
             refresh: Notify::new(),
             terminals: terminal::Sessions::default(),
+            captures: network::Captures::default(),
+            closing: std::sync::Mutex::new(false),
+            stop: CancellationToken::new(),
+            tasks: TaskTracker::new(),
         });
         Ok(service)
     }
@@ -155,6 +169,9 @@ impl Service {
             .route("/stacks/{id}/actions", post(action))
             .route("/stacks/{id}/resources/actions", post(resource_action))
             .route("/stacks/{id}/terminals", post(terminal::create))
+            .route("/stacks/{id}/network", post(network::create))
+            .route("/network/{id}", get(network::read))
+            .route("/network/{id}/close", post(network::close))
             .route("/terminals/{id}", get(terminal::read))
             .route("/terminals/{id}/input", post(terminal::input))
             .route("/terminals/{id}/close", post(terminal::close))
@@ -175,10 +192,12 @@ impl Service {
     }
 
     pub async fn poll(self: Arc<Self>) {
-        loop {
+        while !self.stop.is_cancelled() {
             self.terminals.reap().await;
+            self.captures.reap().await;
             self.observe().await;
             tokio::select! {
+                _ = self.stop.cancelled() => break,
                 _ = tokio::time::sleep(self.config.poll_interval) => {},
                 _ = self.refresh.notified() => {},
             }
@@ -247,6 +266,7 @@ impl Service {
             self.read(&["network", "list"]),
         );
         let catalog = catalog.and_then(|s| observe::catalog(&s));
+        let network_table = networks.as_ref().ok().cloned();
         let inv = observe::Inventory {
             machines: machines.and_then(|s| observe::json_list(&s, Some("machines"))),
             devices: devices.and_then(|s| observe::json_list(&s, None)),
@@ -338,6 +358,11 @@ impl Service {
                 job: None,
             });
         }
+        if let (Ok(machines), Some(networks)) = (&inv.machines, &network_table) {
+            self.captures
+                .reconcile(self, &stacks, machines, networks)
+                .await;
+        }
         self.data.lock().await.snapshot = Snapshot {
             observed_at: now(),
             age_seconds: 0,
@@ -359,11 +384,8 @@ impl Service {
     }
 
     async fn start(self: &Arc<Self>, stack_id: &str, action: Action) -> Result<Job> {
-        let permit = self
-            .actions
-            .clone()
-            .try_acquire_owned()
-            .context("another stack operation is still running")?;
+        let _admission = self.tasks.token();
+        let permit = self.acquire_action()?;
         let stack = self.stack(stack_id).await?;
         let path = stack.path.as_ref().map(PathBuf::from);
         // Re-read identity at the operation boundary; external edits cannot
@@ -400,7 +422,7 @@ impl Service {
             .insert(stack_id.into(), job.clone());
         let service = self.clone();
         let stack_id = stack_id.to_owned();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let _permit = permit;
             let result = service.perform(&stack, action).await;
             if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
@@ -408,7 +430,12 @@ impl Service {
                 match result {
                     Ok(()) => job.state = "succeeded".into(),
                     Err(error) => {
-                        job.state = "failed".into();
+                        job.state = if service.stop.is_cancelled() {
+                            "interrupted"
+                        } else {
+                            "failed"
+                        }
+                        .into();
                         append(&mut job.output, &format!("\n{error:#}\n"));
                     }
                 }
@@ -443,11 +470,8 @@ impl Service {
         stack_id: &str,
         request: ResourceActionRequest,
     ) -> Result<Job> {
-        let permit = self
-            .actions
-            .clone()
-            .try_acquire_owned()
-            .context("another stack operation is still running")?;
+        let _admission = self.tasks.token();
+        let permit = self.acquire_action()?;
         let (vm, state) = self.resolve_vm(stack_id, &request.name).await?;
         let resource = Resource {
             kind: "VM".into(),
@@ -476,7 +500,7 @@ impl Service {
             .insert(stack_id.into(), job.clone());
         let service = self.clone();
         let stack_id = stack_id.to_owned();
-        tokio::spawn(async move {
+        self.tasks.spawn(async move {
             let _permit = permit;
             let steps: &[&str] = match request.action {
                 Action::Up => &["start"],
@@ -505,7 +529,12 @@ impl Service {
                 match result {
                     Ok(()) => job.state = "succeeded".into(),
                     Err(error) => {
-                        job.state = "failed".into();
+                        job.state = if service.stop.is_cancelled() {
+                            "interrupted"
+                        } else {
+                            "failed"
+                        }
+                        .into();
                         append(&mut job.output, &format!("\n{error:#}\n"));
                     }
                 }
@@ -585,6 +614,11 @@ impl Service {
         job: Option<&str>,
         deadline: Duration,
     ) -> Result<String> {
+        // Register before checking cancellation so shutdown cannot miss an
+        // admitted command. Waiting for desktop close still permits reads and
+        // the remaining steps of the already-admitted operation.
+        let _tracked = self.tasks.token();
+        ensure!(!self.stop.is_cancelled(), shutdown::INTERRUPTED);
         let mut command = Command::new(&self.config.vm_bin);
         if let Some(path) = &self.config.vm_state_dir {
             command.arg("--state-dir").arg(path);
@@ -595,6 +629,8 @@ impl Service {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(unix)]
+        command.process_group(0);
         if let Some(cwd) = cwd {
             command.current_dir(cwd);
         }
@@ -603,14 +639,17 @@ impl Service {
             .with_context(|| format!("cannot run {}", self.config.vm_bin.display()))?;
         let stdout = child.stdout.take().context("stdout unavailable")?;
         let stderr = child.stderr.take().context("stderr unavailable")?;
-        let result = tokio::time::timeout(deadline, async {
-            tokio::try_join!(self.drain(stdout, job), self.drain(stderr, job), async {
-                Ok::<_, anyhow::Error>(child.wait().await?)
-            })
-        })
-        .await;
+        let result = tokio::select! {
+            biased;
+            _ = self.stop.cancelled() => None,
+            result = tokio::time::timeout(deadline, async {
+                tokio::try_join!(self.drain(stdout, job), self.drain(stderr, job), async {
+                    Ok::<_, anyhow::Error>(child.wait().await?)
+                })
+            }) => Some(result),
+        };
         match result {
-            Ok(Ok((stdout, stderr, status))) => {
+            Some(Ok(Ok((stdout, stderr, status)))) => {
                 ensure!(
                     status.success(),
                     "vm {} failed ({status}): {}",
@@ -619,17 +658,21 @@ impl Service {
                 );
                 Ok(stdout)
             }
-            Ok(Err(error)) => Err(error),
-            Err(_) => {
-                child
-                    .kill()
-                    .await
-                    .context("cannot stop timed-out vmctl process")?;
+            Some(Ok(Err(error))) => {
+                shutdown::stop_child(&mut child).await?;
+                Err(error)
+            }
+            Some(Err(_)) => {
+                shutdown::stop_child(&mut child).await?;
                 bail!(
                     "vm {} exceeded {} seconds; inspect live state before retrying (changes are not rolled back)",
                     args.join(" "),
                     deadline.as_secs()
                 )
+            }
+            None => {
+                shutdown::stop_child(&mut child).await?;
+                bail!(shutdown::INTERRUPTED)
             }
         }
     }
@@ -663,6 +706,7 @@ async fn authenticate(
     request: Request,
     next: Next,
 ) -> Response {
+    let _request = service.tasks.token();
     let expected = format!("Bearer {}", service.config.token);
     if request
         .headers()
@@ -673,6 +717,13 @@ async fn authenticate(
         return ApiError(
             StatusCode::UNAUTHORIZED,
             "Enter the connection token printed by the launcher service.".into(),
+        )
+        .into_response();
+    }
+    if service.stop.is_cancelled() {
+        return ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Backend is shutting down.".into(),
         )
         .into_response();
     }
@@ -738,35 +789,60 @@ async fn resource_action(
 pub struct Embedded {
     pub url: String,
     pub token: String,
-    _runtime: tokio::runtime::Runtime,
+    runtime: Option<tokio::runtime::Runtime>,
+    service: Arc<Service>,
+    task: Option<tokio::task::JoinHandle<Result<()>>>,
 }
 impl Embedded {
     pub fn start(config: Config) -> Result<Self> {
         let token = config.token.clone();
-        let runtime = tokio::runtime::Runtime::new()?;
-        let url = runtime.block_on(async {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let (url, service, task) = runtime.block_on(async {
             let service = Service::new(config)?;
             service.initialize().await?;
             let listener =
                 tokio::net::TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
                     .await?;
             let url = format!("http://{}", listener.local_addr()?);
-            let router = service.router()?;
-            tokio::spawn(service.poll());
-            tokio::spawn(async move {
-                if let Err(error) = axum::serve(listener, router).await {
-                    eprintln!("launcher service: {error}");
-                }
-            });
-            Ok::<_, anyhow::Error>(url)
+            // Validate before returning a connection to the UI.
+            let _ = service.router()?;
+            let task = tokio::spawn(service.clone().serve(listener));
+            Ok::<_, anyhow::Error>((url, service, task))
         })?;
         Ok(Self {
             url,
             token,
-            _runtime: runtime,
+            runtime: Some(runtime),
+            service,
+            task: Some(task),
         })
+    }
+    pub fn service(&self) -> Arc<Service> {
+        self.service.clone()
+    }
+}
+impl Drop for Embedded {
+    fn drop(&mut self) {
+        self.service.request_shutdown();
+        if let Some(runtime) = self.runtime.take() {
+            if let Some(task) = self.task.take() {
+                match runtime.block_on(task) {
+                    Ok(Ok(())) => {}
+                    result => eprintln!("embedded backend shutdown: {result:?}"),
+                }
+            }
+            runtime.shutdown_timeout(Duration::from_secs(1));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+/// Internal subprocess entry point, shared by the desktop and standalone backend.
+pub fn capture_worker() -> Option<Result<()>> {
+    network::worker::maybe_run()
+}

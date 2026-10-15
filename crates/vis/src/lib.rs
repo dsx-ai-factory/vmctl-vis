@@ -391,6 +391,10 @@ impl App {
     }
 }
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.live.terminal.clipboard_input(ctx, raw);
+    }
+
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         theme::save(storage, self.theme);
         self.workspace.save(storage);
@@ -401,6 +405,8 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(target_arch = "wasm32")]
+        terminal::clipboard::set_terminal_focus(false, "");
         profiling::finish_frame!();
         profiling::scope!("editor.ui");
         let colors = Palette::of(ui);

@@ -114,6 +114,17 @@ The editor also provides a single workspace for editing and operating a stack:
   and screen contents alive. Abandoned sessions expire after ten minutes without
   requests. There is no fixed terminal-count limit; each server output buffer
   holds at most 256 KiB.
+- Drag across terminal text to select it, then use **Ctrl+C**, **Ctrl+Shift+C**,
+  or **Cmd+C** on macOS to copy. **Ctrl+C** with no selection interrupts the
+  foreground command. Paste with **Ctrl+V**, **Ctrl+Shift+V**, **Cmd+V**, or
+  **Shift+Insert**. Right-click the screen or open **…** for **Copy**, **Paste**,
+  and **Copy screen**. Clipboard actions apply to the selected terminal pane.
+  A selection holds the displayed output still while the shell continues;
+  click, press Escape, type, or scroll to return to live output. Pasting
+  preserves Unicode and normalizes line endings, respects bracketed paste,
+  and queues up to 1 MiB with an explicit message if the queue is full.
+  Browser menu paste, Ctrl+Shift+V, and Shift+Insert need clipboard read
+  permission; when unavailable, use the browser's ordinary Ctrl+V or Cmd+V shortcut.
 
 Actions operate on the saved host manifest. Unsaved editor changes are labeled
 and are not implicitly written to the host or deployed.
@@ -184,6 +195,8 @@ uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixtu
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
 uv run scripts/check_docking.py      # redocking, split shells, focus, maximize, and capture
 uv run scripts/check_terminal_lifecycle.py # exit cleanup, same-VM splits, close, and connection races
+uv run scripts/check_terminal_clipboard.py # real browser clipboard, large paste, and split focus
+uv run scripts/check_terminal_clipboard_native.py --display :97 # xdotool/xclip on a disposable X11 display
 python3 scripts/check_network_capture.py # real plain + VXLAN curl in disposable namespaces
 ```
 

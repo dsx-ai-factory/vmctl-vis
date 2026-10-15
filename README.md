@@ -83,17 +83,37 @@ The editor also provides a single workspace for editing and operating a stack:
   Missing VMs must be created with stack Up;
   vmctl currently has no command to apply just one VM from a stack manifest.
   Networks, volumes, and native devices are managed through stack operations.
-- The resizable bottom panel sits below the graph, beside the full-height
-  properties panel. Its **Activity** tab shows the latest stack or VM operation.
-  **Terminal** has a VM list on the right: choose a VM to open or resume its
-  shell. Selecting a VM in the tree or graph also opens its terminal session.
+- The editor uses one docking workspace for **Resources**, **Properties**,
+  **Topology**, **YAML preview**, **Activity**, **Terminal**, and **Network**.
+  Drag any tab onto another panel: the center drop target
+  joins its tab group; the four surrounding targets split that region in half.
+  Drag split dividers to resize. Dropping away from a target creates a floating
+  panel inside the application, whose tab can be dragged back into the workspace.
+- Double-click a tab (or right-click it and choose **Maximize panel**) to fill
+  the workspace. **Restore layout** returns to the previous arrangement.
+  **Panels** reopens hidden panels and provides **Reset layout**. Panel positions,
+  sizes, and tab groups are saved in desktop/browser storage; live sessions
+  and temporary maximization are not restored on application restart.
+- **Activity** shows the latest stack or VM operation. **Terminal** shows the
+  active shell with a session list on the right. Selecting a VM in that list,
+  the tree, or the graph opens or resumes its shell in Terminal. **+** creates
+  a new shell, including additional independent shells for the same VM.
+  **Split** creates another shell for the active VM beside it; its dropdown
+  offers **Split down** and **Split another VM**.
+  Drag a session onto an edge of another terminal to split with a placement
+  preview. Drag dividers to resize; right-click a session and choose **Unsplit
+  terminal** to move it into its own group. Click a terminal screen to type.
+  Use a session's trash button, **Close**, or select its row and press Delete
+  to remove it. A normal `exit` removes the terminal automatically; failed
+  shells retain their output with **Relaunch** and **Close terminal** actions.
+  Closing the outer panel tab hides it and keeps its sessions or capture running.
 - Terminal is an interactive SSH session through `vm shell`: ANSI colors,
   cursor movement, terminal resizing, paste, history scrolling, and Ctrl+C work
-  in desktop and browser. **Disconnect** closes the SSH process; switching
+  in desktop and browser. Closing a terminal ends its SSH process; switching
   documents/backends also closes the sessions. Switching VMs keeps their shells
   and screen contents alive. Abandoned sessions expire after ten minutes without
-  requests. The prototype allows four sessions per backend; each server output
-  buffer holds 256 KiB.
+  requests. There is no fixed terminal-count limit; each server output buffer
+  holds at most 256 KiB.
 
 Actions operate on the saved host manifest. Unsaved editor changes are labeled
 and are not implicitly written to the host or deployed.
@@ -162,6 +182,8 @@ python3 scripts/test_run_web.py      # supervisor signals and startup failures
 uv run scripts/check_launcher.py     # controlled CLI fixture; no real VM mutations
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
+uv run scripts/check_docking.py      # redocking, split shells, focus, maximize, and capture
+uv run scripts/check_terminal_lifecycle.py # exit cleanup, same-VM splits, close, and connection races
 python3 scripts/check_network_capture.py # real plain + VXLAN curl in disposable namespaces
 ```
 

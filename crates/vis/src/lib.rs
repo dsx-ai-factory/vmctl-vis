@@ -6,12 +6,14 @@ mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod network;
+mod panels;
 #[cfg(feature = "profile")]
 mod performance;
 mod properties;
 mod resources;
 mod terminal;
 mod theme;
+mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeLifecycle, run};
 #[cfg(target_arch = "wasm32")]
@@ -58,7 +60,7 @@ struct App {
     pending: Option<Receiver<WorkResult>>,
     status: String,
     status_error: bool,
-    yaml: bool,
+    workspace: workspace::Workspace,
     #[cfg(not(target_arch = "wasm32"))]
     started: std::time::Instant,
     #[cfg(not(target_arch = "wasm32"))]
@@ -120,7 +122,7 @@ impl App {
             pending: None,
             status: String::new(),
             status_error: false,
-            yaml: false,
+            workspace: workspace::Workspace::restore(cc.storage),
             #[cfg(not(target_arch = "wasm32"))]
             started: std::time::Instant::now(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -150,7 +152,7 @@ impl App {
             self.sidebar_reveal = None;
             self.filter.clear();
             self.property_filter.clear();
-            self.yaml = false;
+            self.workspace.open(workspace::Panel::Topology);
             let output = path.with_file_name(format!(
                 "{}.edited.yaml",
                 path.file_stem().unwrap_or_default().to_string_lossy()
@@ -214,9 +216,6 @@ impl App {
     }
 
     fn select(&mut self, id: Option<ResourceId>, topology: &Topology) {
-        if id.is_some() {
-            self.yaml = false;
-        }
         self.rename = id.as_ref().map(|r| r.name.clone()).unwrap_or_default();
         self.graph.select_resource(id.as_ref(), topology);
         self.selected = id;
@@ -394,6 +393,7 @@ impl App {
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         theme::save(storage, self.theme);
+        self.workspace.save(storage);
     }
 
     fn persist_egui_memory(&self) -> bool {
@@ -421,6 +421,7 @@ impl eframe::App for App {
             self.open_remote_manifest(manifest);
         }
         self.live.tick(ui.ctx(), self.launcher.client(), &self.doc);
+        self.sync_workspace();
         if self.show_launcher && !self.confirm_close {
             egui::Panel::top("launcher_header").show(ui, |ui| {
                 ui.add_space(10.0);
@@ -581,7 +582,10 @@ impl eframe::App for App {
                 });
             });
             ui.add_space(6.0);
-            self.live.toolbar(ui, &mut self.launcher, &self.doc, &live_state);
+            ui.horizontal_wrapped(|ui| {
+                self.live.toolbar(ui, &mut self.launcher, &self.doc, &live_state);
+                self.workspace.menu(ui);
+            });
             if !self.launcher.connection_error().is_empty() {
                 ui.colored_label(colors.warning, self.launcher.connection_error());
             }
@@ -613,124 +617,22 @@ impl eframe::App for App {
                 }
             });
         }
-        egui::Panel::left("resources")
-            .default_size(if live_state.stack.is_some() {
-                310.0
-            } else {
-                210.0
-            })
-            .min_size(if live_state.stack.is_some() {
-                290.0
-            } else {
-                160.0
-            })
+        self.sync_workspace();
+        // Temporarily take placement state so panel renderers can freely edit the app.
+        let mut workspace = std::mem::take(&mut self.workspace);
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                ui.add_space(10.0);
-                ui.strong("Resources");
-                ui.menu_button("+ Add resource", |ui| {
-                    for kind in ResourceKind::ALL {
-                        if ui.button(kind.label()).clicked() {
-                            match self.doc.create(kind) {
-                                Ok(id) => {
-                                    t = manifest::topology(&self.doc);
-                                    self.select(Some(id), &t);
-                                    self.graph.fit = true;
-                                    self.status = "Created resource".into();
-                                    self.status_error = false;
-                                }
-                                Err(e) => self.report(Err(e), ""),
-                            }
-                            ui.close();
-                        }
-                    }
+                workspace.show(ui, |ui, panel| {
+                    self.panel_content(ui, panel, &mut t, &live_state)
                 });
-                if ui
-                    .add_sized(
-                        [ui.available_width(), 30.0],
-                        egui::Button::selectable(
-                            self.selected.is_none() && self.graph.selected.is_none(),
-                            (),
-                        )
-                        .left_text("Stack settings")
-                        .stroke(egui::Stroke::NONE)
-                        .truncate(),
-                    )
-                    .clicked()
-                {
-                    self.select(None, &t);
-                }
-                ui.separator();
-                if let Some(id) = resources::show(
-                    ui,
-                    &self.doc.resources(),
-                    self.selected.as_ref(),
-                    &mut self.sidebar_reveal,
-                    &mut self.graph,
-                ) {
-                    self.select(Some(id), &t);
-                    self.open_selected_vm_shell(ui.ctx(), &live_state);
-                }
             });
+        self.workspace = workspace;
         if let Some(command) = self.graph.live_command.take() {
             self.live
                 .command(ui.ctx(), self.launcher.client(), &live_state, command);
         }
-        egui::Panel::right("properties")
-            .default_size(390.0)
-            .min_size(310.0)
-            .resizable(true)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt(self.selected.clone())
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.properties(ui, &mut t);
-                    });
-            });
-        self.live.panel(ui, &self.launcher.client(), &live_state);
-        let t = self.graph.visible_topology(&t);
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(colors.canvas).inner_margin(14.0))
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.yaml, false, "Topology")
-                        .on_hover_text("Drag resources to arrange. Drag empty canvas to pan; scroll to zoom. Double-click a network to focus.");
-                    ui.selectable_value(&mut self.yaml, true, "YAML preview");
-                    if !self.yaml {
-                        if ui.button("Fit").clicked() {
-                            self.graph.fit = true;
-                        }
-                        if ui.button("Layout").clicked() {
-                            self.graph.reset();
-                        }
-                        self.graph.controls(ui, &t);
-                        if ui.add_enabled(self.diagram_pending.is_none(), egui::Button::new("Export diagram…")).clicked() {
-                            self.diagram_open = true;
-                        }
-                    }
-                });
-                if self.yaml {
-                    let mut yaml = vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
-                    egui::ScrollArea::both().show(ui, |ui| {
-                        ui.add(egui::TextEdit::multiline(&mut yaml).code_editor().desired_width(f32::INFINITY).interactive(false));
-                    });
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text("Highlight resources...").desired_width(210.0));
-                        ui.label(RichText::new(format!("{} resources · {} connections", t.nodes.len(), t.edges.len())).small().color(colors.muted));
-                    });
-                    let previous = self.graph.selected.clone();
-                    let selection_clicked = self.graph.show(ui, &t, &self.filter);
-                    if selection_clicked || previous != self.graph.selected {
-                        self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
-                        self.sidebar_reveal = self.selected.clone();
-                        self.open_selected_vm_shell(ui.ctx(), &live_state);
-                        self.rename = self.selected.as_ref().map(|r| r.name.clone()).unwrap_or_default();
-                        self.property_filter.clear();
-                        ui.ctx().request_repaint();
-                    }
-                }
-            });
+        self.sync_workspace();
         self.diagram_dialog(ui.ctx());
         self.launcher.connection_dialog(ui.ctx());
         self.live.dialogs(

@@ -190,7 +190,7 @@ impl App {
         self.rename.clear();
         self.filter.clear();
         self.property_filter.clear();
-        self.yaml = false;
+        self.workspace.open(crate::workspace::Panel::Topology);
         self.diagram_open = false;
     }
 

@@ -1,0 +1,155 @@
+//! Content renderers are independent of their workspace placement.
+use super::workspace::Panel;
+use super::{App, Palette, ResourceKind, RichText, egui, live, manifest, resources};
+use vmctl_viz_core::Topology;
+
+impl App {
+    pub(super) fn sync_workspace(&mut self) {
+        if let Some(panel) = self.live.requested_panel.take() {
+            self.workspace.open(panel);
+        }
+    }
+
+    pub(super) fn panel_content(
+        &mut self,
+        ui: &mut egui::Ui,
+        panel: &Panel,
+        t: &mut Topology,
+        live_state: &live::State,
+    ) {
+        let client = self.launcher.client();
+        match panel {
+            Panel::Resources => self.resources_panel(ui, t, live_state),
+            Panel::Properties => {
+                egui::ScrollArea::vertical()
+                    .id_salt(self.selected.clone())
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.properties(ui, t));
+            }
+            Panel::Topology => self.topology_panel(ui, t, live_state),
+            Panel::Yaml => {
+                let mut yaml = vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
+                egui::ScrollArea::both().show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut yaml)
+                            .code_editor()
+                            .desired_width(f32::INFINITY)
+                            .interactive(false),
+                    );
+                });
+            }
+            Panel::Activity => self.live.activity(ui, live_state),
+            Panel::Network => {
+                self.live
+                    .network
+                    .show(ui, &client, live_state.stack.as_ref(), live_state.fresh)
+            }
+            Panel::Terminals => {
+                self.live
+                    .terminal
+                    .show(ui, &client, live_state.stack.as_ref(), live_state.fresh)
+            }
+        }
+    }
+
+    fn resources_panel(&mut self, ui: &mut egui::Ui, t: &mut Topology, live_state: &live::State) {
+        ui.add_space(10.0);
+        ui.strong("Resources");
+        ui.menu_button("+ Add resource", |ui| {
+            for kind in ResourceKind::ALL {
+                if ui.button(kind.label()).clicked() {
+                    match self.doc.create(kind) {
+                        Ok(id) => {
+                            *t = manifest::topology(&self.doc);
+                            self.select(Some(id), t);
+                            self.graph.fit = true;
+                            self.status = "Created resource".into();
+                            self.status_error = false;
+                        }
+                        Err(e) => self.report(Err(e), ""),
+                    }
+                    ui.close();
+                }
+            }
+        });
+        if ui
+            .add_sized(
+                [ui.available_width(), 30.0],
+                egui::Button::selectable(
+                    self.selected.is_none() && self.graph.selected.is_none(),
+                    (),
+                )
+                .left_text("Stack settings")
+                .stroke(egui::Stroke::NONE)
+                .truncate(),
+            )
+            .clicked()
+        {
+            self.select(None, t);
+        }
+        ui.separator();
+        if let Some(id) = resources::show(
+            ui,
+            &self.doc.resources(),
+            self.selected.as_ref(),
+            &mut self.sidebar_reveal,
+            &mut self.graph,
+        ) {
+            self.select(Some(id), t);
+            self.open_selected_vm_shell(ui.ctx(), live_state);
+        }
+    }
+
+    fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Topology, live_state: &live::State) {
+        let colors = Palette::of(ui);
+        let t = self.graph.visible_topology(t);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Fit").clicked() {
+                self.graph.fit = true;
+            }
+            if ui.button("Layout").clicked() {
+                self.graph.reset();
+            }
+            self.graph.controls(ui, &t);
+            if ui
+                .add_enabled(
+                    self.diagram_pending.is_none(),
+                    egui::Button::new("Export diagram…"),
+                )
+                .clicked()
+            {
+                self.diagram_open = true;
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.filter)
+                    .hint_text("Highlight resources...")
+                    .desired_width(210.0),
+            );
+            ui.label(
+                RichText::new(format!(
+                    "{} resources · {} connections",
+                    t.nodes.len(),
+                    t.edges.len()
+                ))
+                .small()
+                .color(colors.muted),
+            );
+        });
+        let previous = self.graph.selected.clone();
+        let selection_clicked = self.graph.show(ui, &t, &self.filter);
+        if selection_clicked || previous != self.graph.selected {
+            self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
+            self.sidebar_reveal = self.selected.clone();
+            self.open_selected_vm_shell(ui.ctx(), live_state);
+            self.rename = self
+                .selected
+                .as_ref()
+                .map(|r| r.name.clone())
+                .unwrap_or_default();
+            self.property_filter.clear();
+            ui.ctx().request_repaint();
+        }
+    }
+}

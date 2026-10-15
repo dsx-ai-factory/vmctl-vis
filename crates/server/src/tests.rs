@@ -180,6 +180,83 @@ async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_cl
     );
 }
 
+#[tokio::test]
+async fn terminals_support_many_simultaneous_shells_with_independent_io_and_close() {
+    let f = Fixture::with_state_dir(true).await;
+    let route = format!("/api/stacks/{}/terminals", id("lab"));
+    let mut terminals = Vec::new();
+    // Keep every shell open together: consecutive open/close cycles do not
+    // detect a backend-wide count limit shared by multiple application windows.
+    for _ in 0..12 {
+        let (status, session) = f
+            .api(
+                "POST",
+                &route,
+                serde_json::json!({"name":"app", "size":{"rows":24,"cols":80}}),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{session}");
+        let terminal = format!("/api/terminals/{}", session["id"].as_str().unwrap());
+        assert!(!terminals.contains(&terminal));
+        terminals.push(terminal);
+    }
+    for (index, terminal) in terminals.iter().enumerate() {
+        // The child switches its PTY to raw mode before printing this banner.
+        // Input sent before then can be flushed by that mode change.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let (_, body) = f.api("GET", terminal, serde_json::Value::Null, true).await;
+                let output: TerminalOutput = serde_json::from_value(body).unwrap();
+                if String::from_utf8_lossy(&output.data).contains("Fixture shell ready") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let marker = format!("shell-{index:02}");
+        let (status, body) = f.api("POST", &format!("{terminal}/input"),
+            serde_json::json!({"data":format!("{marker}\r").into_bytes(),"size":{"rows":10 + index,"cols":80}}), true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let (status, body) = f.api("GET", terminal, serde_json::Value::Null, true).await;
+                assert_eq!(status, StatusCode::OK);
+                let output: TerminalOutput = serde_json::from_value(body).unwrap();
+                assert!(output.running);
+                let text = String::from_utf8_lossy(&output.data);
+                if text.contains(&format!("fixture:{marker}")) {
+                    assert_eq!(text.matches("fixture:shell-").count(), 1);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    for terminal in &terminals {
+        let (status, _) = f
+            .api(
+                "POST",
+                &format!("{terminal}/close"),
+                serde_json::json!({}),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            f.api("GET", terminal, serde_json::Value::Null, true)
+                .await
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert!(!f.dir.path().join("actions").exists());
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     service: Arc<Service>,

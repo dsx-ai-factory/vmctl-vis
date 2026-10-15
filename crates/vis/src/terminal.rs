@@ -3,6 +3,7 @@ use super::{
     client::{Client, Reply},
 };
 use eframe::egui::{self, Color32, FontId, RichText, vec2};
+use egui_dock::{DockState, Node, Split};
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::mpsc::Receiver,
@@ -11,27 +12,195 @@ use vmctl_viz_api::{
     Stack, TerminalCreate, TerminalInput, TerminalOutput, TerminalSession, TerminalSize,
 };
 
+mod ui;
+const BACKGROUND: Color32 = Color32::from_rgb(18, 21, 25);
+type TerminalId = u64;
+
+struct Group {
+    id: u64,
+    panes: DockState<TerminalId>,
+}
+
 #[derive(Default)]
 pub(super) struct Terminals {
-    sessions: BTreeMap<String, Terminal>,
-    active: Option<String>,
+    sessions: BTreeMap<TerminalId, Terminal>,
+    // A closed tab can still be waiting for POST /terminals. Keep its receiver
+    // until the reply arrives so that the newly allocated PTY is also closed.
+    retiring: Vec<Terminal>,
+    groups: Vec<Group>,
+    active: Option<TerminalId>,
+    next_session: TerminalId,
+    next_group: u64,
 }
+
 impl Terminals {
     pub fn has_focus(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|m| m.has_focus(egui::Id::new("vm_terminal_screen")))
+        self.sessions
+            .keys()
+            .any(|id| ctx.memory(|m| m.has_focus(screen_id(*id))))
     }
     pub fn close(&mut self, ctx: &egui::Context) {
-        for session in self.sessions.values_mut() {
+        for (_, mut session) in std::mem::take(&mut self.sessions) {
             session.close(ctx);
+            if session.busy() {
+                self.retiring.push(session);
+            }
         }
+        self.groups.clear();
         self.active = None;
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
+        for session in &mut self.retiring {
+            session.tick(ctx);
+        }
+        self.retiring.retain(Terminal::busy);
         for session in self.sessions.values_mut() {
             session.tick(ctx);
         }
+        let completed: Vec<_> = self
+            .sessions
+            .iter()
+            .filter_map(|(&id, s)| s.completed().then_some(id))
+            .collect();
+        for id in completed {
+            self.close_session(ctx, id);
+        }
+    }
+    fn group_index(&self, id: TerminalId) -> Option<usize> {
+        self.groups
+            .iter()
+            .position(|g| g.panes.find_tab(&id).is_some())
+    }
+    fn ensure_group(&mut self, id: TerminalId) {
+        if self.group_index(id).is_none() {
+            self.groups.push(Group {
+                id: self.next_group,
+                panes: DockState::new(vec![id]),
+            });
+            self.next_group += 1;
+        }
+    }
+    fn remove_pane(&mut self, id: TerminalId) {
+        if let Some(index) = self.group_index(id) {
+            let path = self.groups[index].panes.find_tab(&id).unwrap();
+            self.groups[index].panes.remove_tab(path);
+            if self.groups[index].panes.iter_all_tabs().next().is_none() {
+                self.groups.remove(index);
+            }
+        }
+    }
+    fn split(&mut self, id: TerminalId, target: TerminalId, direction: Split) {
+        if id == target || !self.sessions.contains_key(&id) || self.group_index(target).is_none() {
+            return;
+        }
+        self.remove_pane(id);
+        // Removing a pane can collapse a split or remove its group entirely.
+        let index = self.group_index(target).unwrap();
+        let panes = &mut self.groups[index].panes;
+        let target = panes.find_tab(&target).unwrap();
+        panes.split(target.node_path(), direction, 0.5, Node::leaf(id));
+        self.active = Some(id);
+    }
+    fn unsplit(&mut self, id: TerminalId) {
+        if !self.sessions.contains_key(&id) {
+            return;
+        }
+        self.remove_pane(id);
+        self.ensure_group(id);
+        self.active = Some(id);
+    }
+    fn close_session(&mut self, ctx: &egui::Context, id: TerminalId) {
+        let Some(mut session) = self.sessions.remove(&id) else {
+            return;
+        };
+        let screen_focused = ctx.memory(|m| m.has_focus(screen_id(id)));
+        let list_focused = ctx.memory(|m| m.has_focus(row_id(id)));
+        let old_group = self.group_index(id).unwrap_or(0);
+        let sibling = self.groups.get(old_group).and_then(|g| {
+            g.panes
+                .iter_all_tabs()
+                .find_map(|(_, &other)| (other != id).then_some(other))
+        });
+        session.close(ctx);
+        if session.busy() {
+            self.retiring.push(session);
+        }
+        self.remove_pane(id);
+        if self.active == Some(id) {
+            self.active = sibling.or_else(|| {
+                self.groups
+                    .get(old_group.min(self.groups.len().saturating_sub(1)))
+                    .and_then(|g| g.panes.iter_all_tabs().next().map(|(_, &id)| id))
+            });
+        }
+        // A background exit must not steal focus from an editor or another shell.
+        if screen_focused || list_focused {
+            ctx.memory_mut(|m| {
+                if let Some(next) = self.active {
+                    m.request_focus(if list_focused {
+                        row_id(next)
+                    } else {
+                        screen_id(next)
+                    });
+                } else {
+                    m.surrender_focus(if list_focused {
+                        row_id(id)
+                    } else {
+                        screen_id(id)
+                    });
+                }
+            });
+        }
+    }
+    fn insert_session(&mut self, name: &str) -> TerminalId {
+        let ordinal = self
+            .sessions
+            .values()
+            .filter(|s| s.name == name)
+            .map(|s| s.ordinal)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let id = self.next_session;
+        self.next_session += 1;
+        self.sessions.insert(
+            id,
+            Terminal {
+                name: name.into(),
+                ordinal,
+                ..Terminal::default()
+            },
+        );
+        self.ensure_group(id);
+        self.active = Some(id);
+        id
+    }
+    fn can_open(stack: Option<&Stack>, name: &str, fresh: bool) -> bool {
+        fresh
+            && stack.is_some_and(|s| {
+                s.resources
+                    .iter()
+                    .any(|r| r.name == name && r.has_terminal())
+            })
+    }
+    fn new_session(
+        &mut self,
+        ctx: &egui::Context,
+        client: &Client,
+        stack: &Stack,
+        name: &str,
+        fresh: bool,
+    ) -> Option<TerminalId> {
+        if !Self::can_open(Some(stack), name, fresh) {
+            return None;
+        }
+        let id = self.insert_session(name);
         self.sessions
-            .retain(|_, session| !session.closing || session.busy());
+            .get_mut(&id)
+            .unwrap()
+            .open(ctx, client.clone(), &stack.id, name);
+        ctx.memory_mut(|m| m.request_focus(screen_id(id)));
+        Some(id)
     }
     pub fn activate(
         &mut self,
@@ -41,124 +210,36 @@ impl Terminals {
         name: &str,
         fresh: bool,
     ) {
-        self.active = Some(name.into());
-        if fresh
-            && stack
-                .resources
-                .iter()
-                .any(|r| r.name == name && r.has_terminal())
-        {
-            let session = self.sessions.entry(name.into()).or_default();
-            if session.session.is_none() && !session.busy() {
-                session.open(ctx, client, &stack.id, name);
-            }
+        // Opening a VM from Resources focuses its most recent live shell. The +
+        // and Split controls explicitly create independent terminal instances.
+        let existing =
+            self.active
+                .filter(|id| self.sessions.get(id).is_some_and(|s| s.name == name))
+                .or_else(|| {
+                    self.sessions.iter().rev().find_map(|(&id, s)| {
+                        (s.name == name && (s.running || s.busy())).then_some(id)
+                    })
+                })
+                .or_else(|| {
+                    self.sessions
+                        .iter()
+                        .rev()
+                        .find_map(|(&id, s)| (s.name == name).then_some(id))
+                });
+        if let Some(id) = existing {
+            self.active = Some(id);
+            ctx.memory_mut(|m| m.request_focus(screen_id(id)));
+        } else {
+            self.new_session(ctx, &client, stack, name, fresh);
         }
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, stack: Option<&Stack>, fresh: bool) {
-        let Some(stack) = stack else {
-            ui.label("Open a live stack to connect to its VMs.");
-            return;
-        };
-        egui::Panel::right("terminal_vm_list")
-            .resizable(true)
-            .default_size(185.)
-            .min_size(140.)
-            .max_size(260.)
-            .show(ui, |ui| {
-                ui.strong("VM shells");
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("terminal_vms_scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        for vm in stack.resources.iter().filter(|r| r.kind == "VM") {
-                            ui.horizontal(|ui| {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if self.sessions.contains_key(&vm.name)
-                                            && ui
-                                                .small_button("x")
-                                                .on_hover_text("Close this SSH session")
-                                                .clicked()
-                                        {
-                                            self.sessions
-                                                .get_mut(&vm.name)
-                                                .unwrap()
-                                                .close(ui.ctx());
-                                        }
-                                        super::live::status_dot(
-                                            ui,
-                                            if fresh { &vm.state } else { "stale" },
-                                            &vm.detail,
-                                        );
-                                        let label = vm
-                                            .name
-                                            .strip_prefix(&format!("{}-", stack.name))
-                                            .unwrap_or(&vm.name);
-                                        if ui
-                                            .add_sized(
-                                                [ui.available_width(), 24.],
-                                                egui::Button::selectable(
-                                                    self.active.as_deref() == Some(&vm.name),
-                                                    (),
-                                                )
-                                                .left_text(label)
-                                                .truncate(),
-                                            )
-                                            .on_hover_text(&vm.name)
-                                            .clicked()
-                                        {
-                                            self.activate(
-                                                ui.ctx(),
-                                                client.clone(),
-                                                stack,
-                                                &vm.name,
-                                                fresh,
-                                            );
-                                        }
-                                    },
-                                );
-                            });
-                        }
-                    });
-            });
-        let Some(name) = self.active.clone() else {
-            ui.label("Choose a VM on the right or click a VM in the graph to open its shell.");
-            return;
-        };
-        let available = fresh
-            && stack
-                .resources
-                .iter()
-                .any(|r| r.name == name && r.has_terminal());
-        let reconnect = self
-            .sessions
-            .get(&name)
-            .is_none_or(|s| !s.running && !s.busy());
-        if reconnect {
-            ui.horizontal(|ui| {
-                ui.label(&name);
-                if ui
-                    .add_enabled(available, egui::Button::new("Connect"))
-                    .clicked()
-                {
-                    self.sessions.entry(name.clone()).or_default().open(
-                        ui.ctx(),
-                        client.clone(),
-                        &stack.id,
-                        &name,
-                    );
-                }
-                if !available {
-                    ui.label("Start the VM and wait for a live connection.");
-                }
-            });
-        }
-        if let Some(session) = self.sessions.get_mut(&name) {
-            session.show(ui);
-        }
-    }
+}
+
+fn screen_id(id: TerminalId) -> egui::Id {
+    egui::Id::new(("vm_terminal_screen", id))
+}
+fn row_id(id: TerminalId) -> egui::Id {
+    egui::Id::new(("vm_terminal_row", id))
 }
 
 pub(super) struct Terminal {
@@ -169,6 +250,9 @@ pub(super) struct Terminal {
     writing: Option<Receiver<Reply>>,
     closing: bool,
     pub name: String,
+    ordinal: usize,
+    exit_code: Option<u32>,
+    failed: bool,
     running: bool,
     drained: bool,
     parser: vt100::Parser,
@@ -189,6 +273,9 @@ impl Default for Terminal {
             writing: None,
             closing: false,
             name: String::new(),
+            ordinal: 1,
+            exit_code: None,
+            failed: false,
             running: false,
             drained: false,
             parser: vt100::Parser::new(24, 80, 2000),
@@ -202,6 +289,28 @@ impl Default for Terminal {
     }
 }
 impl Terminal {
+    fn title(&self) -> String {
+        if self.ordinal == 1 {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.ordinal)
+        }
+    }
+    fn completed(&self) -> bool {
+        self.drained && self.exit_code == Some(0) && !self.failed
+    }
+    fn status(&self) -> &'static str {
+        if self.busy() {
+            "Connecting"
+        } else if self.running {
+            "Running"
+        } else if self.exit_code.is_some() {
+            "Exited"
+        } else {
+            "Failed"
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.creating.is_some()
     }
@@ -210,7 +319,11 @@ impl Terminal {
             return;
         }
         self.close(ctx);
-        *self = Self::default();
+        let ordinal = self.ordinal;
+        *self = Self {
+            ordinal,
+            ..Self::default()
+        };
         self.name = name.into();
         let body = TerminalCreate {
             name: name.into(),
@@ -226,6 +339,14 @@ impl Terminal {
     }
     pub fn close(&mut self, ctx: &egui::Context) {
         self.closing = true;
+        self.release(ctx);
+        self.reading = None;
+        self.writing = None;
+        self.input.clear();
+        self.running = false;
+        self.notice = "Disconnected".into();
+    }
+    fn release(&mut self, ctx: &egui::Context) {
         if let (Some(client), Some(id)) = (&self.client, self.session.take()) {
             client.request(
                 ctx,
@@ -233,11 +354,6 @@ impl Terminal {
                 Some(serde_json::json!({})),
             );
         }
-        self.reading = None;
-        self.writing = None;
-        self.input.clear();
-        self.running = false;
-        self.notice = "Disconnected".into();
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
         if let Some(reply) = self.creating.as_ref().and_then(|r| r.try_recv().ok()) {
@@ -253,7 +369,10 @@ impl Terminal {
                         self.close(ctx);
                     }
                 }
-                Err(error) => self.notice = error,
+                Err(error) => {
+                    self.notice = error;
+                    self.failed = true;
+                }
             }
         }
         if let Some(reply) = self.reading.as_ref().and_then(|r| r.try_recv().ok()) {
@@ -270,8 +389,10 @@ impl Terminal {
                     self.parser.process(&output.data);
                     self.offset = output.next_offset;
                     self.running = output.running;
+                    self.exit_code = output.exit_code;
                     self.drained = !output.running && output.data.is_empty();
                     if let Some(error) = output.error {
+                        self.failed = true;
                         self.notice = error;
                     } else if !self.running {
                         self.notice =
@@ -280,6 +401,7 @@ impl Terminal {
                 }
                 Err(error) => {
                     self.notice = error;
+                    self.failed = true;
                     self.running = false;
                     self.drained = true;
                 }
@@ -288,11 +410,16 @@ impl Terminal {
         if let Some(reply) = self.writing.as_ref().and_then(|r| r.try_recv().ok()) {
             self.writing = None;
             if let Err(error) = reply {
-                self.notice = format!("Input failed: {error}. Reconnect before continuing.");
+                // An exit can race a final resize/input request. Keep reading until
+                // the process result is known instead of stranding a clean exit.
+                self.notice = format!("Input failed: {error}");
                 self.input.clear();
                 self.running = false;
-                self.drained = true;
             }
+        }
+        // Retained failure output does not need to occupy a backend PTY slot.
+        if self.drained && self.exit_code.is_some() {
+            self.release(ctx);
         }
         let (Some(client), Some(id)) = (&self.client, &self.session) else {
             return;
@@ -320,34 +447,13 @@ impl Terminal {
         }
         ctx.request_repaint_after(std::time::Duration::from_millis(80));
     }
-    pub fn show(&mut self, ui: &mut egui::Ui) {
+    pub fn show(&mut self, ui: &mut egui::Ui, terminal_id: TerminalId) {
         let colors = Palette::of(ui);
-        ui.horizontal(|ui| {
-            if self.name.is_empty() {
-                ui.label("Select a running VM in the tree, then open its shell.");
-            } else {
-                ui.strong(format!("{} · SSH", self.name));
-            }
-            if self.busy() {
-                ui.spinner();
-            }
-            if self.session.is_some() && ui.small_button("Disconnect").clicked() {
-                self.close(ui.ctx());
-            }
-            if ui.small_button("Copy screen").clicked() {
-                ui.ctx().copy_text(self.parser.screen().contents());
-            }
-            ui.label(
-                RichText::new("Click to type · Ctrl+C interrupts · scroll for history")
-                    .small()
-                    .color(colors.muted),
-            );
-        });
         if !self.notice.is_empty() {
             ui.label(RichText::new(&self.notice).color(colors.warning));
         }
         let (_, rect) = ui.allocate_space(ui.available_size());
-        let id = egui::Id::new("vm_terminal_screen");
+        let id = screen_id(terminal_id);
         // Use a stable focus ID independent of the panel's dynamic controls.
         let focus = ui.interact(rect, id, egui::Sense::click());
         if focus.clicked() {
@@ -365,7 +471,7 @@ impl Terminal {
             )
         });
         let painter = ui.painter_at(rect);
-        let bg = Color32::from_rgb(18, 21, 25);
+        let bg = BACKGROUND;
         let fg = Color32::from_rgb(220, 225, 231);
         painter.rect_filled(rect, 0.0, bg);
         let font = FontId::monospace(13.0);
@@ -562,10 +668,223 @@ fn ansi_color(color: vt100::Color, default: Color32) -> Color32 {
         }
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn output(session: &mut Terminal, data: &[u8], code: u32) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Ok(serde_json::to_value(TerminalOutput {
+            data: data.into(),
+            next_offset: session.offset + data.len() as u64,
+            running: false,
+            truncated: false,
+            exit_code: Some(code),
+            error: None,
+        })
+        .unwrap()))
+            .unwrap();
+        session.reading = Some(rx);
+    }
+
+    #[test]
+    fn same_vm_instances_move_and_close_independently() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let app = terminals.insert_session("app");
+        let worker = terminals.insert_session("app");
+        let third = terminals.insert_session("third");
+        terminals
+            .sessions
+            .get_mut(&app)
+            .unwrap()
+            .parser
+            .process(b"first shell");
+        terminals
+            .sessions
+            .get_mut(&worker)
+            .unwrap()
+            .parser
+            .process(b"second shell");
+        assert_ne!(screen_id(app), screen_id(worker));
+        assert_eq!(terminals.sessions[&worker].title(), "app (2)");
+        terminals.split(worker, app, Split::Right);
+        terminals.split(third, worker, Split::Below);
+        terminals.split(worker, app, Split::Left);
+        assert_eq!(terminals.groups.len(), 1);
+        assert_eq!(terminals.groups[0].panes.iter_all_tabs().count(), 3);
+        terminals.unsplit(worker);
+        assert_eq!(terminals.groups.len(), 2);
+        terminals.split(worker, app, Split::Right);
+        ctx.memory_mut(|m| m.request_focus(screen_id(worker)));
+        terminals.close_session(&ctx, worker);
+        assert_eq!(terminals.groups.len(), 1);
+        assert_eq!(terminals.groups[0].panes.iter_all_tabs().count(), 2);
+        assert_eq!(
+            terminals.sessions[&app].parser.screen().contents(),
+            "first shell"
+        );
+        assert!(!terminals.sessions.contains_key(&worker));
+        assert!(terminals.has_focus(&ctx));
+        terminals.close(&ctx);
+        assert!(terminals.groups.is_empty());
+        assert!(terminals.active.is_none());
+        assert!(terminals.sessions.is_empty());
+    }
+
+    #[test]
+    fn clean_exit_drains_output_reclaims_pane_and_preserves_background_focus() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let first = terminals.insert_session("app");
+        let next = terminals.insert_session("worker");
+        terminals.split(first, next, Split::Right);
+        let editor_focus = egui::Id::new("editor");
+        ctx.memory_mut(|m| m.request_focus(editor_focus));
+        output(terminals.sessions.get_mut(&first).unwrap(), b"goodbye", 0);
+        terminals.tick(&ctx);
+        assert_eq!(
+            terminals.sessions[&first].parser.screen().contents(),
+            "goodbye"
+        );
+        assert_eq!(
+            terminals.sessions.len(),
+            2,
+            "wait for all output before cleanup"
+        );
+        output(terminals.sessions.get_mut(&first).unwrap(), b"", 0);
+        terminals.tick(&ctx);
+        assert_eq!(terminals.active, Some(next));
+        assert_eq!(terminals.sessions.len(), 1);
+        assert!(ctx.memory(|m| m.has_focus(editor_focus)));
+        ctx.memory_mut(|m| m.request_focus(screen_id(next)));
+        output(terminals.sessions.get_mut(&next).unwrap(), b"", 0);
+        terminals.tick(&ctx);
+        assert!(terminals.active.is_none());
+        assert!(terminals.groups.is_empty());
+        assert!(!terminals.has_focus(&ctx));
+    }
+
+    #[test]
+    fn failed_shell_keeps_output_and_can_be_removed() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let id = terminals.insert_session("app");
+        output(
+            terminals.sessions.get_mut(&id).unwrap(),
+            b"permission denied",
+            1,
+        );
+        terminals.tick(&ctx);
+        output(terminals.sessions.get_mut(&id).unwrap(), b"", 1);
+        terminals.tick(&ctx);
+        assert_eq!(
+            terminals.sessions[&id].parser.screen().contents(),
+            "permission denied"
+        );
+        terminals.close_session(&ctx, id);
+        assert!(terminals.sessions.is_empty());
+        assert!(terminals.groups.is_empty());
+    }
+
+    #[test]
+    fn close_while_connecting_cannot_resurrect_or_replace_a_new_instance() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let first = terminals.insert_session("app");
+        let (tx, rx) = std::sync::mpsc::channel();
+        terminals.sessions.get_mut(&first).unwrap().creating = Some(rx);
+        terminals.close_session(&ctx, first);
+        assert_eq!(terminals.retiring.len(), 1);
+        let new = terminals.insert_session("app");
+        assert_ne!(first, new);
+        tx.send(Ok(serde_json::json!({"id":"late-session"})))
+            .unwrap();
+        terminals.tick(&ctx);
+        assert!(terminals.retiring.is_empty());
+        assert_eq!(terminals.sessions.len(), 1);
+        assert!(terminals.sessions[&new].session.is_none());
+        assert_eq!(terminals.active, Some(new));
+    }
+
+    #[test]
+    fn exit_racing_an_input_failure_still_reclaims_the_session() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let id = terminals.insert_session("app");
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Err("terminal exited".into())).unwrap();
+        terminals.sessions.get_mut(&id).unwrap().writing = Some(rx);
+        terminals.tick(&ctx);
+        assert!(!terminals.sessions[&id].drained);
+        output(terminals.sessions.get_mut(&id).unwrap(), b"", 0);
+        terminals.tick(&ctx);
+        assert!(terminals.sessions.is_empty());
+    }
+
+    #[test]
+    fn same_vm_split_input_follows_instance_focus_even_when_panes_move() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let first = terminals.insert_session("app");
+        let second = terminals.insert_session("app");
+        for s in terminals.sessions.values_mut() {
+            s.running = true;
+        }
+        let mut frame = |events: Vec<egui::Event>, order: [TerminalId; 2]| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(1200., 400.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.columns(2, |columns| {
+                        for (column, id) in columns.iter_mut().zip(order) {
+                            terminals.sessions.get_mut(&id).unwrap().show(column, id);
+                        }
+                    });
+                },
+            );
+            output.textures_delta.clear();
+        };
+        frame(vec![], [first, second]);
+        ctx.memory_mut(|m| m.request_focus(screen_id(first)));
+        frame(vec![egui::Event::Text("first".into())], [first, second]);
+        frame(vec![egui::Event::Text(" moved".into())], [second, first]);
+        ctx.memory_mut(|m| m.request_focus(screen_id(second)));
+        frame(
+            vec![
+                egui::Event::Text("second".into()),
+                egui::Event::Key {
+                    key: egui::Key::C,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::CTRL,
+                },
+            ],
+            [second, first],
+        );
+        assert_eq!(
+            terminals.sessions[&first]
+                .input
+                .iter()
+                .copied()
+                .collect::<Vec<_>>(),
+            b"first moved"
+        );
+        assert_eq!(
+            terminals.sessions[&second]
+                .input
+                .iter()
+                .copied()
+                .collect::<Vec<_>>(),
+            b"second\x03"
+        );
+    }
     #[test]
     fn terminal_keys_preserve_interactive_protocol() {
         let key = |key, modifiers| egui::Event::Key {

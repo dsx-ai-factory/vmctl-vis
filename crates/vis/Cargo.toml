@@ -5,8 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+profile = ["profiling/profile-with-tracing", "dep:tracing-subscriber", "dep:tracing-chrome", "dep:tracing-wasm"]
+
 [dependencies]
 anyhow.workspace = true
+profiling.workspace = true
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
 ehttp = { version = "0.7", features = ["json"] }
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 serde_json.workspace = true
@@ -18,10 +23,12 @@ vmctl-viz-api.workspace = true
 eframe = { workspace = true, features = ["wgpu", "x11", "wayland"] }
 tempfile.workspace = true
 tokio.workspace = true
+tracing-chrome = { version = "0.7.2", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe = { workspace = true, features = ["glow"] }
 js-sys = "0.3.106"
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
+tracing-wasm = { version = "0.2.1", optional = true }
 web-sys = { workspace = true, features = ["HtmlCanvasElement", "Window", "Document", "Element"] }

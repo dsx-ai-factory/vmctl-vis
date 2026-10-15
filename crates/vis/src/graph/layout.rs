@@ -75,6 +75,7 @@ fn machine_order(t: &Topology) -> Vec<&Node> {
 }
 
 pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>) {
+    profiling::scope!("layout.sync_overview");
     positions.retain(|id, _| t.node(id).is_some());
     // Camera changes do not need the placement heuristics. Existing positions
     // are intentionally preserved even when attachments are edited.
@@ -206,6 +207,7 @@ pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>
 }
 
 pub(super) fn sync_focus(t: &Topology, network: &str, positions: &mut BTreeMap<String, Pos2>) {
+    profiling::scope!("layout.sync_focus");
     let members = members(t, network);
     positions.retain(|id, _| members.contains(id.as_str()));
     let machines: Vec<_> = machine_order(t)
@@ -286,6 +288,7 @@ pub(super) struct Scene {
 
 impl Scene {
     pub fn overview(t: &Topology, positions: &BTreeMap<String, Pos2>) -> Self {
+        profiling::scope!("layout.overview");
         let cards: BTreeMap<_, _> = t
             .nodes
             .iter()
@@ -322,6 +325,7 @@ impl Scene {
     }
 
     pub fn focused(t: &Topology, network: &str, positions: &BTreeMap<String, Pos2>) -> Self {
+        profiling::scope!("layout.focused");
         let cards: BTreeMap<_, _> = positions
             .iter()
             .map(|(id, p)| (id.clone(), card(*p)))
@@ -446,6 +450,7 @@ impl Scene {
     }
 
     fn route_nics(&mut self, t: &Topology) {
+        profiling::scope!("layout.route_nics");
         // Compute a source's column ordering once for all its NICs. Previously
         // the 33-NIC TOR in the DPF example repeated the same sort 33 times.
         for (id, machine) in &self.cards {

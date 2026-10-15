@@ -116,6 +116,7 @@ pub(crate) fn show(
     reveal: &mut Option<ResourceId>,
     graph: &mut Graph,
 ) -> Option<ResourceId> {
+    profiling::scope!("editor.resources");
     let mut selection = None;
     let colors = Palette::of(ui);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();

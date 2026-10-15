@@ -111,9 +111,11 @@ try:
             )
             return (OUT / name).read_bytes()
 
+        page.screenshot(path=str(OUT / "before-open.png"))
         # Exercise the actual file chooser, not a JS import hook.
         with page.expect_file_chooser() as chooser:
             click(1085, 23)
+            page.screenshot(path=str(OUT / "after-open.png"))
         chooser.value.set_files(ROOT / "examples/demo.yaml")
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / "imported.png"))
@@ -156,6 +158,19 @@ try:
         # It must retain the edit and not silently replace it with the dropped stack.
         edited = json.loads(download_at(1190, 23, "kept.json"))
         assert edited["name"] == "browser-edited"
+        assert len(edited["nodes"]) == len(t["nodes"])
+        assert len(edited["edges"]) == len(t["edges"])
+        # Stack settings must preserve resources, and the same-frame topology
+        # update must also handle both keyboard history paths.
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(200)
+        undone = json.loads(download_at(1190, 23, "undone.json"))
+        assert undone["name"] == "browser-edite"  # One keystroke is one edit.
+        assert len(undone["nodes"]) == len(t["nodes"])
+        assert len(undone["edges"]) == len(t["edges"])
+        page.keyboard.press("Control+y")
+        page.wait_for_timeout(200)
+        assert json.loads(download_at(1190, 23, "redone.json")) == edited
         drop(
             "controllers.yaml",
             (ROOT / "examples/nico-netris/controllers.yaml").read_text(),

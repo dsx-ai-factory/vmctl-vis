@@ -13,9 +13,10 @@ Use the same browser, build profile and viewport for before/after comparisons.
 
 import argparse
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from itertools import pairwise
 from pathlib import Path
 from threading import Thread
 
@@ -27,6 +28,21 @@ parser.add_argument("--url", default="http://127.0.0.1:8080/")
 parser.add_argument("--dist", type=Path, help="Serve a saved build instead of --url")
 parser.add_argument("--browser", help="Path to an installed Chromium")
 parser.add_argument("--out", type=Path, default=ROOT / "artifacts/performance")
+parser.add_argument(
+    "--profile",
+    action="store_true",
+    help="Collect Rust scopes from a --features profile build",
+)
+parser.add_argument(
+    "--headed",
+    action="store_true",
+    help="Use this desktop/display instead of headless Chromium",
+)
+parser.add_argument(
+    "--software",
+    action="store_true",
+    help="Force SwiftShader for a controlled software-rendering comparison",
+)
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 
@@ -46,7 +62,10 @@ if args.dist:
 
 with sync_playwright() as p:
     browser = p.chromium.launch(
-        executable_path=args.browser, args=["--enable-unsafe-swiftshader"]
+        executable_path=args.browser,
+        headless=not args.headed,
+        args=["--enable-unsafe-swiftshader"]
+        + (["--use-angle=swiftshader"] if args.software else []),
     )
     page = browser.new_page(viewport={"width": 1500, "height": 960})
     errors = []
@@ -60,27 +79,64 @@ with sync_playwright() as p:
     )
     page.add_init_script("""(() => {
         const raf = window.requestAnimationFrame.bind(window);
-        window.graphPerf = {frames: [], uploads: 0, phase: '', raf};
+        window.graphPerf = {frames: [], cadence: [], uploads: 0, draws: 0,
+            getErrors: 0, getErrorMs: 0, phase: '', raf, renderer: null};
+        let lastTick;
+        function tick(time) {
+            if (graphPerf.phase && lastTick) graphPerf.cadence.push({
+                phase: graphPerf.phase, ms: time - lastTick
+            });
+            lastTick = time;
+            raf(tick);
+        }
+        raf(tick);
         window.requestAnimationFrame = callback => raf(time => {
+            const draws = graphPerf.draws, errors = graphPerf.getErrors;
+            const errorMs = graphPerf.getErrorMs;
             const start = performance.now();
             callback(time);
             if (graphPerf.phase) graphPerf.frames.push({
-                phase: graphPerf.phase, ms: performance.now() - start
+                phase: graphPerf.phase, ms: performance.now() - start,
+                rendered: graphPerf.draws > draws, drawCalls: graphPerf.draws - draws,
+                getErrors: graphPerf.getErrors - errors,
+                getErrorMs: graphPerf.getErrorMs - errorMs
             });
         });
         for (const type of [WebGLRenderingContext, WebGL2RenderingContext]) {
-            for (const name of ['texImage2D', 'texSubImage2D']) {
+            for (const name of ['texImage2D', 'texSubImage2D', 'drawElements', 'getError']) {
                 const original = type.prototype[name];
                 type.prototype[name] = function(...args) {
-                    if (graphPerf.phase) graphPerf.uploads++;
+                    if (name === 'drawElements') {
+                        graphPerf.draws++;
+                        if (!graphPerf.renderer) {
+                            const ext = this.getExtension('WEBGL_debug_renderer_info');
+                            graphPerf.renderer = ext ? this.getParameter(ext.UNMASKED_RENDERER_WEBGL) : this.getParameter(this.RENDERER);
+                        }
+                    } else if (graphPerf.phase && name !== 'getError') graphPerf.uploads++;
+                    if (name === 'getError' && graphPerf.phase) {
+                        const start = performance.now();
+                        const result = original.apply(this, args);
+                        graphPerf.getErrors++;
+                        graphPerf.getErrorMs += performance.now() - start;
+                        return result;
+                    }
                     return original.apply(this, args);
                 };
             }
         }
     })();""")
-    page.goto(args.url + ("&" if "?" in args.url else "?") + "editor")
+    page.goto(
+        args.url
+        + ("&" if "?" in args.url else "?")
+        + "editor"
+        + ("&profile" if args.profile else "")
+    )
+    page.bring_to_front()
     page.wait_for_selector("#loading", state="detached")
     page.wait_for_timeout(500)
+    page.mouse.click(338, 33)  # Close the offline connection dialog.
+    page.mouse.click(1062, 722)  # Hide activity panel so gestures stay in the graph.
+    page.wait_for_timeout(300)
     data = page.evaluate_handle(
         """text => {
             const data = new DataTransfer();
@@ -105,40 +161,58 @@ with sync_playwright() as p:
     # Native Playwright mouse events exercise the actual browser input path.
     # Start on empty canvas below/right of the fitted topology.
     page.mouse.move(1000, 700)
-    page.evaluate("graphPerf.phase = 'pan-fit'")
+    if args.profile:
+        assert page.evaluate("!!window.vmctlProfile"), "Build with --features profile"
+        page.evaluate("vmctlProfile.take()")
+    phases = []
+
+    def phase(name):
+        start = page.evaluate(
+            "name => { graphPerf.phase = name; return performance.now(); }", name
+        )
+        phases.append((name, start))
+
+    phase("pan-fit")
     page.mouse.down()
     for i in range(90):
         page.mouse.move(1000 + (i % 30) * 2, 700 + (i % 20))
         page.wait_for_timeout(16)
     page.mouse.up()
-    # Anchor over the TOR card after the pan so its label remains visible even
-    # at high zoom (fixed viewport, as in check_web.py).
-    page.mouse.move(660, 172)
-    page.evaluate("graphPerf.phase = 'zoom'")
-    for _ in range(90):
+    # Stay well inside the graph; the toolbar boundary can steal wheel input.
+    page.mouse.move(660, 400)
+    phase("zoom")
+    for i in range(90):
+        page.mouse.move(660 + i % 2, 400)
         page.mouse.wheel(0, -20)
         page.wait_for_timeout(16)
     page.wait_for_timeout(500)
     page.screenshot(path=str(args.out / "zoom.png"))
-    page.evaluate("graphPerf.phase = 'pan-zoomed'")
+    phase("pan-zoomed")
     page.mouse.move(1000, 700)
     page.mouse.down()
     for i in range(90):
         page.mouse.move(1000 + (i % 30) * 2, 700 + (i % 20))
         page.wait_for_timeout(16)
     page.mouse.up()
-    page.evaluate("graphPerf.phase = ''")
+    phase("")
     profile = cdp.send("Profiler.stop")["profile"]
     (args.out / "cpu.cpuprofile").write_text(json.dumps(profile))
-    raw = page.evaluate("({frames: graphPerf.frames, uploads: graphPerf.uploads})")
-    summary = {"texture_uploads": raw["uploads"], "errors": errors}
-    for phase in ["pan-fit", "zoom", "pan-zoomed"]:
-        # Eframe schedules some callbacks without rendering. Include all callbacks
-        # in raw output, report nontrivial callbacks to avoid idle-sample bias.
-        values = sorted(
-            f["ms"] for f in raw["frames"] if f["phase"] == phase and f["ms"] > 1
-        )
-        summary[phase] = {
+    raw = page.evaluate(
+        "({frames: graphPerf.frames, cadence: graphPerf.cadence, uploads: graphPerf.uploads})"
+    )
+    summary = {
+        "texture_uploads": raw["uploads"],
+        "errors": errors,
+        "environment": page.evaluate(
+            "({renderer: graphPerf.renderer, userAgent: navigator.userAgent, dpr: devicePixelRatio, width: innerWidth, height: innerHeight})"
+        ),
+        "headed": args.headed,
+        "rust_instrumentation": args.profile,
+    }
+
+    def stats(values):
+        values = sorted(values)
+        return {
             "frames": len(values),
             "median_ms": values[len(values) // 2] if values else 0,
             "p95_ms": values[min(len(values) - 1, int(len(values) * 0.95))]
@@ -146,7 +220,59 @@ with sync_playwright() as p:
             else 0,
             "max_ms": max(values, default=0),
             "over_16ms": sum(v > 16.7 for v in values),
+            "over_25ms": sum(v > 25 for v in values),
         }
+
+    for name in ["pan-fit", "zoom", "pan-zoomed"]:
+        # Identify actual rendering by draw calls, not an arbitrary CPU-time cutoff.
+        frames = [f for f in raw["frames"] if f["phase"] == name and f["rendered"]]
+        assert frames, f"No graph frames rendered during {name}"
+        summary[name] = stats([f["ms"] for f in frames])
+        summary[name]["draw_calls_per_frame"] = sum(
+            f["drawCalls"] for f in frames
+        ) / len(frames)
+        summary[name]["get_error_calls"] = sum(f["getErrors"] for f in frames)
+        summary[name]["get_error_total_ms"] = sum(f["getErrorMs"] for f in frames)
+        summary[name]["raf_cadence"] = stats(
+            [f["ms"] for f in raw["cadence"] if f["phase"] == name]
+        )
+    if args.profile:
+        capture = page.evaluate("vmctlProfile.take()")
+        (args.out / "rust-scopes.json").write_text(json.dumps(capture))
+        assert capture["scopes"], "No Rust profiling scopes were captured"
+        assert not capture["dropped"], (
+            "Rust scope capture overflowed; shorten the recording"
+        )
+        trace = [
+            {
+                "name": s["name"],
+                "ph": "X",
+                "pid": 1,
+                "tid": 1,
+                "ts": s["startTime"] * 1000,
+                "dur": s["duration"] * 1000,
+            }
+            for s in capture["scopes"]
+        ]
+        (args.out / "rust-trace.json").write_text(json.dumps({"traceEvents": trace}))
+        summary["rust_scopes"] = {}
+        for (name, start), (_, end) in pairwise(phases):
+            grouped = defaultdict(list)
+            for scope in capture["scopes"]:
+                if start <= scope["startTime"] < end:
+                    grouped[scope["name"]].append(scope["duration"])
+            summary["rust_scopes"][name] = sorted(
+                [
+                    {
+                        "name": scope,
+                        "calls": len(values),
+                        "total_ms": sum(values),
+                        "per_rendered_frame_ms": sum(values) / summary[name]["frames"],
+                    }
+                    for scope, values in grouped.items()
+                ],
+                key=lambda s: -s["total_ms"],
+            )[:35]
     nodes = {n["id"]: n for n in profile["nodes"]}
     samples = Counter(profile.get("samples", []))
     summary["hot_functions"] = [

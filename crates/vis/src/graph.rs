@@ -93,6 +93,7 @@ impl Graph {
     }
 
     pub fn visible_topology(&self, t: &Topology) -> Topology {
+        profiling::scope!("graph.visible_topology");
         let mut visible = t.clone();
         if self.hidden.is_empty() {
             return visible;
@@ -255,6 +256,7 @@ impl Graph {
     }
 
     fn sync(&mut self, t: &Topology) {
+        profiling::scope!("graph.sync");
         layout::sync_overview(t, &mut self.positions);
         if self
             .focused
@@ -277,6 +279,7 @@ impl Graph {
     }
 
     fn scene(&self, t: &Topology) -> Scene {
+        profiling::scope!("graph.scene");
         if let Some(id) = &self.focused {
             Scene::focused(t, id, &self.focus_positions)
         } else {
@@ -309,6 +312,7 @@ impl Graph {
     }
 
     fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) -> bool {
+        profiling::scope!("graph.canvas");
         let colors = Palette::of(ui);
         self.sync(t);
         let scene = self.scene(t);
@@ -416,9 +420,9 @@ impl Graph {
                     StrokeKind::Inside,
                 );
             }
-            let text_painter = painter.with_clip_rect(header.shrink(4.0));
             view.text(
-                &text_painter,
+                &painter,
+                header.shrink(4.0),
                 header.left_top() + vec2(12.0, 10.0) * view.zoom,
                 Align2::LEFT_TOP,
                 ellipsize(
@@ -448,7 +452,8 @@ impl Graph {
                 .map(|live| format!("{} · {count} VMs", live.state()))
                 .unwrap_or(label);
             view.text(
-                &text_painter,
+                &painter,
+                header.shrink(4.0),
                 header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
                 Align2::LEFT_BOTTOM,
                 label,
@@ -534,7 +539,8 @@ impl Graph {
             paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
             let font = (14.0 * view.zoom).max(9.0);
             view.text(
-                &painter.with_clip_rect(r),
+                &painter,
+                r,
                 r.center() + vec2(0.0, 4.0) * view.zoom,
                 Align2::CENTER_CENTER,
                 ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
@@ -558,7 +564,8 @@ impl Graph {
                 .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.state()))
                 .unwrap_or_else(|| paint::short_kind(n.kind).into());
             view.text(
-                &painter.with_clip_rect(r),
+                &painter,
+                r,
                 r.center()
                     + vec2(
                         0.0,
@@ -621,7 +628,8 @@ impl Graph {
             );
             let font = (10.0 * view.zoom).max(8.0);
             view.text(
-                &painter.with_clip_rect(r),
+                &painter,
+                r,
                 r.left_center() + vec2(7.0, 0.0),
                 Align2::LEFT_CENTER,
                 ellipsize(&label, r.width() - 14.0, font),
@@ -671,6 +679,7 @@ impl Graph {
         scene: &Scene,
         view: View,
     ) {
+        profiling::scope!("graph.edges");
         if self.focused.is_some() {
             return;
         }
@@ -786,16 +795,19 @@ impl View {
     /// cached glyph geometry keeps motion smooth without rasterizing a new font
     /// atlas on every wheel frame. Half-octave buckets stay within 19% of the
     /// displayed size. Exports use zoom=1 and retain exact font sizes/metrics.
+    #[allow(clippy::too_many_arguments)] // Painter-style arguments plus the label's clip bounds.
     fn text(
         self,
         painter: &egui::Painter,
+        clip: Rect,
         pos: Pos2,
         anchor: Align2,
         text: impl ToString,
         mut font: FontId,
         color: Color32,
     ) {
-        if !painter.clip_rect().is_positive() {
+        let clip = clip.intersect(painter.clip_rect());
+        if !clip.is_positive() {
             return;
         }
         let size = font.size;
@@ -805,7 +817,7 @@ impl View {
         let scale = size / font.size;
         let galley = painter.layout_no_wrap(text.to_string(), font, color);
         let rect = anchor.anchor_size(pos, galley.size() * scale);
-        if !painter.clip_rect().intersects(rect) {
+        if !clip.intersects(rect) {
             return;
         }
         let mut shape = egui::epaint::TextShape::new(Pos2::ZERO, galley, color);
@@ -813,7 +825,20 @@ impl View {
             shape.transform(egui::emath::TSTransform::from_scaling(scale));
         }
         shape.pos = rect.min;
-        painter.add(shape);
+        // A different scissor rectangle breaks egui's mesh batching. Most
+        // labels fit their card/header, so clipping them individually only
+        // creates extra GPU submissions (and synchronous debug GL checks).
+        // Include glyph overhang and pixel-rounding slack in the containment
+        // test; overflowing labels still receive the exact original clip.
+        if clip.contains_rect(
+            shape
+                .visual_bounding_rect()
+                .expand(1.0 / painter.pixels_per_point()),
+        ) {
+            painter.add(shape);
+        } else {
+            painter.with_clip_rect(clip).add(shape);
+        }
     }
 }
 fn network_header(r: Rect, focused: bool, zoom: f32) -> Rect {

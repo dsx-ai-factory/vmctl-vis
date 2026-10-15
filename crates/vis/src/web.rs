@@ -23,6 +23,8 @@ pub(crate) struct Browser {
 }
 
 pub async fn start(canvas: web_sys::HtmlCanvasElement) -> std::result::Result<(), JsValue> {
+    #[cfg(feature = "profile")]
+    crate::performance::browser_capture();
     eframe::WebRunner::new()
         .start(
             canvas,

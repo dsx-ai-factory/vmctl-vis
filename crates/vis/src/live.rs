@@ -89,6 +89,7 @@ pub(super) struct State {
 }
 impl State {
     pub fn new(launcher: &Launcher, doc: &Document, ui: &egui::Ui) -> Self {
+        profiling::scope!("live.state");
         let snapshot = launcher.snapshot();
         let stack = snapshot
             .and_then(|s| {
@@ -264,6 +265,7 @@ impl Default for EditorLive {
 }
 impl EditorLive {
     pub fn tick(&mut self, ctx: &egui::Context, client: Client, doc: &Document) {
+        profiling::scope!("live.tick");
         let identity = format!("{}:{:?}", doc.name(), doc.source);
         if self
             .context

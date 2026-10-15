@@ -52,6 +52,7 @@ fn external_network(name: String) -> Node {
 }
 
 pub fn topology(doc: &Document) -> Topology {
+    profiling::scope!("manifest.topology");
     let config = &doc.config;
     let version = config.version.unwrap_or(Version::V1);
     let mut t = Topology {

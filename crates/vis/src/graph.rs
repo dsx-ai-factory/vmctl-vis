@@ -16,6 +16,8 @@ use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
 #[derive(Clone)]
 pub struct Graph {
+    pub(super) live: BTreeMap<ResourceId, crate::live::LiveResource>,
+    pub(super) live_command: Option<crate::live::ResourceCommand>,
     hidden: BTreeSet<ResourceId>,
     hidden_links: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
@@ -32,6 +34,8 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
+            live: BTreeMap::new(),
+            live_command: None,
             hidden: BTreeSet::new(),
             hidden_links: BTreeSet::new(),
             positions: BTreeMap::new(),
@@ -439,13 +443,18 @@ impl Graph {
                     "L2"
                 }
             );
+            let live = node.resources.iter().find_map(|id| self.live.get(id));
+            let label = live
+                .map(|live| format!("{} · {count} VMs", live.state()))
+                .unwrap_or(label);
             view.text(
                 &text_painter,
                 header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
                 Align2::LEFT_BOTTOM,
                 label,
                 FontId::monospace((9.0 * view.zoom).max(7.0)),
-                colors.muted,
+                live.map(|live| crate::live::state_color(colors, live.state()))
+                    .unwrap_or(colors.muted),
             );
             if !focused && self.node_links_visible(node) {
                 painter.line_segment(
@@ -469,6 +478,10 @@ impl Graph {
             }
             hit.on_hover_ui(|ui| {
                 node_tooltip(ui, node);
+                if let Some(live) = live {
+                    ui.horizontal(|ui| crate::live::badge(ui, live.state()));
+                    ui.label(&live.resource.detail);
+                }
                 ui.label(format!("{count} member VMs · {nics} NIC attachments"));
                 for e in t
                     .edges
@@ -528,15 +541,47 @@ impl Graph {
                 FontId::proportional(font),
                 colors.text,
             );
+            let live = if matches!(
+                n.kind,
+                NodeKind::Machine
+                    | NodeKind::Device
+                    | NodeKind::Volume
+                    | NodeKind::Network
+                    | NodeKind::ExternalNetwork
+                    | NodeKind::Image
+            ) {
+                n.resources.iter().find_map(|id| self.live.get(id))
+            } else {
+                None
+            };
+            let subtitle = live
+                .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.state()))
+                .unwrap_or_else(|| paint::short_kind(n.kind).into());
             view.text(
                 &painter.with_clip_rect(r),
-                r.center() + vec2(0.0, 27.0) * view.zoom,
+                r.center()
+                    + vec2(
+                        0.0,
+                        if n.kind == NodeKind::Volume {
+                            20.0
+                        } else {
+                            27.0
+                        },
+                    ) * view.zoom,
                 Align2::CENTER_CENTER,
-                paint::short_kind(n.kind),
+                subtitle,
                 FontId::monospace((9.0 * view.zoom).max(6.0)),
-                accent,
+                live.map(|live| crate::live::state_color(colors, live.state()))
+                    .unwrap_or(accent),
             );
-            hit.on_hover_ui(|ui| node_tooltip(ui, n));
+            hit.on_hover_ui(|ui| {
+                node_tooltip(ui, n);
+                if let Some(live) = live {
+                    ui.separator();
+                    crate::live::badge(ui, live.state());
+                    ui.label(&live.resource.detail);
+                }
+            });
         }
         for port in &scene.ports {
             let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();

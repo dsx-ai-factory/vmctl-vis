@@ -7,11 +7,13 @@ pub fn run(
     vm_bin: PathBuf,
     deadline: Duration,
     quit_after: Option<Duration>,
+    connection: (String, String),
+    editor: bool,
 ) -> Result<()> {
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("vmctl-viz / stack editor")
+            .with_title("vmctl / stacks")
             .with_inner_size([1500.0, 960.0])
             .with_min_inner_size([1050.0, 700.0]),
         ..Default::default()
@@ -24,6 +26,8 @@ pub fn run(
             app.vm_bin = vm_bin;
             app.deadline = deadline;
             app.quit_after = quit_after;
+            app.launcher.connect(connection.0, connection.1);
+            app.show_launcher = !editor;
             Ok(Box::new(app))
         }),
     )

@@ -78,7 +78,7 @@ with sync_playwright() as p:
             }
         }
     })();""")
-    page.goto(args.url)
+    page.goto(args.url + ("&" if "?" in args.url else "?") + "editor")
     page.wait_for_selector("#loading", state="detached")
     page.wait_for_timeout(500)
     data = page.evaluate_handle(

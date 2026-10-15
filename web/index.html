@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#1d2021">
-    <meta name="description" content="Open, edit, and visualize vmctl YAML stacks locally in your browser.">
-    <title>vmctl-viz · stack editor</title>
+    <meta name="description" content="Launch, observe, and edit vmctl stacks from your desktop or browser.">
+    <title>vmctl · stacks</title>
     <link rel="icon" href="data:,">
     <link data-trunk rel="rust" href="../crates/web/Cargo.toml" data-bin="vmctl-viz-web" data-cargo-profile-release="web-release">
     <style>
@@ -18,7 +18,7 @@
   </head>
   <body>
     <canvas id="vmctl-canvas" aria-label="vmctl stack editor"></canvas>
-    <div id="loading" role="status"><strong>vmctl-viz</strong><p>Loading the stack editor…</p></div>
+    <div id="loading" role="status"><strong>vmctl</strong><p>Loading your workspace…</p></div>
     <noscript>This editor needs JavaScript and WebAssembly enabled.</noscript>
     <script>
       // Also report failures before the Rust entry point can run (e.g. a missing Wasm asset).

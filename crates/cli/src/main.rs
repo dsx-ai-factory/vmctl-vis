@@ -11,10 +11,7 @@ enum DiagramTheme {
     Light,
 }
 #[derive(Debug, Parser)]
-#[command(
-    version,
-    about = "Create and edit vmctl stack YAML in an egui / WebGPU topology editor"
-)]
+#[command(version, about = "Launch, observe, and edit vmctl stacks")]
 #[command(group(ArgGroup::new("source").args(["input","file","demo","new"])))]
 struct Args {
     /// Stack YAML to edit
@@ -28,9 +25,12 @@ struct Args {
     /// Create a blank format 0.6 stack (also the default)
     #[arg(long)]
     new: bool,
-    /// vm executable used only for local validation
+    /// vm executable used for validation and the local launcher service
     #[arg(long, default_value = "vm")]
     vm_bin: PathBuf,
+    /// vmctl catalog used by the embedded launcher backend.
+    #[arg(long, conflicts_with = "backend")]
+    vm_state_dir: Option<PathBuf>,
     /// Validation deadline, in seconds
     #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u64).range(1..=300))]
     timeout: u64,
@@ -58,6 +58,15 @@ struct Args {
     /// Renderer smoke-test deadline
     #[arg(long, hide = true)]
     quit_after: Option<u64>,
+    /// Open directly in the editor.
+    #[arg(long)]
+    editor: bool,
+    /// Connect to an existing launcher backend instead of starting one.
+    #[arg(long, requires = "backend_token")]
+    backend: Option<String>,
+    /// Connection token printed by the backend.
+    #[arg(long, requires = "backend")]
+    backend_token: Option<String>,
 }
 fn main() -> std::process::ExitCode {
     match run(Args::parse()) {
@@ -117,11 +126,26 @@ fn run(args: Args) -> Result<()> {
             Ok(())
         })
     } else {
+        let embedded;
+        let connection = if let Some(url) = args.backend {
+            (url, args.backend_token.unwrap_or_default())
+        } else {
+            embedded = vmctl_viz_server::Embedded::start(vmctl_viz_server::Config {
+                vm_bin: args.vm_bin.clone(),
+                vm_state_dir: args.vm_state_dir,
+                stacks: doc.source.iter().cloned().collect(),
+                registry: Some(vmctl_viz_server::default_registry()),
+                ..Default::default()
+            })?;
+            (embedded.url.clone(), embedded.token.clone())
+        };
         vmctl_viz_vis::run(
             doc,
             args.vm_bin,
             deadline,
             args.quit_after.map(Duration::from_secs),
+            connection,
+            args.editor,
         )
     }
 }

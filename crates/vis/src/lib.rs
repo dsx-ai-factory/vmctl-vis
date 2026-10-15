@@ -1,9 +1,13 @@
 //! Shared native and browser stack editor, rendered by egui.
+mod client;
 mod graph;
+mod launcher;
+mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod properties;
 mod resources;
+mod terminal;
 mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::run;
@@ -25,6 +29,10 @@ struct WorkResult {
     config: StackConfig,
 }
 struct App {
+    launcher: launcher::Launcher,
+    show_launcher: bool,
+    live: live::EditorLive,
+    yaml_export_open: bool,
     doc: Document,
     theme: egui::Theme,
     graph: Graph,
@@ -79,6 +87,10 @@ impl App {
             .display()
             .to_string();
         Self {
+            launcher: launcher::Launcher::default(),
+            show_launcher: true,
+            live: live::EditorLive::default(),
+            yaml_export_open: false,
             doc,
             theme,
             graph: Graph::default(),
@@ -111,6 +123,46 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             browser: web::Browser::default(),
         }
+    }
+
+    fn open_remote_manifest(&mut self, manifest: vmctl_viz_api::Manifest) {
+        let result = schema::from_yaml(&manifest.yaml).map(|config| {
+            let path = PathBuf::from(&manifest.path);
+            let mut doc = Document::new(
+                config,
+                path.parent().unwrap_or(std::path::Path::new(".")).into(),
+            );
+            doc.source = Some(path.clone());
+            self.doc = doc;
+            self.graph = Graph::default();
+            self.selected = None;
+            self.sidebar_reveal = None;
+            self.filter.clear();
+            self.property_filter.clear();
+            self.yaml = false;
+            let output = path.with_file_name(format!(
+                "{}.edited.yaml",
+                path.file_stem().unwrap_or_default().to_string_lossy()
+            ));
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.output = output.display().to_string();
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.output = output
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+            }
+            self.diagram_path = PathBuf::from(&self.output)
+                .with_extension("svg")
+                .display()
+                .to_string();
+            self.show_launcher = false;
+        });
+        self.report(result, "Opened the backend manifest in the editor. Launcher actions use the saved file on the host.");
     }
 
     fn diagram_dialog(&mut self, ctx: &egui::Context) {
@@ -158,6 +210,18 @@ impl App {
         self.graph.select_resource(id.as_ref(), topology);
         self.selected = id;
         self.property_filter.clear();
+    }
+    fn open_selected_vm_shell(&mut self, ctx: &egui::Context, state: &live::State) {
+        if let Some(id) = &self.selected
+            && id.kind == ResourceKind::Vm
+        {
+            self.live.command(
+                ctx,
+                self.launcher.client(),
+                state,
+                live::ResourceCommand::Terminal(id.name.clone()),
+            );
+        }
     }
     fn report(&mut self, result: Result<()>, success: &str) {
         match result {
@@ -322,6 +386,50 @@ impl eframe::App for App {
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.confirm_close = true;
         }
+        self.launcher.tick(ui.ctx());
+        if !self.show_launcher
+            && let Some(manifest) = self.launcher.take_editor()
+        {
+            self.open_remote_manifest(manifest);
+        }
+        self.live.tick(ui.ctx(), self.launcher.client(), &self.doc);
+        if self.show_launcher && !self.confirm_close {
+            egui::Panel::top("launcher_header").show(ui, |ui| {
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("vmctl").size(22.0).strong());
+                    ui.separator();
+                    ui.selectable_label(true, "Stacks")
+                        .on_hover_text("Launch and observe stacks");
+                    if ui.selectable_label(false, "Editor").clicked() {
+                        self.show_launcher = false;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.theme == egui::Theme::Dark {
+                            "Light mode"
+                        } else {
+                            "Dark mode"
+                        };
+                        if ui.button(label).clicked() {
+                            self.theme = if self.theme == egui::Theme::Dark {
+                                egui::Theme::Light
+                            } else {
+                                egui::Theme::Dark
+                            };
+                            ui.ctx().set_theme(self.theme);
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+            });
+            if let Some(manifest) = self.launcher.show(ui, !self.doc.dirty()) {
+                self.open_remote_manifest(manifest);
+            }
+            #[cfg(target_arch = "wasm32")]
+            self.browser_dialogs(ui.ctx());
+            ui.ctx().request_repaint_after(Duration::from_millis(150));
+            return;
+        }
         if let Some(result) = self.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.pending = None;
             match result.result {
@@ -354,7 +462,7 @@ impl eframe::App for App {
             }
         }
         let t = manifest::topology(&self.doc);
-        if !ui.ctx().egui_wants_keyboard_input() {
+        if !self.live.terminal_has_focus(ui.ctx()) && !ui.ctx().egui_wants_keyboard_input() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
                 self.doc.undo();
             }
@@ -362,13 +470,18 @@ impl eframe::App for App {
                 self.doc.redo();
             }
         }
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
-            self.start_work(true);
+        if !self.live.terminal_has_focus(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
+        {
+            self.yaml_export_open = true;
         }
+        let live_state = live::State::new(&self.launcher, &self.doc, ui);
+        self.graph.live = live_state.resources.clone();
         egui::Panel::top("header").show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("vmctl").size(18.0).strong());
+                if ui.button("Stacks").clicked() { self.show_launcher = true; }
                 ui.separator();
                 ui.label(
                     RichText::new(format!(
@@ -396,7 +509,7 @@ impl eframe::App for App {
                         .add_enabled(
                             self.pending.is_none(),
                             egui::Button::new(
-                                RichText::new(if cfg!(target_arch = "wasm32") { "Download YAML" } else { "Export YAML" })
+                                RichText::new(if cfg!(target_arch = "wasm32") { "Download YAML…" } else { "Export YAML…" })
                                     .color(colors.on_accent)
                                     .strong(),
                             )
@@ -409,7 +522,7 @@ impl eframe::App for App {
                         })
                         .clicked()
                     {
-                        self.start_work(true);
+                        self.yaml_export_open = true;
                     }
                     #[cfg(not(target_arch = "wasm32"))]
                     if ui
@@ -434,13 +547,11 @@ impl eframe::App for App {
                     }
                 });
             });
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Export to").color(colors.muted));
-                ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(640.0));
-            });
-            #[cfg(target_arch = "wasm32")]
-            ui.label(RichText::new("Drop a .yaml or .yml stack here, or choose Open YAML. Files stay in your browser.").small().color(colors.muted));
+            ui.add_space(6.0);
+            self.live.toolbar(ui, &mut self.launcher, &self.doc, &live_state);
+            if !self.launcher.connection_error().is_empty() {
+                ui.colored_label(colors.warning, self.launcher.connection_error());
+            }
             ui.add_space(6.0);
         });
         if !self.status.is_empty() || !t.diagnostics.is_empty() {
@@ -470,8 +581,16 @@ impl eframe::App for App {
             });
         }
         egui::Panel::left("resources")
-            .default_size(210.0)
-            .min_size(160.0)
+            .default_size(if live_state.stack.is_some() {
+                310.0
+            } else {
+                210.0
+            })
+            .min_size(if live_state.stack.is_some() {
+                290.0
+            } else {
+                160.0
+            })
             .show(ui, |ui| {
                 ui.add_space(10.0);
                 ui.strong("Resources");
@@ -516,8 +635,13 @@ impl eframe::App for App {
                     &mut self.graph,
                 ) {
                     self.select(Some(id), &t);
+                    self.open_selected_vm_shell(ui.ctx(), &live_state);
                 }
             });
+        if let Some(command) = self.graph.live_command.take() {
+            self.live
+                .command(ui.ctx(), self.launcher.client(), &live_state, command);
+        }
         let t = manifest::topology(&self.doc);
         egui::Panel::right("properties")
             .default_size(390.0)
@@ -531,6 +655,7 @@ impl eframe::App for App {
                         self.properties(ui, &t);
                     });
             });
+        self.live.panel(ui, &self.launcher.client(), &live_state);
         let t = manifest::topology(&self.doc);
         let t = self.graph.visible_topology(&t);
         egui::CentralPanel::default()
@@ -568,6 +693,7 @@ impl eframe::App for App {
                     if selection_clicked || previous != self.graph.selected {
                         self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
                         self.sidebar_reveal = self.selected.clone();
+                        self.open_selected_vm_shell(ui.ctx(), &live_state);
                         self.rename = self.selected.as_ref().map(|r| r.name.clone()).unwrap_or_default();
                         self.property_filter.clear();
                         ui.ctx().request_repaint();
@@ -575,6 +701,41 @@ impl eframe::App for App {
                 }
             });
         self.diagram_dialog(ui.ctx());
+        self.launcher.connection_dialog(ui.ctx());
+        self.live.dialogs(
+            ui.ctx(),
+            &self.launcher.client(),
+            &live_state,
+            self.doc.dirty(),
+        );
+        if self.yaml_export_open {
+            let mut open = true;
+            egui::Window::new(if cfg!(target_arch = "wasm32") {
+                "Download YAML"
+            } else {
+                "Export YAML"
+            })
+            .open(&mut open)
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(if cfg!(target_arch = "wasm32") {
+                    "Download filename"
+                } else {
+                    "Export to"
+                });
+                ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(520.));
+                #[cfg(not(target_arch = "wasm32"))]
+                ui.label("Validates with vmctl. Existing files are never overwritten.");
+                if ui
+                    .add_enabled(self.pending.is_none(), egui::Button::new("Export"))
+                    .clicked()
+                {
+                    self.start_work(true);
+                    self.yaml_export_open = false;
+                }
+            });
+            self.yaml_export_open &= open;
+        }
         #[cfg(target_arch = "wasm32")]
         self.browser_dialogs(ui.ctx());
         if self.confirm_close {

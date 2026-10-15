@@ -1,4 +1,63 @@
-# Stack editor architecture
+# Launcher and stack editor architecture
+
+The launcher adds an observed-state layer without changing the editor's YAML
+schema or document model:
+
+```text
+crates/web (wasm32) -> crates/vis -> crates/api (Serde types only)
+                           |
+                          HTTP
+                           |
+                     crates/server -> installed vm CLI -> existing deployment
+
+crates/cli (native) -> starts crates/server + crates/vis
+```
+
+The UI has no dependency on the server. The server owns Axum, Tokio process
+execution, the on-disk library, and observation. Both native and browser use
+the same HTTP client and API contract. Only the native composition root links
+both UI and backend; the WebAssembly dependency tree excludes the backend.
+
+The editor joins observations to the loaded manifest using both stack name and
+source path. VM names, qualified device/volume names, and network aliases map to
+stable editor resource IDs. Live state is a separate overlay on the resource
+tree and graph, never a change to YAML or undo history. The same connection and
+snapshot serve both the Stacks view and the editor toolbar/bottom panel.
+
+Individual VM operations re-read inventory, verify stack membership, and pass
+the immutable VM ID as an argument to `vm start` or `vm stop`. Individual Down
+means stop and preserve storage; stack Down retains its existing teardown
+meaning. Resource operations share the stack mutation semaphore and activity
+output. Only VM rows expose a lifecycle menu; other resources show status alone.
+
+Terminal sessions live in the server crate (`portable-pty`) and launch only
+`vm shell <resolved VM ID>` in the selected state directory. The CLI owns SSH
+credentials and vsock transport. Authenticated HTTP endpoints create sessions,
+read output by byte offset, send ordered input/resize messages, and close them.
+Buffers are bounded; stale cursors report truncation; sessions expire after ten
+idle minutes and are limited to four. Closing a session hangs up the PTY process
+group and reaps the child. The frontend uses the pure Rust `vt100` parser and an
+egui terminal canvas, so native and Wasm share rendering and keyboard behavior.
+The editor retains one session/parser per VM; the terminal list, resource tree,
+and graph VM selection choose the active session without replacing the others.
+The bottom panel is allocated after both sidebars, keeping properties at full height.
+
+Discovery reads the CLI stack catalog and joins its saved source path and stack
+ownership with resource inventories. Registering an existing config selects the
+same stack ID without running an action. Missing manifests still allow inventory
+inspection and name-based teardown. Conflicting manifest paths are reported;
+operations recheck the manifest's stack name before invoking vmctl.
+
+Observation runs independently of command jobs. The HTTP API serves cached
+snapshots with timestamps, source warnings, and bounded job output. A semaphore
+serializes mutations; Restart stops on failure before attempting Up. Subprocesses
+use argument vectors, no host shell, null stdin, deadlines, and kill-on-drop
+(interactive terminals instead use a PTY with session expiry). Reads
+whitelist display fields so resolved guest environment values do not enter the API.
+
+The local API requires bearer authentication and explicit CORS origins. Static
+assets can be served from the same process. The library stores manifest paths
+atomically; jobs are session-only. See the README for commands and prototype limits.
 
 The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable
@@ -96,8 +155,8 @@ file in the output directory, validates that exact candidate, and commits with
 The validator runs in a worker thread with an asynchronous subprocess deadline
 and kill-on-drop. Editing stays responsive while it runs. Results retain their
 revision, so validating or exporting an older snapshot cannot mark later edits
-as saved. No deployment command, image resolution, environment-variable lookup,
-packet capture, state database access, or polling is involved.
+as saved. The editor's validation/export path performs no deployment. Launcher
+observation and actions live in the separate server crate.
 
 Diagram exports are separate from validated YAML exports. Mermaid is a pure
 projection of the complete core topology with generated node IDs and escaped
@@ -145,5 +204,6 @@ before-unload handler warns while changes remain unexported.
 - Coalesce rapid property edits into larger undo units; current history records
   individual edited frames and is capped at 100 snapshots.
 
-Do not add live observation until it has a concrete user workflow. A future
-observed-state layer should remain distinct from editable configuration intent.
+Observed state remains separate from editable configuration intent. Follow-ups
+include a versioned machine-readable stack/network CLI contract, durable job
+history, richer live topology overlays, and remote service packaging.

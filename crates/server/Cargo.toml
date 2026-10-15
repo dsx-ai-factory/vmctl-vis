@@ -1,0 +1,24 @@
+[package]
+name = "vmctl-viz-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+portable-pty = "0.9"
+nix = { version = "0.28", features = ["signal", "process"] }
+axum = "0.8"
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "sync", "io-util", "signal"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+uuid = { version = "1", features = ["v4"] }
+vmctl-viz-core.workspace = true
+vmctl-viz-api.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

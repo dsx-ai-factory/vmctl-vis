@@ -1,0 +1,772 @@
+//! Local host service for the shared launcher UI.
+mod observe;
+mod terminal;
+use anyhow::{Context, Result, bail, ensure};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path as ApiPath, Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use std::{
+    collections::BTreeMap,
+    hash::{Hash, Hasher},
+    io::Write,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    process::Command,
+    sync::{Mutex, Notify, Semaphore},
+};
+use tower_http::{cors::CorsLayer, services::ServeDir};
+use vmctl_viz_api::*;
+use vmctl_viz_core::Document;
+
+#[derive(Clone)]
+pub struct Config {
+    pub vm_bin: PathBuf,
+    pub vm_state_dir: Option<PathBuf>,
+    pub registry: Option<PathBuf>,
+    pub stacks: Vec<PathBuf>,
+    pub token: String,
+    pub dist: Option<PathBuf>,
+    pub origins: Vec<String>,
+    pub poll_interval: Duration,
+    pub read_timeout: Duration,
+    pub action_timeout: Duration,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            vm_bin: "vm".into(),
+            vm_state_dir: None,
+            registry: None,
+            stacks: vec![],
+            token: uuid::Uuid::new_v4().to_string(),
+            dist: None,
+            origins: vec![
+                "http://127.0.0.1:8080".into(),
+                "http://localhost:8080".into(),
+            ],
+            poll_interval: Duration::from_secs(2),
+            read_timeout: Duration::from_secs(15),
+            action_timeout: Duration::from_secs(1800),
+        }
+    }
+}
+
+pub fn default_registry() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
+        })
+        .join("vmctl-viz/stacks.json")
+}
+
+struct Data {
+    paths: BTreeMap<String, PathBuf>,
+    snapshot: Snapshot,
+    jobs: BTreeMap<String, Job>,
+}
+pub struct Service {
+    config: Config,
+    data: Mutex<Data>,
+    // Serialize mutations even across stacks: networks and images can be shared.
+    actions: Arc<Semaphore>,
+    refresh: Notify,
+    terminals: terminal::Sessions,
+}
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+fn id(name: &str) -> String {
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    name.hash(&mut hash);
+    format!("{:016x}", hash.finish())
+}
+fn document(path: &Path) -> Result<Document> {
+    ensure!(
+        std::fs::metadata(path)?.len() <= 16 * 1024 * 1024,
+        "manifest exceeds 16 MiB"
+    );
+    Document::load(path)
+}
+
+impl Service {
+    pub fn new(mut config: Config) -> Result<Arc<Self>> {
+        ensure!(!config.token.is_empty(), "a nonempty API token is required");
+        if config.vm_bin.components().count() > 1 {
+            config.vm_bin =
+                std::fs::canonicalize(&config.vm_bin).context("cannot resolve vm executable")?;
+        }
+        if let Some(path) = &mut config.vm_state_dir {
+            *path = std::path::absolute(&*path).context("cannot resolve vm state directory")?;
+        }
+        let paths: BTreeMap<String, PathBuf> =
+            if let Some(path) = config.registry.as_ref().filter(|p| p.exists()) {
+                serde_json::from_slice(&std::fs::read(path)?)
+                    .context("cannot read launcher registry")?
+            } else {
+                BTreeMap::new()
+            };
+        let service = Arc::new(Self {
+            config,
+            data: Mutex::new(Data {
+                paths,
+                snapshot: Snapshot::default(),
+                jobs: BTreeMap::new(),
+            }),
+            actions: Arc::new(Semaphore::new(1)),
+            refresh: Notify::new(),
+            terminals: terminal::Sessions::default(),
+        });
+        Ok(service)
+    }
+
+    pub async fn initialize(self: &Arc<Self>) -> Result<()> {
+        for path in &self.config.stacks {
+            self.register(path).await?;
+        }
+        Ok(())
+    }
+
+    pub fn router(self: &Arc<Self>) -> Result<Router> {
+        let origins = self
+            .config
+            .origins
+            .iter()
+            .map(|s| s.parse::<HeaderValue>())
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let api = Router::new()
+            .route("/snapshot", get(snapshot))
+            .route("/stacks", post(register))
+            .route("/stacks/{id}/manifest", get(manifest))
+            .route("/stacks/{id}/actions", post(action))
+            .route("/stacks/{id}/resources/actions", post(resource_action))
+            .route("/stacks/{id}/terminals", post(terminal::create))
+            .route("/terminals/{id}", get(terminal::read))
+            .route("/terminals/{id}/input", post(terminal::input))
+            .route("/terminals/{id}/close", post(terminal::close))
+            .layer(middleware::from_fn_with_state(self.clone(), authenticate))
+            .layer(DefaultBodyLimit::max(16 * 1024))
+            .layer(
+                CorsLayer::new()
+                    .allow_origin(origins)
+                    .allow_methods([Method::GET, Method::POST])
+                    .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
+            )
+            .with_state(self.clone());
+        let mut router = Router::new().nest("/api", api);
+        if let Some(dist) = &self.config.dist {
+            router = router.fallback_service(ServeDir::new(dist));
+        }
+        Ok(router)
+    }
+
+    pub async fn poll(self: Arc<Self>) {
+        loop {
+            self.terminals.reap().await;
+            self.observe().await;
+            tokio::select! {
+                _ = tokio::time::sleep(self.config.poll_interval) => {},
+                _ = self.refresh.notified() => {},
+            }
+        }
+    }
+
+    async fn register(&self, path: &Path) -> Result<String> {
+        let doc = document(path)?;
+        let name = doc.name();
+        ensure!(
+            !name.is_empty() && !name.starts_with('-'),
+            "invalid stack name"
+        );
+        let path = doc.source.context("manifest has no source")?;
+        let mut data = self.data.lock().await;
+        if let Some(existing) = data.paths.get(&name) {
+            ensure!(
+                existing == &path,
+                "stack {name} is already registered from {}; use a distinct stack name",
+                existing.display()
+            );
+        }
+        if let Some(existing) = data
+            .snapshot
+            .stacks
+            .iter()
+            .find(|s| s.name == name && s.discovered)
+            && let Some(source) = &existing.path
+        {
+            ensure!(
+                Path::new(source) == path,
+                "existing deployment {name} uses {source}; register that manifest to manage it"
+            );
+        }
+        let mut paths = data.paths.clone();
+        paths.insert(name.clone(), path);
+        if let Some(registry) = &self.config.registry {
+            let parent = registry
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            std::fs::create_dir_all(parent)?;
+            let mut file = tempfile::NamedTempFile::new_in(parent)?;
+            serde_json::to_writer_pretty(&mut file, &paths)?;
+            file.flush()?;
+            file.as_file().sync_all()?;
+            file.persist(registry)?;
+        }
+        data.paths = paths;
+        drop(data);
+        self.refresh.notify_one();
+        Ok(id(&name))
+    }
+
+    async fn read(&self, args: &[&str]) -> Result<String> {
+        self.command(args, None, None, self.config.read_timeout)
+            .await
+    }
+
+    async fn observe(&self) {
+        let (catalog, machines, devices, volumes, networks) = tokio::join!(
+            self.read(&["stack", "list"]),
+            self.read(&["ps", "--format", "json"]),
+            self.read(&["device", "list"]),
+            self.read(&["volume", "ls", "--format", "json"]),
+            self.read(&["network", "list"]),
+        );
+        let catalog = catalog.and_then(|s| observe::catalog(&s));
+        let inv = observe::Inventory {
+            machines: machines.and_then(|s| observe::json_list(&s, Some("machines"))),
+            devices: devices.and_then(|s| observe::json_list(&s, None)),
+            volumes: volumes.and_then(|s| observe::json_list(&s, None)),
+            networks: networks.and_then(|s| observe::networks(&s)),
+        };
+        let mut warnings = Vec::new();
+        for (source, error) in [
+            ("Stack discovery", catalog.as_ref().err()),
+            ("VMs", inv.machines.as_ref().err()),
+            ("Devices", inv.devices.as_ref().err()),
+            ("Volumes", inv.volumes.as_ref().err()),
+            ("Networks", inv.networks.as_ref().err()),
+        ] {
+            if let Some(error) = error {
+                warnings.push(format!("{source}: {error:#}"));
+            }
+        }
+        let data = self.data.lock().await;
+        let mut paths: BTreeMap<String, Option<PathBuf>> = data
+            .paths
+            .iter()
+            .map(|(n, p)| (n.clone(), Some(p.clone())))
+            .collect();
+        // Retain discovered entries during outages rather than making them disappear.
+        if catalog.is_err() {
+            for s in &data.snapshot.stacks {
+                paths
+                    .entry(s.name.clone())
+                    .or_insert_with(|| s.path.as_ref().map(PathBuf::from));
+            }
+        }
+        drop(data);
+        let mut deployments = BTreeMap::new();
+        if let Ok(catalog) = catalog {
+            for mut d in catalog {
+                if let (Some(Some(registered)), Some(recorded)) = (paths.get(&d.name), &d.path)
+                    && registered != Path::new(recorded)
+                {
+                    warnings.push(format!("{} was applied from {}. Observing that deployment; library manifest {} is a different file.", d.name, recorded, registered.display()));
+                }
+                paths.insert(d.name.clone(), d.path.as_ref().map(PathBuf::from));
+                match self
+                    .read(&["stack", "inspect", &d.name])
+                    .await
+                    .and_then(|s| observe::inspect_networks(&s))
+                {
+                    Ok(networks) => d.networks = networks,
+                    Err(error) => warnings.push(format!("{} ownership: {error:#}", d.name)),
+                }
+                deployments.insert(d.name.clone(), d);
+            }
+        }
+        let mut stacks = Vec::new();
+        for (name, path) in paths {
+            let loaded = path.as_ref().map(|p| {
+                document(p).and_then(|doc| {
+                    ensure!(
+                        doc.name() == name,
+                        "manifest now names {}; expected {name}",
+                        doc.name()
+                    );
+                    Ok(doc)
+                })
+            });
+            let manifest_error = match &loaded {
+                Some(Err(e)) => Some(format!("{e:#}")),
+                None => Some("No recorded manifest. Resources can still be inspected and taken down by name.".into()),
+                _ => None,
+            };
+            let doc = loaded.as_ref().and_then(|d| d.as_ref().ok());
+            let resources = observe::resources(&name, doc, deployments.get(&name), &inv);
+            stacks.push(Stack {
+                id: id(&name),
+                name: name.clone(),
+                path: path.map(|p| p.display().to_string()),
+                discovered: deployments.contains_key(&name),
+                manifest_error,
+                manifest_status: deployments
+                    .get(&name)
+                    .map(|d| d.manifest_status.clone())
+                    .unwrap_or_else(|| "not applied".into()),
+                state: if warnings.is_empty() {
+                    observe::stack_state(&resources)
+                } else {
+                    "unknown".into()
+                },
+                resources,
+                job: None,
+            });
+        }
+        self.data.lock().await.snapshot = Snapshot {
+            observed_at: now(),
+            age_seconds: 0,
+            stacks,
+            warnings,
+        };
+    }
+
+    async fn stack(&self, stack_id: &str) -> Result<Stack> {
+        self.data
+            .lock()
+            .await
+            .snapshot
+            .stacks
+            .iter()
+            .find(|s| s.id == stack_id)
+            .cloned()
+            .context("stack not found; refresh the library")
+    }
+
+    async fn start(self: &Arc<Self>, stack_id: &str, action: Action) -> Result<Job> {
+        let permit = self
+            .actions
+            .clone()
+            .try_acquire_owned()
+            .context("another stack operation is still running")?;
+        let stack = self.stack(stack_id).await?;
+        let path = stack.path.as_ref().map(PathBuf::from);
+        // Re-read identity at the operation boundary; external edits cannot
+        // silently make a displayed stack operate on another deployment.
+        if action != Action::Down {
+            let doc = document(
+                path.as_deref()
+                    .context("this operation needs the original manifest")?,
+            )?;
+            ensure!(
+                doc.name() == stack.name,
+                "manifest stack name has changed; refresh before operating"
+            );
+            // Keep a connected deployment in the library after it is taken down.
+            self.register(path.as_deref().context("manifest path is unavailable")?)
+                .await?;
+        } else if let Some(path) = &path
+            && document(path).is_ok_and(|d| d.name() == stack.name)
+        {
+            self.register(path).await?;
+        }
+        let job = Job {
+            action,
+            resource: None,
+            state: "running".into(),
+            started_at: now(),
+            finished_at: None,
+            output: String::new(),
+        };
+        self.data
+            .lock()
+            .await
+            .jobs
+            .insert(stack_id.into(), job.clone());
+        let service = self.clone();
+        let stack_id = stack_id.to_owned();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let result = service.perform(&stack, action).await;
+            if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
+                job.finished_at = Some(now());
+                match result {
+                    Ok(()) => job.state = "succeeded".into(),
+                    Err(error) => {
+                        job.state = "failed".into();
+                        append(&mut job.output, &format!("\n{error:#}\n"));
+                    }
+                }
+            }
+            service.refresh.notify_one();
+        });
+        Ok(job)
+    }
+
+    // Resolve an observed member to its immutable VM ID immediately before use.
+    // Never forward an arbitrary name from the browser to a host command.
+    async fn resolve_vm(&self, stack_id: &str, name: &str) -> Result<(String, String)> {
+        let stack = self.stack(stack_id).await?;
+        let machines = observe::json_list(
+            &self.read(&["ps", "--format", "json"]).await?,
+            Some("machines"),
+        )?;
+        let vm = machines
+            .iter()
+            .find(|v| v["stack"] == stack.name && v["name"] == name)
+            .context("VM is not an existing member of this stack; use stack Up to provision it")?;
+        let id = vm["id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && !s.starts_with('-'))
+            .context("VM inventory omitted a usable ID")?;
+        let state = vm["state"].as_str().context("VM inventory omitted state")?;
+        Ok((id.into(), state.into()))
+    }
+
+    async fn start_resource(
+        self: &Arc<Self>,
+        stack_id: &str,
+        request: ResourceActionRequest,
+    ) -> Result<Job> {
+        let permit = self
+            .actions
+            .clone()
+            .try_acquire_owned()
+            .context("another stack operation is still running")?;
+        let (vm, state) = self.resolve_vm(stack_id, &request.name).await?;
+        let resource = Resource {
+            kind: "VM".into(),
+            name: request.name.clone(),
+            state,
+            detail: String::new(),
+            declared: true,
+        };
+        ensure!(
+            resource.supports(request.action),
+            "operation is unavailable while VM is {}",
+            resource.state
+        );
+        let job = Job {
+            action: request.action,
+            resource: Some(request.name),
+            state: "running".into(),
+            started_at: now(),
+            finished_at: None,
+            output: String::new(),
+        };
+        self.data
+            .lock()
+            .await
+            .jobs
+            .insert(stack_id.into(), job.clone());
+        let service = self.clone();
+        let stack_id = stack_id.to_owned();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let steps: &[&str] = match request.action {
+                Action::Up => &["start"],
+                Action::Down | Action::Stop => &["stop"],
+                Action::Restart if resource.state == "stopped" => &["start"],
+                Action::Restart => &["stop", "start"],
+            };
+            let result: Result<()> = async {
+                for step in steps {
+                    service.log(&stack_id, &format!("$ vm {step} {vm}\n")).await;
+                    service
+                        .command(
+                            &[step, &vm],
+                            None,
+                            Some(&stack_id),
+                            service.config.action_timeout,
+                        )
+                        .await?;
+                    service.refresh.notify_one();
+                }
+                Ok(())
+            }
+            .await;
+            if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
+                job.finished_at = Some(now());
+                match result {
+                    Ok(()) => job.state = "succeeded".into(),
+                    Err(error) => {
+                        job.state = "failed".into();
+                        append(&mut job.output, &format!("\n{error:#}\n"));
+                    }
+                }
+            }
+            service.refresh.notify_one();
+        });
+        Ok(job)
+    }
+
+    async fn perform(&self, stack: &Stack, action: Action) -> Result<()> {
+        let path = stack.path.as_deref();
+        let cwd = path.and_then(|p| Path::new(p).parent());
+        let steps: &[&str] = match action {
+            Action::Up => &["up"],
+            Action::Stop => &["stop"],
+            Action::Restart => &["stop", "up"],
+            Action::Down => &["down"],
+        };
+        for step in steps {
+            let mut args = vec!["stack", *step];
+            if *step == "down" {
+                args.push(&stack.name);
+            } else {
+                args.extend(["-f", path.context("operation requires a manifest")?]);
+            }
+            if matches!(*step, "up" | "down") {
+                args.push("--force");
+            }
+            self.log(&stack.id, &format!("$ vm {}\n", args.join(" ")))
+                .await;
+            self.command(
+                &args,
+                if *step == "down" { None } else { cwd },
+                Some(&stack.id),
+                self.config.action_timeout,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    async fn log(&self, stack_id: &str, text: &str) {
+        if let Some(job) = self.data.lock().await.jobs.get_mut(stack_id) {
+            append(&mut job.output, text);
+        }
+    }
+
+    async fn drain(&self, mut pipe: impl AsyncRead + Unpin, job: Option<&str>) -> Result<String> {
+        let mut bytes = Vec::new();
+        let mut buf = [0; 4096];
+        let mut overflow = false;
+        loop {
+            let n = pipe.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            if let Some(job) = job {
+                self.log(job, &String::from_utf8_lossy(&buf[..n])).await;
+            }
+            if bytes.len() + n <= 8 * 1024 * 1024 {
+                bytes.extend_from_slice(&buf[..n]);
+            } else {
+                overflow = true;
+            }
+        }
+        ensure!(
+            !overflow || job.is_some(),
+            "vmctl observation exceeded 8 MiB"
+        );
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    async fn command(
+        &self,
+        args: &[&str],
+        cwd: Option<&Path>,
+        job: Option<&str>,
+        deadline: Duration,
+    ) -> Result<String> {
+        let mut command = Command::new(&self.config.vm_bin);
+        if let Some(path) = &self.config.vm_state_dir {
+            command.arg("--state-dir").arg(path);
+        }
+        command
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        if let Some(cwd) = cwd {
+            command.current_dir(cwd);
+        }
+        let mut child = command
+            .spawn()
+            .with_context(|| format!("cannot run {}", self.config.vm_bin.display()))?;
+        let stdout = child.stdout.take().context("stdout unavailable")?;
+        let stderr = child.stderr.take().context("stderr unavailable")?;
+        let result = tokio::time::timeout(deadline, async {
+            tokio::try_join!(self.drain(stdout, job), self.drain(stderr, job), async {
+                Ok::<_, anyhow::Error>(child.wait().await?)
+            })
+        })
+        .await;
+        match result {
+            Ok(Ok((stdout, stderr, status))) => {
+                ensure!(
+                    status.success(),
+                    "vm {} failed ({status}): {}",
+                    args.join(" "),
+                    stderr.trim()
+                );
+                Ok(stdout)
+            }
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                child
+                    .kill()
+                    .await
+                    .context("cannot stop timed-out vmctl process")?;
+                bail!(
+                    "vm {} exceeded {} seconds; inspect live state before retrying (changes are not rolled back)",
+                    args.join(" "),
+                    deadline.as_secs()
+                )
+            }
+        }
+    }
+}
+
+fn append(output: &mut String, text: &str) {
+    output.push_str(text);
+    if output.len() > 64 * 1024 {
+        let mut start = output.len() - 64 * 1024;
+        while !output.is_char_boundary(start) {
+            start += 1;
+        }
+        output.drain(..start);
+    }
+}
+
+type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
+struct ApiError(StatusCode, String);
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        Self(StatusCode::BAD_REQUEST, format!("{e:#}"))
+    }
+}
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(ErrorResponse { error: self.1 })).into_response()
+    }
+}
+async fn authenticate(
+    State(service): State<Arc<Service>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let expected = format!("Bearer {}", service.config.token);
+    if request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        != Some(expected.as_str())
+    {
+        return ApiError(
+            StatusCode::UNAUTHORIZED,
+            "Enter the connection token printed by the launcher service.".into(),
+        )
+        .into_response();
+    }
+    next.run(request).await
+}
+async fn snapshot(State(service): State<Arc<Service>>) -> Json<Snapshot> {
+    let data = service.data.lock().await;
+    let mut snapshot = data.snapshot.clone();
+    snapshot.age_seconds = now().saturating_sub(snapshot.observed_at);
+    for stack in &mut snapshot.stacks {
+        stack.job = data.jobs.get(&stack.id).cloned();
+    }
+    Json(snapshot)
+}
+async fn register(
+    State(service): State<Arc<Service>>,
+    Json(request): Json<RegisterRequest>,
+) -> ApiResult<RegisterResponse> {
+    let id = service.register(Path::new(&request.path)).await?;
+    Ok(Json(RegisterResponse { id }))
+}
+async fn manifest(
+    State(service): State<Arc<Service>>,
+    ApiPath(id): ApiPath<String>,
+) -> ApiResult<Manifest> {
+    let stack = service.stack(&id).await?;
+    let path = stack.path.context("stack has no recorded manifest")?;
+    document(Path::new(&path))?;
+    Ok(Json(Manifest {
+        yaml: std::fs::read_to_string(&path).map_err(anyhow::Error::from)?,
+        path,
+    }))
+}
+async fn action(
+    State(service): State<Arc<Service>>,
+    ApiPath(id): ApiPath<String>,
+    Json(request): Json<ActionRequest>,
+) -> ApiResult<Job> {
+    if service.actions.available_permits() == 0 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Another stack operation is running.".into(),
+        ));
+    }
+    Ok(Json(service.start(&id, request.action).await?))
+}
+
+async fn resource_action(
+    State(service): State<Arc<Service>>,
+    ApiPath(id): ApiPath<String>,
+    Json(request): Json<ResourceActionRequest>,
+) -> ApiResult<Job> {
+    if service.actions.available_permits() == 0 {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Another stack operation is running.".into(),
+        ));
+    }
+    Ok(Json(service.start_resource(&id, request).await?))
+}
+
+/// Embedded desktop service: dropping this owner shuts down the HTTP server and polling.
+pub struct Embedded {
+    pub url: String,
+    pub token: String,
+    _runtime: tokio::runtime::Runtime,
+}
+impl Embedded {
+    pub fn start(config: Config) -> Result<Self> {
+        let token = config.token.clone();
+        let runtime = tokio::runtime::Runtime::new()?;
+        let url = runtime.block_on(async {
+            let service = Service::new(config)?;
+            service.initialize().await?;
+            let listener =
+                tokio::net::TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+                    .await?;
+            let url = format!("http://{}", listener.local_addr()?);
+            let router = service.router()?;
+            tokio::spawn(service.poll());
+            tokio::spawn(async move {
+                if let Err(error) = axum::serve(listener, router).await {
+                    eprintln!("launcher service: {error}");
+                }
+            });
+            Ok::<_, anyhow::Error>(url)
+        })?;
+        Ok(Self {
+            url,
+            token,
+            _runtime: runtime,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

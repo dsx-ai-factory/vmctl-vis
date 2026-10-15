@@ -5,6 +5,8 @@ use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(module = "/src/browser.js")]
 extern "C" {
+    #[wasm_bindgen(js_name = launcherConnection)]
+    fn launcher_connection() -> String;
     #[wasm_bindgen(catch, js_name = chooseYaml)]
     async fn choose_yaml() -> std::result::Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = downloadFile)]
@@ -31,6 +33,12 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> std::result::Result<()
             Box::new(|cc| {
                 let doc = Document::new(StackConfig::default(), PathBuf::from("Untitled stack"));
                 let mut app = App::new(cc, doc);
+                if let Ok((endpoint, token, editor)) =
+                    serde_json::from_str::<(String, String, bool)>(&launcher_connection())
+                {
+                    app.launcher.connect(endpoint, token);
+                    app.show_launcher = !editor;
+                }
                 app.output = "stack.yaml".into();
                 app.diagram_path = "stack.svg".into();
                 Ok(Box::new(app))
@@ -155,6 +163,7 @@ impl App {
     }
 
     fn open_document(&mut self, doc: Document) {
+        self.show_launcher = false;
         let filename = doc
             .source
             .as_ref()

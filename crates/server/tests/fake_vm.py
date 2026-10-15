@@ -94,6 +94,10 @@ elif len(args) == 2 and args[0] == "shell" and args[1] in ("fixture-app-id", "fi
             line.clear()
             if command == "exit":
                 break
+            if command.startswith("exit "):
+                code = int(command.split()[1])
+                os.write(1, f"fixture exit {code}\r\n".encode())
+                sys.exit(code)
             if command == "size":
                 cols, rows = os.get_terminal_size(0)
                 command = f"size={rows}x{cols}"

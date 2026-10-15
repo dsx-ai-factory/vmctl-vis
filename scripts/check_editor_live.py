@@ -82,9 +82,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
             page.screenshot(path=str(OUT / "editor.png"))
             assert not (fixture / "actions").exists()
             if not args.capture_only:
-                click(50, 249)
+                click(50, 285)
                 page.screenshot(path=str(OUT / "resource-menu.png"))
-                click(65, 325)
+                click(65, 361)
                 page.screenshot(path=str(OUT / "confirm-resource-down.png"))
                 click(680, 506)
                 until(lambda s: any(r["name"] == "app" and r["state"] == "stopped" for r in s["stacks"][0]["resources"]) and s["stacks"][0]["job"]["state"] == "succeeded")
@@ -93,14 +93,14 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 page.screenshot(path=str(OUT / "resource-stopped.png"))
                 assert json.loads((fixture / "actions").read_text().splitlines()[-1]) == ["stop", "fixture-app-id"]
                 # Bring it back with its row menu, then restart just that VM.
-                click(50, 249)
-                click(65, 300)
+                click(50, 285)
+                click(65, 336)
                 page.screenshot(path=str(OUT / "confirm-resource-up.png"))
                 click(710, 506)
                 until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
-                click(50, 249)
-                click(65, 350)
+                click(50, 285)
+                click(65, 386)
                 page.screenshot(path=str(OUT / "confirm-resource-restart.png"))
                 click(735, 506)
                 until(lambda s: s["stacks"][0]["job"]["action"] == "restart" and s["stacks"][0]["job"]["state"] == "succeeded")
@@ -118,83 +118,36 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 click(755, 520)
                 until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
-                # Selecting a VM in the tree opens its real PTY automatically.
-                click(100, 249)
-                def terminal_text(text, vm=None):
+                # VM selection opens sessions inside Terminal; moving and splitting
+                # them is covered more extensively by check_docking.py.
+                def terminal_text(text, vm):
                     for _ in range(80):
-                        buffer = output if vm is None else shell_output.get(shells.get(vm), b"")
-                        if text in buffer: return
+                        if text in shell_output.get(shells.get(vm), b""): return
                         page.wait_for_timeout(100)
-                    raise AssertionError(bytes(buffer))
-                terminal_text(b"Fixture shell ready")
-                page.screenshot(path=str(OUT / "terminal-connected.png"))
-                click(600, 820)
-                page.keyboard.type("hello from browser")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:hello from browser")
-                page.keyboard.press("Control+c")
-                terminal_text(b"^C")
-                # Resize the bottom panel and verify the guest PTY dimensions change.
-                page.mouse.move(800, 708)
-                page.mouse.down()
-                page.mouse.move(800, 570, steps=12)
-                page.mouse.up()
-                page.wait_for_timeout(800)
-                click(600, 800)
-                page.keyboard.type("size")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:size=")
-                page.screenshot(path=str(OUT / "terminal-resized.png"))
-                sizes = [json.loads(body)["size"] for url, status, body in mutations if url.endswith("/input") and json.loads(body).get("size")]
-                assert len(sizes) >= 2 and sizes[-1]["rows"] > sizes[0]["rows"], sizes
-                # Graph selection opens a second VM's shell. Switching through
-                # the right-side list must reuse each session and its output.
+                    raise AssertionError((vm, shell_output))
+                for y, name in [(285, "app"), (309, "worker")]:
+                    click(100, y)
+                    terminal_text(b"Fixture shell ready", name)
+                    click(600, 820)
+                    page.keyboard.type("hello " + name)
+                    page.keyboard.press("Enter")
+                    terminal_text(("fixture:hello " + name).encode(), name)
                 app_session = shells["app"]
-                # Tree selection frames app in the graph; worker is to its right.
-                click(1020, 350)
-                terminal_text(b"Fixture shell ready", "worker")
-                click(600, 800)
-                page.keyboard.type("worker session")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:worker session", "worker")
-                page.screenshot(path=str(OUT / "terminal-worker.png"))
-                click(973, 667)
-                click(600, 800)
-                page.keyboard.type("app resumed")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:app resumed", "app")
+                click(100, 285)
+                click(600, 820)
+                page.keyboard.press("Control+c")
+                terminal_text(b"^C", "app")
                 assert shells["app"] == app_session
-                assert b"fixture:hello from browser" in shell_output[app_session]
-                page.screenshot(path=str(OUT / "terminal-app-resumed.png"))
-                # Tree selection switches to the worker's existing session too.
-                click(100, 273)
-                click(600, 800)
-                page.keyboard.type("worker resumed")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:worker resumed", "worker")
-                # Non-VM selection leaves the current shell alone. Re-selecting
-                # the same VM also reopens a hidden terminal panel.
-                click(100, 330)
-                click(600, 800)
-                page.keyboard.type("still worker")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:still worker", "worker")
-                click(100, 273)
-                click(1059, 585)
-                click(100, 273)
-                click(600, 800)
-                page.keyboard.type("worker reselected")
-                page.keyboard.press("Enter")
-                terminal_text(b"fixture:worker reselected", "worker")
+                assert b"hello worker" not in shell_output[app_session]
                 assert sum(url.endswith("/terminals") for url, _, _ in mutations) == 2
-                assert b"app resumed" not in shell_output[shells["worker"]]
-                assert b"worker resumed" not in shell_output[app_session]
-                assert all(status == 200 for _, status, _ in mutations), mutations
-                # Close both shells from the VM list.
-                click(1082, 700)
-                click(1082, 667)
+                page.screenshot(path=str(OUT / "terminal-connected.png"))
+                # Close uses the session controls, independently of hiding tabs.
+                click(1031, 753)
+                click(100, 309)
+                click(1031, 753)
                 page.wait_for_timeout(500)
                 assert sum(url.endswith("/close") for url, _, _ in mutations) == 2
+                assert all(status == 200 for _, status, _ in mutations), mutations
                 # A dead backend must leave an observable stale state.
                 server.terminate()
                 server.wait(timeout=5)

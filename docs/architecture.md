@@ -22,7 +22,7 @@ The editor joins observations to the loaded manifest using both stack name and
 source path. VM names, qualified device/volume names, and network aliases map to
 stable editor resource IDs. Live state is a separate overlay on the resource
 tree and graph, never a change to YAML or undo history. The same connection and
-snapshot serve both the Stacks view and the editor toolbar/bottom panel.
+snapshot serve both the Stacks view and the editor workspace.
 
 Individual VM operations re-read inventory, verify stack membership, and pass
 the immutable VM ID as an argument to `vm start` or `vm stop`. Individual Down
@@ -35,12 +35,33 @@ Terminal sessions live in the server crate (`portable-pty`) and launch only
 credentials and vsock transport. Authenticated HTTP endpoints create sessions,
 read output by byte offset, send ordered input/resize messages, and close them.
 Buffers are bounded; stale cursors report truncation; sessions expire after ten
-idle minutes and are limited to four. Closing a session hangs up the PTY process
-group and reaps the child. The frontend uses the pure Rust `vt100` parser and an
+idle minutes. There is no fixed terminal-count limit. Closing a session hangs up
+the PTY process group and reaps the child. The frontend uses the pure Rust `vt100` parser and an
 egui terminal canvas, so native and Wasm share rendering and keyboard behavior.
-The editor retains one session/parser per VM; the terminal list, resource tree,
-and graph VM selection choose the active session without replacing the others.
-The bottom panel is allocated after both sidebars, keeping properties at full height.
+The editor retains one session/parser per terminal instance; the resource tree
+and graph VM selection open or focus a shell inside the Terminal panel without
+replacing other sessions. Terminal groups use the same `egui_dock` split tree,
+with hidden tab bars and a compact session list. Moving a session between groups
+only changes placement, not its parser or HTTP session. Each instance has a stable
+terminal focus ID, independent of its VM name or dock
+location; only the focused screen consumes input, and every visible screen sizes
+its own PTY. Hidden shells and network captures continue polling.
+Normal process exits drain remaining output, remove the pane, and release the
+backend session. Failures retain output until explicitly relaunched or closed.
+Closing a connecting terminal removes its UI immediately but keeps its pending
+create receiver until the reply arrives, then closes the returned PTY. Instance
+IDs prevent late replies from affecting a newer shell for the same VM.
+
+`workspace.rs` owns a shared `egui_dock::DockState<Panel>` and stable panel IDs.
+`panels.rs` dispatches content renderers, which do not allocate screen-edge panels.
+Adding a panel means adding its identity/title/menu entry and renderer; docking,
+tab grouping, floating windows, resizing, hiding, and maximization are shared.
+Layout changes do not create or close SSH sessions. A document/backend change
+closes live sessions and clears terminal groups. The versioned saved workspace
+layout contains tool panels; terminal sessions and transient maximization are
+not persisted. Resetting workspace placement preserves terminal groups and live
+sessions. Maximize renders one panel without changing the dock tree, so
+restoring recovers the complete arrangement.
 
 Discovery reads the CLI stack catalog and joins its saved source path and stack
 ownership with resource inventories. Registering an existing config selects the

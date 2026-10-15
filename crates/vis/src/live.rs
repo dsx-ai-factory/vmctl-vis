@@ -4,6 +4,7 @@ use super::{
     client::{Client, Reply},
     launcher::Launcher,
     terminal::Terminals,
+    workspace::Panel,
 };
 use eframe::egui::{self, RichText};
 use std::{collections::BTreeMap, sync::mpsc::Receiver};
@@ -236,35 +237,15 @@ struct Operation {
     resource: Option<String>,
     action: Action,
 }
-#[derive(PartialEq)]
-enum Tab {
-    Activity,
-    Terminal,
-    Network,
-}
+#[derive(Default)]
 pub(super) struct EditorLive {
     pub terminal: Terminals,
     pub network: crate::network::Network,
-    open: bool,
-    tab: Tab,
+    pub requested_panel: Option<Panel>,
     confirm: Option<Operation>,
     pending: Option<Receiver<Reply>>,
     notice: String,
     context: Option<(Client, String)>,
-}
-impl Default for EditorLive {
-    fn default() -> Self {
-        Self {
-            terminal: Terminals::default(),
-            network: crate::network::Network::default(),
-            open: true,
-            tab: Tab::Activity,
-            confirm: None,
-            pending: None,
-            notice: String::new(),
-            context: None,
-        }
-    }
 }
 impl EditorLive {
     pub fn tick(&mut self, ctx: &egui::Context, client: Client, doc: &Document) {
@@ -276,6 +257,7 @@ impl EditorLive {
             .is_some_and(|old| old != &(client.clone(), identity.clone()))
         {
             self.terminal.close(ctx);
+            self.requested_panel = None;
             self.network.reset(ctx);
             self.confirm = None;
             self.pending = None;
@@ -293,7 +275,7 @@ impl EditorLive {
         }
     }
     pub fn terminal_has_focus(&self, ctx: &egui::Context) -> bool {
-        self.open && self.tab == Tab::Terminal && self.terminal.has_focus(ctx)
+        self.terminal.has_focus(ctx)
     }
     pub fn toolbar(
         &mut self,
@@ -333,9 +315,9 @@ impl EditorLive {
             });
             if ui.button("Connection…").clicked() { launcher.open_connection(); }
             ui.separator();
-            if ui.selectable_label(self.open && self.tab == Tab::Activity, "Activity").clicked() { self.open = true; self.tab = Tab::Activity; }
-            if ui.selectable_label(self.open && self.tab == Tab::Terminal, "Terminal").clicked() { self.open = true; self.tab = Tab::Terminal; }
-            if ui.selectable_label(self.open && self.tab == Tab::Network, "Network").clicked() { self.open = true; self.tab = Tab::Network; }
+            for panel in [Panel::Activity, Panel::Terminals, Panel::Network] {
+                if ui.button(panel.title()).clicked() { self.requested_panel = Some(panel); }
+            }
         });
     }
     pub fn command(
@@ -360,42 +342,39 @@ impl EditorLive {
             ResourceCommand::Terminal(name) => {
                 self.terminal
                     .activate(ctx, client, stack, &name, state.fresh);
-                self.open = true;
-                self.tab = Tab::Terminal;
+                self.requested_panel = Some(Panel::Terminals);
             }
         }
     }
-    pub fn panel(&mut self, ui: &mut egui::Ui, client: &Client, state: &State) {
-        if !self.open {
-            return;
+    pub fn activity(&mut self, ui: &mut egui::Ui, state: &State) {
+        if !self.notice.is_empty() {
+            ui.label(&self.notice);
         }
-        egui::Panel::bottom("editor_bottom_panel").resizable(true).default_size(230.).min_size(120.).max_size(520.).show(ui, |ui| {
-            ui.set_min_height(ui.available_height());
+        if let Some(job) = state.stack.as_ref().and_then(|s| s.job.as_ref()) {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Activity, "Activity");
-                ui.selectable_value(&mut self.tab, Tab::Terminal, "Terminal");
-                ui.selectable_value(&mut self.tab, Tab::Network, "Network");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Hide panel").clicked() { self.open = false; }
-                });
+                if job.state == "running" {
+                    ui.spinner();
+                }
+                ui.strong(format!(
+                    "{} {} · {}",
+                    job.action.label(),
+                    job.resource.as_deref().unwrap_or("stack"),
+                    job.state
+                ));
+                ui.label(RichText::new("Latest operation").small());
             });
-            ui.separator();
-            if self.tab == Tab::Terminal { self.terminal.show(ui, client, state.stack.as_ref(), state.fresh); }
-            else if self.tab == Tab::Network { self.network.show(ui, client, state.stack.as_ref(), state.fresh); }
-            else {
-                if !self.notice.is_empty() { ui.label(&self.notice); }
-                if let Some(job) = state.stack.as_ref().and_then(|s| s.job.as_ref()) {
-                    ui.horizontal(|ui| {
-                        if job.state == "running" { ui.spinner(); }
-                        ui.strong(format!("{} {} · {}", job.action.label(), job.resource.as_deref().unwrap_or("stack"), job.state));
-                        ui.label(RichText::new("Latest operation").small());
-                    });
-                    egui::ScrollArea::both().id_salt("editor_activity_output").auto_shrink([false,false]).stick_to_bottom(true).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(&job.output).monospace()).selectable(true));
-                    });
-                } else { ui.label("No operations in this session. Changes made with vmctl appear in the live resource indicators."); }
-            }
-        });
+            egui::ScrollArea::both()
+                .id_salt("editor_activity_output")
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&job.output).monospace()).selectable(true),
+                    );
+                });
+        } else {
+            ui.label("No operations in this session. Changes made with vmctl appear in the live resource indicators.");
+        }
     }
     pub fn dialogs(&mut self, ctx: &egui::Context, client: &Client, state: &State, dirty: bool) {
         if let Some(operation) = self.confirm.clone() {
@@ -418,7 +397,7 @@ impl EditorLive {
                             (format!("/stacks/{}/resources/actions", operation.stack), serde_json::json!({"name":name,"action":operation.action}))
                         } else { (format!("/stacks/{}/actions", operation.stack), serde_json::json!({"action":operation.action})) };
                         self.pending = Some(client.request(ctx, &route, Some(body)));
-                        self.confirm = None; self.open = true; self.tab = Tab::Activity;
+                        self.confirm = None; self.requested_panel = Some(Panel::Activity);
                     }
                 });
             });

@@ -223,12 +223,6 @@ pub(super) async fn create(
     if service.stop.is_cancelled() {
         return Err(anyhow::anyhow!("Backend is shutting down.").into());
     }
-    if sessions.len() >= 4 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "four terminals are already open; close one before connecting".into(),
-        ));
-    }
     let config = service.config.clone();
     let session = tokio::task::spawn_blocking(move || spawn(&config, &vm, request.size))
         .await

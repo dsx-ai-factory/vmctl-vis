@@ -69,9 +69,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             page.wait_for_timeout(1400)
             page.screenshot(path=str(OUT / "editor.png"))
             # Bottom panel's Network tab, next to Activity and Terminal.
-            click(445,725)
+            click(510,718)
             page.screenshot(path=str(OUT / "network-empty.png"))
-            click(325,761)
+            click(350,750)
             page.wait_for_timeout(2000)
             page.screenshot(path=str(OUT / "network-live.png"))
             if not args.capture_only:
@@ -79,40 +79,40 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 assert snapshots and len(snapshots[-1]["links"]) == 2, snapshots
                 assert all(l["state"] == "capturing" for l in snapshots[-1]["links"])
                 assert {f["vni"] for f in snapshots[-1]["flows"]} == {None,5001,5002}
-                click(437,768)  # Pause the table while capture continues.
-                click(400,800)
+                click(450,754)  # Pause the table while capture continues.
+                click(400,785)
                 page.keyboard.type("app 5001 10.0.0.2")
                 page.wait_for_timeout(400)
-                click(690,834)
+                click(700,818)
                 filtered = json.loads(page.evaluate("navigator.clipboard.readText()"))
                 assert filtered and all(f["vni"] == 5001 and f["network"] == "fabric" for f in filtered), filtered
                 page.screenshot(path=str(OUT / "network-search.png"))
                 page.wait_for_timeout(600)
-                click(690,834)
+                click(700,818)
                 assert json.loads(page.evaluate("navigator.clipboard.readText()")) == filtered
-                click(400,800)
+                click(400,785)
                 page.keyboard.press("Control+a")
                 page.keyboard.press("Backspace")
                 page.wait_for_timeout(250)
-                click(805,800)
+                click(820,788)
                 page.keyboard.type("5002")
                 page.wait_for_timeout(300)
                 page.screenshot(path=str(OUT / "network-vni-filter.png"))
-                click(690,834)
+                click(700,818)
                 filtered = json.loads(page.evaluate("navigator.clipboard.readText()"))
                 assert filtered and all(f["vni"] == 5002 for f in filtered), filtered
-                click(895,800)  # Reset filters.
-                click(690,834)
+                click(905,788)  # Reset filters.
+                click(700,818)
                 all_rows = json.loads(page.evaluate("navigator.clipboard.readText()"))
                 assert {f["vni"] for f in all_rows} == {None,5001,5002}
                 count = sum(l["packets"] for l in snapshots[-1]["links"])
-                click(398,722)  # Terminal tab must not stop capture or narrow it.
+                click(420,718)  # Terminal tab must not stop capture or narrow it.
                 page.wait_for_timeout(800)
                 assert sum(l["packets"] for l in snapshots[-1]["links"]) > count
                 assert len(starts) == 1 and not closes
                 click(773,63)  # Return to Network from the top toolbar.
-                click(437,768)  # Resume table.
-                page.mouse.move(800,708)
+                click(450,754)  # Resume table.
+                page.mouse.move(800,700)
                 page.mouse.down()
                 page.mouse.move(800,530,steps=12)
                 page.mouse.up()

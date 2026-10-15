@@ -15,6 +15,8 @@ enum Command {
     Unsplit(TerminalId),
     Close(TerminalId),
     Relaunch(TerminalId),
+    Copy(TerminalId, bool),
+    Paste(TerminalId),
 }
 
 impl Terminals {
@@ -110,8 +112,22 @@ impl Terminals {
                 ui.add_enabled_ui(active.is_some(), |ui| {
                     ui.menu_button("…", |ui| {
                         if let Some((id, session)) = active {
+                            if ui
+                                .add_enabled(session.has_selection(), egui::Button::new("Copy"))
+                                .clicked()
+                            {
+                                command = Some(Command::Copy(id, false));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(session.running, egui::Button::new("Paste"))
+                                .clicked()
+                            {
+                                command = Some(Command::Paste(id));
+                                ui.close();
+                            }
                             if ui.button("Copy screen").clicked() {
-                                ui.ctx().copy_text(session.parser.screen().contents());
+                                command = Some(Command::Copy(id, true));
                                 ui.close();
                             }
                             if self
@@ -308,6 +324,16 @@ impl Terminals {
     ) {
         let focus_screen = !matches!(command, Command::Select(_, false));
         match command {
+            Command::Copy(id, all) => {
+                if let Some(session) = self.sessions.get_mut(&id) {
+                    session.copy(ctx, all);
+                }
+            }
+            Command::Paste(id) => {
+                if let Some(session) = self.sessions.get_mut(&id) {
+                    session.request_paste(ctx, id);
+                }
+            }
             Command::Select(id, _) => {
                 if self.sessions.contains_key(&id) {
                     self.active = Some(id);

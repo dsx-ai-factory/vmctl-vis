@@ -12,7 +12,13 @@ use vmctl_viz_api::{
     Stack, TerminalCreate, TerminalInput, TerminalOutput, TerminalSession, TerminalSize,
 };
 
+pub(crate) mod clipboard;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod clipboard_tests;
+mod selection;
 mod ui;
+use selection::Selection;
+const MAX_QUEUED_INPUT: usize = 1024 * 1024;
 const BACKGROUND: Color32 = Color32::from_rgb(18, 21, 25);
 type TerminalId = u64;
 
@@ -262,6 +268,10 @@ pub(super) struct Terminal {
     sent_dimensions: TerminalSize,
     last_poll: f64,
     notice: String,
+    selection: Option<Selection>,
+    clipboard_notice: String,
+    #[cfg(target_arch = "wasm32")]
+    clipboard_reads: VecDeque<Receiver<Result<String, String>>>,
 }
 impl Default for Terminal {
     fn default() -> Self {
@@ -285,6 +295,10 @@ impl Default for Terminal {
             sent_dimensions: TerminalSize { rows: 24, cols: 80 },
             last_poll: -100.,
             notice: String::new(),
+            selection: None,
+            clipboard_notice: String::new(),
+            #[cfg(target_arch = "wasm32")]
+            clipboard_reads: VecDeque::new(),
         }
     }
 }
@@ -339,6 +353,10 @@ impl Terminal {
     }
     pub fn close(&mut self, ctx: &egui::Context) {
         self.closing = true;
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.clipboard_reads.clear();
+        }
         self.release(ctx);
         self.reading = None;
         self.writing = None;
@@ -356,6 +374,18 @@ impl Terminal {
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
+        #[cfg(target_arch = "wasm32")]
+        while let Some(result) = self
+            .clipboard_reads
+            .front()
+            .and_then(|rx| rx.try_recv().ok())
+        {
+            self.clipboard_reads.pop_front();
+            match result {
+                Ok(text) => self.queue_event(&egui::Event::Paste(text)),
+                Err(error) => self.clipboard_notice = error,
+            }
+        }
         if let Some(reply) = self.creating.as_ref().and_then(|r| r.try_recv().ok()) {
             self.creating = None;
             match reply.and_then(|v| {
@@ -452,12 +482,20 @@ impl Terminal {
         if !self.notice.is_empty() {
             ui.label(RichText::new(&self.notice).color(colors.warning));
         }
+        if !self.clipboard_notice.is_empty() {
+            ui.label(RichText::new(&self.clipboard_notice).color(colors.warning));
+        }
         let (_, rect) = ui.allocate_space(ui.available_size());
         let id = screen_id(terminal_id);
         // Use a stable focus ID independent of the panel's dynamic controls.
-        let focus = ui.interact(rect, id, egui::Sense::click());
-        if focus.clicked() {
+        let focus = ui
+            .interact(rect, id, egui::Sense::click_and_drag())
+            .on_hover_cursor(egui::CursorIcon::Text);
+        if focus.clicked() || focus.drag_started() || focus.secondary_clicked() {
             focus.request_focus();
+        }
+        if focus.clicked() {
+            self.selection = None;
         }
         ui.ctx().memory_mut(|m| {
             m.set_focus_lock_filter(
@@ -488,6 +526,7 @@ impl Terminal {
             cols: (area.width() / cell.x).floor().clamp(20., 400.) as u16,
         };
         if dimensions != self.dimensions {
+            self.selection = None;
             self.dimensions = dimensions;
             self.parser
                 .screen_mut()
@@ -496,35 +535,83 @@ impl Terminal {
         if focus.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll.abs() > 0.5 {
+                self.selection = None;
                 let offset = (self.parser.screen().scrollback() as i32
                     + (scroll / 4.).round() as i32)
                     .max(0) as usize;
                 self.parser.screen_mut().set_scrollback(offset);
             }
         }
-        if focus.has_focus() && self.running {
-            let events = ui.input(|i| i.events.clone());
-            for event in events {
-                let bytes = encode(
-                    &event,
-                    self.parser.screen().application_cursor(),
-                    self.parser.screen().bracketed_paste(),
-                );
-                if !bytes.is_empty() && self.input.len() + bytes.len() <= 64 * 1024 {
-                    self.input.extend(bytes);
-                    self.parser.screen_mut().set_scrollback(0);
-                }
+        if focus.drag_started_by(egui::PointerButton::Primary)
+            && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+        {
+            let anchor = selection::position(origin, area, cell, self.parser.screen());
+            self.selection = Some(Selection::new(self.parser.screen(), anchor));
+        }
+        if (focus.dragged_by(egui::PointerButton::Primary)
+            || focus.drag_stopped_by(egui::PointerButton::Primary))
+            && let Some(pointer) = focus.interact_pointer_pos()
+            && let Some(selection) = &mut self.selection
+        {
+            selection.end = selection::position(pointer, area, cell, &selection.screen);
+        }
+        if focus.drag_stopped_by(egui::PointerButton::Primary) && !self.has_selection() {
+            self.selection = None;
+        }
+        focus.context_menu(|ui| {
+            if ui
+                .add_enabled(self.has_selection(), egui::Button::new("Copy"))
+                .clicked()
+            {
+                self.copy(ui.ctx(), false);
+                ui.close();
+                focus.request_focus();
             }
+            if ui
+                .add_enabled(self.running, egui::Button::new("Paste"))
+                .clicked()
+            {
+                self.request_paste(ui.ctx(), terminal_id);
+                ui.close();
+                focus.request_focus();
+            }
+            if ui.button("Copy screen").clicked() {
+                self.copy(ui.ctx(), true);
+                ui.close();
+                focus.request_focus();
+            }
+        });
+        if focus.has_focus() {
+            let mut modifiers = clipboard::initial_modifiers(ui.ctx());
+            let events = ui.input(|i| i.events.clone());
+            for event in &events {
+                if let egui::Event::ModifiersChanged(current) = event {
+                    modifiers = *current;
+                }
+                self.handle_event(ui.ctx(), terminal_id, event, modifiers);
+            }
+            #[cfg(target_arch = "wasm32")]
+            clipboard::set_terminal_focus(
+                true,
+                &self
+                    .selection
+                    .as_ref()
+                    .map_or_else(String::new, Selection::text),
+            );
             ui.input_mut(|i| {
                 i.events.retain(|e| {
                     !matches!(
                         e,
-                        egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_)
+                        egui::Event::Key { .. }
+                            | egui::Event::Text(_)
+                            | egui::Event::Paste(_)
+                            | egui::Event::Copy
+                            | egui::Event::Cut
                     )
                 })
             });
         }
-        let screen = self.parser.screen();
+        let screen = self.displayed_screen();
         for row in 0..dimensions.rows {
             for col in 0..dimensions.cols {
                 let Some(c) = screen.cell(row, col) else {
@@ -546,6 +633,13 @@ impl Terminal {
                 if background != bg {
                     painter.rect_filled(bounds, 0., background);
                 }
+                if self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|s| s.contains(row, col))
+                {
+                    painter.rect_filled(bounds, 0., colors.accent.gamma_multiply(0.4));
+                }
                 if c.has_contents() {
                     painter.text(
                         pos,
@@ -563,7 +657,11 @@ impl Terminal {
                 }
             }
         }
-        if !screen.hide_cursor() && screen.scrollback() == 0 && self.running {
+        if self.selection.is_none()
+            && !screen.hide_cursor()
+            && screen.scrollback() == 0
+            && self.running
+        {
             let (row, col) = screen.cursor_position();
             let cursor = egui::Rect::from_min_size(
                 area.min + vec2(col as f32 * cell.x, row as f32 * cell.y),
@@ -579,17 +677,126 @@ impl Terminal {
     }
 }
 
+impl Terminal {
+    fn displayed_screen(&self) -> &vt100::Screen {
+        self.selection
+            .as_ref()
+            .map_or_else(|| self.parser.screen(), |s| &s.screen)
+    }
+
+    fn has_selection(&self) -> bool {
+        self.selection.as_ref().is_some_and(|s| s.anchor != s.end)
+    }
+
+    fn queue_event(&mut self, event: &egui::Event) {
+        if !self.running {
+            return;
+        }
+        let bytes = encode(
+            event,
+            self.parser.screen().application_cursor(),
+            self.parser.screen().bracketed_paste(),
+        );
+        if bytes.is_empty() {
+            return;
+        }
+        if self.input.len() + bytes.len() > MAX_QUEUED_INPUT {
+            self.clipboard_notice = "Input was not sent: the 1 MiB input queue is full. Wait for it to drain or paste a smaller block.".into();
+            return;
+        }
+        self.input.extend(bytes);
+        self.selection = None;
+        self.clipboard_notice.clear();
+        self.parser.screen_mut().set_scrollback(0);
+    }
+
+    fn handle_event(
+        &mut self,
+        ctx: &egui::Context,
+        id: TerminalId,
+        event: &egui::Event,
+        modifiers: egui::Modifiers,
+    ) {
+        use egui::{Event, Key};
+        match event {
+            Event::Copy | Event::Cut => {
+                if self.has_selection() {
+                    self.copy(ctx, false);
+                } else {
+                    // Native eframe replaces Ctrl+C/X with Copy/Cut. Browsers
+                    // deliver both the key and clipboard event, so only their
+                    // key event may send a control byte.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if modifiers.ctrl && !modifiers.shift && !modifiers.mac_cmd && !modifiers.alt {
+                        self.queue_event(&Event::Text(
+                            if matches!(event, Event::Copy) {
+                                "\x03"
+                            } else {
+                                "\x18"
+                            }
+                            .into(),
+                        ));
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = modifiers;
+                }
+            }
+            Event::Key {
+                key: Key::C,
+                pressed: true,
+                modifiers,
+                ..
+            } if !modifiers.alt
+                && (modifiers.ctrl || modifiers.mac_cmd)
+                && (self.has_selection() || modifiers.shift || modifiers.mac_cmd) =>
+            {
+                self.copy(ctx, false)
+            }
+            Event::Key {
+                key: Key::V,
+                pressed: true,
+                modifiers,
+                ..
+            } if !modifiers.alt && (modifiers.ctrl || modifiers.mac_cmd) => {
+                // Plain Ctrl/Cmd+V arrives separately as Event::Paste.
+                #[cfg(target_arch = "wasm32")]
+                if modifiers.ctrl && modifiers.shift {
+                    self.request_paste(ctx, id);
+                }
+            }
+            Event::Key {
+                key: Key::Insert,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.shift && !modifiers.ctrl && !modifiers.alt && !modifiers.mac_cmd => {
+                self.request_paste(ctx, id)
+            }
+            Event::Key {
+                key: Key::Insert,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.ctrl && !modifiers.alt => self.copy(ctx, false),
+            Event::Key {
+                key: Key::Escape,
+                pressed: true,
+                ..
+            } if self.has_selection() => self.selection = None,
+            _ => self.queue_event(event),
+        }
+    }
+}
+
 fn encode(event: &egui::Event, application_cursor: bool, bracketed_paste: bool) -> Vec<u8> {
     use egui::{Event, Key};
     match event {
-        // Native eframe consumes these shortcuts before emitting Key events.
-        #[cfg(not(target_arch = "wasm32"))]
-        Event::Copy => vec![3],
-        #[cfg(not(target_arch = "wasm32"))]
-        Event::Cut => vec![24],
         Event::Text(text) => text.as_bytes().to_vec(),
         Event::Paste(text) => {
-            let text = text.replace('\n', "\r");
+            let text = text.replace("\r\n", "\n").replace('\n', "\r");
+            if text.is_empty() {
+                return vec![];
+            }
             if bracketed_paste {
                 format!("\x1b[200~{text}\x1b[201~").into_bytes()
             } else {
@@ -602,6 +809,9 @@ fn encode(event: &egui::Event, application_cursor: bool, bracketed_paste: bool) 
             modifiers,
             ..
         } => {
+            if modifiers.mac_cmd {
+                return vec![];
+            }
             if modifiers.ctrl {
                 let name = key.name();
                 if name.len() == 1 && name.as_bytes()[0].is_ascii_alphabetic() {
@@ -898,8 +1108,7 @@ mod tests {
             encode(&key(egui::Key::C, egui::Modifiers::CTRL), false, false),
             b"\x03"
         );
-        #[cfg(not(target_arch = "wasm32"))]
-        assert_eq!(encode(&egui::Event::Copy, false, false), b"\x03");
+        assert!(encode(&egui::Event::Copy, false, false).is_empty());
         assert_eq!(
             encode(&key(egui::Key::ArrowUp, egui::Modifiers::NONE), true, false),
             b"\x1bOA"

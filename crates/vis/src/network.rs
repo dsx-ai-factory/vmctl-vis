@@ -402,39 +402,66 @@ impl Network {
             .min_scrolled_height(0.)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.set_min_width(720.);
-                let endpoint_width =
-                    ((ui.available_width() - 394. - 7. * ui.spacing().item_spacing.x) / 2.)
-                        .max(135.);
-                let widths = [84., 88., endpoint_width, endpoint_width, 64., 50., 48., 60.];
-                ui.horizontal(|ui| {
-                    for (title, width) in [
-                        "Time (UTC)",
-                        "Network",
-                        "Source",
-                        "Destination",
-                        "Protocol",
-                        "VNI",
-                        "Packets",
-                        "Bytes",
-                    ]
-                    .into_iter()
-                    .zip(widths)
-                    {
-                        ui.add_sized(
-                            [width, 18.],
-                            egui::Label::new(RichText::new(title).strong()).truncate(),
-                        );
-                    }
-                });
+                ui.set_min_width(780.);
+                let endpoint_width = ((ui.available_width() - 500.) / 2.).max(140.);
+                let widths = [
+                    108.,
+                    104.,
+                    endpoint_width,
+                    endpoint_width,
+                    80.,
+                    64.,
+                    64.,
+                    80.,
+                ];
+                let table_width = widths.iter().sum();
+                let (_, header) = ui.allocate_space(egui::vec2(table_width, 24.));
+                let mut x = header.left();
+                for (title, width) in [
+                    "Time (UTC)",
+                    "Network",
+                    "Source",
+                    "Destination",
+                    "Protocol",
+                    "VNI",
+                    "Packets",
+                    "Bytes",
+                ]
+                .into_iter()
+                .zip(widths)
+                {
+                    let cell = egui::Rect::from_min_size(
+                        egui::pos2(x, header.top()),
+                        egui::vec2(width, header.height()),
+                    );
+                    traffic_cell(ui, cell, RichText::new(title).strong());
+                    x += width;
+                }
                 ui.separator();
+                ui.spacing_mut().item_spacing.y = 0.;
                 egui::ScrollArea::vertical()
                     .id_salt("traffic_rows")
                     .min_scrolled_height(0.)
                     .auto_shrink([false, false])
-                    .show_rows(ui, 23., flows.len(), |ui, rows| {
+                    .show_rows(ui, 28., flows.len(), |ui, rows| {
                         for row in rows {
                             let f = flows[row];
+                            let (_, rect) = ui.allocate_space(egui::vec2(table_width, 28.));
+                            let response =
+                                ui.interact(rect, ui.id().with(f.id), egui::Sense::click());
+                            if response.clicked() {
+                                self.selected = Some(f.id);
+                            }
+                            let background = if self.selected == Some(f.id) {
+                                ui.visuals().selection.bg_fill
+                            } else if response.hovered() || response.has_focus() {
+                                ui.visuals().widgets.hovered.weak_bg_fill
+                            } else if row % 2 == 1 {
+                                colors.raised
+                            } else {
+                                colors.panel
+                            };
+                            ui.painter().rect_filled(rect, 0., background);
                             let ms = f.last_seen_ms;
                             let timestamp = format!(
                                 "{:02}:{:02}:{:02}.{:03}",
@@ -446,40 +473,61 @@ impl Network {
                             let values = [
                                 timestamp,
                                 f.network.clone(),
-                                endpoint(&f.source),
-                                endpoint(&f.destination),
+                                f.source.vm.clone().unwrap_or_else(|| endpoint(&f.source)),
+                                f.destination
+                                    .vm
+                                    .clone()
+                                    .unwrap_or_else(|| endpoint(&f.destination)),
                                 f.protocol.clone(),
                                 f.vni.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
                                 f.packets.to_string(),
                                 f.bytes.to_string(),
                             ];
-                            ui.horizontal(|ui| {
-                                for (column, (value, width)) in
-                                    values.into_iter().zip(widths).enumerate()
-                                {
-                                    let text = RichText::new(&value).monospace().size(11.).color(
-                                        if column == 5 {
-                                            traffic_color(colors, &f.network, f.vni)
-                                        } else {
-                                            colors.text
-                                        },
-                                    );
-                                    let response = ui.add_sized(
-                                        [width, 21.],
-                                        egui::Button::selectable(self.selected == Some(f.id), text)
-                                            .frame(false)
-                                            .truncate(),
-                                    );
-                                    if response.clicked() {
-                                        self.selected = Some(f.id);
-                                    }
-                                    response.on_hover_text(&value);
-                                }
-                            });
+                            let mut x = rect.left();
+                            for (column, (value, width)) in
+                                values.into_iter().zip(widths).enumerate()
+                            {
+                                let text = RichText::new(&value).monospace().size(12.).color(
+                                    if column == 5 {
+                                        traffic_color(colors, &f.network, f.vni)
+                                    } else {
+                                        colors.text
+                                    },
+                                );
+                                let cell = egui::Rect::from_min_size(
+                                    egui::pos2(x, rect.top()),
+                                    egui::vec2(width, rect.height()),
+                                );
+                                let tooltip = match column {
+                                    2 => format!("{}\nMAC: {}", endpoint(&f.source), f.source.mac),
+                                    3 => format!(
+                                        "{}\nMAC: {}",
+                                        endpoint(&f.destination),
+                                        f.destination.mac
+                                    ),
+                                    _ => value,
+                                };
+                                traffic_cell(ui, cell, text).on_hover_text(tooltip);
+                                x += width;
+                            }
                         }
                     });
             });
     }
+}
+fn traffic_cell(ui: &mut egui::Ui, rect: egui::Rect, text: RichText) -> egui::Response {
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(egui::vec2(8., 0.)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    )
+    .add(
+        egui::Label::new(text)
+            .halign(egui::Align::Min)
+            .selectable(false)
+            .truncate()
+            .show_tooltip_when_elided(false),
+    )
 }
 fn endpoint(e: &NetworkEndpoint) -> String {
     let address = match (&e.ip, e.port) {

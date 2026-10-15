@@ -350,7 +350,7 @@ requests and saves screenshots/downloads in `artifacts/web-check/`. Use
 `--browser /path/to/chromium` to reuse an installed browser. Unit/regression
 checks remain `cargo test --workspace` and `just web-check`.
 
-`just web`, `just run`, and the example shortcuts use optimized builds for
+`just web` and `just run` use optimized builds for
 interactive performance. Use `just web-dev` or `just run-dev` for unoptimized
 debugging builds; the browser renderer also performs synchronous WebGL error
 checks in debug mode. Direct Cargo runs still need `--release`. See
@@ -362,25 +362,35 @@ NICo/DPF pan/zoom investigation.
 With `just` installed, run these commands from this checkout:
 
 ```sh
-just                    # list available targets
-just build              # build the workspace (or: just build --release)
-just clean              # remove Cargo build outputs
-just demo               # bundled synthetic example
-just netris             # large bundled NICo/DPF topology from the Netris branch
-just netris-controllers # smaller NICo/Netris controllers and switches (4 VMs)
+just                       # list available targets
+just build                 # build the workspace (or: just build --release)
+just clean                 # remove Cargo build outputs
 just run /path/to/stack.yaml # desktop app
 just web /path/to/stack.yaml # browser app + backend
 ```
 
-The run targets build automatically and forward extra arguments to the editor,
-for example `just netris --dump` or `just demo --quit-after 5`.
+These targets build automatically. `just run` forwards extra arguments to the
+desktop app; `just web` forwards them to the backend.
 
-`just nico-dpf` is an alias for `just netris`. The large example is bundled in
+Open the large bundled NICo/DPF topology with either command:
+
+```sh
+just run examples/nico-netris/nico-dpf.yaml --editor # desktop editor
+just web examples/nico-netris/nico-dpf.yaml          # browser app + backend
+```
+
+For the browser, open the printed Launcher URL, then choose **Open in editor**.
+Use `examples/demo.yaml` for the synthetic example or
+`examples/nico-netris/controllers.yaml` for the smaller four-VM controller and
+switch example. Additional desktop flags work the same way, for example
+`just run examples/demo.yaml --quit-after 5`.
+
+The large example is bundled in
 [`examples/nico-netris/nico-dpf.yaml`](examples/nico-netris/nico-dpf.yaml), copied
 from `examples/nico-local/vm.yaml` at vmctl's Netris branch commit `976cb198`.
 Viewing it requires no neighboring checkout. Build and firmware paths are
 preserved from upstream; vmctl validation and YAML export require those assets.
-These targets open stack files in the editor; they do not deploy VMs.
+Opening a stack with these commands does not deploy VMs.
 
 ## Editor workflow
 

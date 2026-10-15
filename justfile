@@ -28,20 +28,6 @@ backend *args:
 editor *args:
     cargo run --release --bin vmctl-viz -- --editor "$@"
 
-# Open the bundled synthetic example.
-demo *args:
-    cargo run --release --bin vmctl-viz -- examples/demo.yaml "$@"
-
-# Open the large bundled NICo/DPF topology from the Netris branch.
-netris *args:
-    cargo run --release --bin vmctl-viz -- examples/nico-netris/nico-dpf.yaml "$@"
-
-# Open the smaller NICo/Netris controller and switch example.
-netris-controllers *args:
-    cargo run --release --bin vmctl-viz -- examples/nico-netris/controllers.yaml "$@"
-
-alias nico-dpf := netris
-
 # Install the browser target and current Trunk packaging tool.
 web-setup:
     rustup target add wasm32-unknown-unknown

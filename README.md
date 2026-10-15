@@ -6,12 +6,12 @@ The same egui UI runs natively with wgpu and in the browser as WebAssembly.
 
 ## Launcher prototype
 
-Desktop starts an embedded local backend automatically:
+Desktop opens the editor and starts an embedded local backend automatically:
 
 ```sh
 cargo run -- /path/to/vm.yaml
 cargo run --                         # discover existing deployments
-cargo run -- --editor --demo         # go directly to the editor
+cargo run -- --demo                  # edit a synthetic example
 ```
 
 For the browser, run the backend on the host that owns the VMs:
@@ -36,11 +36,12 @@ To run them independently, use `just backend` and `just web-ui` (optimized) or
 `just web-ui-dev` in separate terminals. These frontend-only targets accept
 Trunk flags. A static deployment can use the
 **Connection…** dialog; allow its exact origin with `--allow-origin URL`.
-`?editor` opens the editor directly. Include the connection token fragment to
-use live controls, or omit it for an offline editor.
+The browser opens the editor directly. Include the connection token fragment to
+use live controls, or omit it for an offline editor. Select a discovered manifest
+from **Open live stack** in the toolbar.
 
-- **Add / live connect** takes a manifest path **on the backend host**. Registering
-  a file only adds it to the library; it does not run Up.
+- **Live connect** registers the editor's saved manifest **on the backend host**.
+  Registering a file only adds it to the library; it does not run Up.
 - Stacks started with `vm stack up -f vm.yaml` in a terminal are discovered
   automatically through `vm stack list`. Opening their original manifest joins
   the same entry, matches stack ownership, and starts observation without
@@ -53,22 +54,20 @@ use live controls, or omit it for an offline editor.
   Each action shows its effect before it is submitted. Up may restart changed
   guests. Actions use the saved host manifest, including relative assets and
   the backend's environment; editor drafts are never implicitly deployed.
-- The resource table observes VMs, networks, native devices, and volumes.
+- The editor overlays live state on VMs, networks, native devices, and volumes.
   VM health is cached vmctl health, not an active guest probe. Networks marked
   **present** are inventory observations, not a claim of connectivity. Legacy
   image declarations appear as **unknown**; the image cache is not observed.
-  Resources owned by the stack but omitted from its manifest remain visible.
 - The backend refreshes after each operation and otherwise waits two seconds
   between observation passes. Clients poll its cached snapshot once a second.
   Errors are surfaced as warnings/unknown state; an unreachable or stale backend
   disables actions. Activity shows the latest operation and live command output
   (bounded to the last 64 KiB).
-- Missing manifests do not prevent observing existing resources or named Down.
-  Up, Stop, Restart, and opening the topology/editor need a readable compatible
-  manifest. vmctl's manifest status also identifies edits since the last Up.
-  **Open in editor** reads the host file without changing it.
+- **Open live stack** reads the host file without changing it and requires a
+  readable compatible manifest. vmctl's manifest status also identifies edits
+  since the last Up.
 
-The editor also provides a single workspace for editing and operating a stack:
+The editor provides a single workspace for editing and operating a stack:
 
 - The top toolbar has **Up / Stop / Restart / Down**, connection settings, and
   **Open live stack**. The export path is in the **Export YAML…** dialog.
@@ -190,7 +189,6 @@ cargo clippy --workspace --all-targets -- -D warnings
 just web-check
 just web-build
 python3 scripts/test_run_web.py      # supervisor signals and startup failures
-uv run scripts/check_launcher.py     # controlled CLI fixture; no real VM mutations
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
 uv run scripts/check_docking.py      # redocking, split shells, focus, maximize, and capture
@@ -283,7 +281,7 @@ Rust 1.95+ and a native graphics/display environment are required. Loading,
 editing, and drawing work without `vm` installed. **Validate** and **Export YAML**
 require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
 to choose one. Editing alone does not deploy resources; use the editor toolbar
-or the Stacks view to operate on the saved host manifest.
+to operate on the saved host manifest.
 
 ## Browser editor (WebAssembly)
 
@@ -375,11 +373,12 @@ desktop app; `just web` forwards them to the backend.
 Open the large bundled NICo/DPF topology with either command:
 
 ```sh
-just run examples/nico-fabric/nico-dpf.yaml --editor # desktop editor
+just run examples/nico-fabric/nico-dpf.yaml          # desktop editor
 just web examples/nico-fabric/nico-dpf.yaml          # browser app + backend
 ```
 
-For the browser, open the printed Launcher URL, then choose **Open in editor**.
+For the browser, open the printed Launcher URL, then select the manifest from
+**Open live stack**.
 Use `examples/demo.yaml` for the synthetic example or
 `examples/nico-fabric/controllers.yaml` for the smaller four-VM controller and
 switch example. Additional desktop flags work the same way, for example

@@ -27,7 +27,6 @@ pub fn run(
     deadline: Duration,
     quit_after: Option<Duration>,
     connection: (String, String),
-    editor: bool,
     lifecycle: NativeLifecycle,
 ) -> Result<()> {
     #[cfg(feature = "profile")]
@@ -55,7 +54,6 @@ pub fn run(
             app.deadline = deadline;
             app.quit_after = quit_after;
             app.launcher.connect(connection.0, connection.1);
-            app.show_launcher = !editor;
             app.lifecycle = lifecycle;
             Ok(Box::new(app))
         }),

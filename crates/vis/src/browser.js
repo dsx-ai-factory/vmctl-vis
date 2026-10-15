@@ -52,5 +52,5 @@ export function launcherConnection() {
         window.history.replaceState(null, "", url);
     }
     const endpoint = connection.get("backend") || (url.port === "8080" ? "http://127.0.0.1:8787" : url.origin);
-    return JSON.stringify([endpoint, token, url.searchParams.has("editor")]);
+    return JSON.stringify([endpoint, token]);
 }

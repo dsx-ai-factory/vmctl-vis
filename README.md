@@ -35,10 +35,10 @@ An existing backend is never adopted or stopped; a port conflict fails startup.
 To run them independently, use `just backend` and `just web-ui` (optimized) or
 `just web-ui-dev` in separate terminals. These frontend-only targets accept
 Trunk flags. A static deployment can use the
-**Connection…** dialog; allow its exact origin with `--allow-origin URL`.
+top-right connection indicator; allow its exact origin with `--allow-origin URL`.
 The browser opens the editor directly. Include the connection token fragment to
 use live controls, or omit it for an offline editor. Select a discovered manifest
-from **Open live stack** in the toolbar.
+from **File → Open live stack**.
 
 - **Live connect** registers the editor's saved manifest **on the backend host**.
   Registering a file only adds it to the library; it does not run Up.
@@ -69,10 +69,15 @@ from **Open live stack** in the toolbar.
 
 The editor provides a single workspace for editing and operating a stack:
 
-- The top toolbar has **Up / Stop / Restart / Down**, connection settings, and
-  **Open live stack**. The export path is in the **Export YAML…** dialog.
+- The compact top bar keeps **Up** visible, with **Stop / Restart / Down** in
+  its adjacent dropdown. **File** contains **Open live stack**, YAML export,
+  and file commands; **Edit** contains Undo/Redo; **View** contains panels,
+  layout reset, and the color theme. The connection indicator opens backend
+  settings and shows connection errors on hover. Long stack names truncate
+  with the full name and source path on hover. **Draft** marks unexported edits.
+  The export path is in the **Export YAML…** dialog.
   Native manifests automatically match an existing deployment by name and
-  source path. **Live connect** registers an unapplied saved host manifest.
+  source path. **File → Live connect** registers an unapplied saved host manifest.
 - Connected resources show a compact status dot in each single-line tree row
   and state labels in the graph, including network bands. Hover for details;
   lost connections show **stale**.
@@ -90,7 +95,7 @@ The editor provides a single workspace for editing and operating a stack:
   panel inside the application, whose tab can be dragged back into the workspace.
 - Double-click a tab (or right-click it and choose **Maximize panel**) to fill
   the workspace. **Restore layout** returns to the previous arrangement.
-  **Panels** reopens hidden panels and provides **Reset layout**. Panel positions,
+  **View** reopens hidden panels and provides **Reset layout**. Panel positions,
   sizes, and tab groups are saved in desktop/browser storage; live sessions
   and temporary maximization are not restored on application restart.
 - **Activity** shows the latest stack or VM operation. **Terminal** shows the
@@ -309,13 +314,13 @@ Without `just`, run `rustup target add wasm32-unknown-unknown`,
 Cargo lockfile is used by the build; native process and filesystem dependencies
 are excluded from the browser target.
 
-- Drop one `.yaml` / `.yml` stack onto the editor, or use **Open YAML…**.
+- Drop one `.yaml` / `.yml` stack onto the editor, or use **File → Open YAML…**.
   Files are read locally and never uploaded to a server. UTF-8 files up to
   16 MiB are supported. Invalid input leaves the current document intact.
 - Edit, arrange, focus, filter, undo, and switch themes as in the native editor.
   Opening a new stack resets its layout and selection. Unexported edits prompt
   you to download, keep editing, or discard before replacing the document.
-- **Download YAML** (Ctrl/Cmd+S) downloads the current draft. **Topology JSON**
+- **File → Download YAML** (Ctrl/Cmd+S) downloads the current draft. **File → Topology JSON**
   downloads the complete topology. **Export diagram…** downloads SVG, PNG, or
   Mermaid; SVG/PNG preserve the current layout, visibility, focus, and theme.
   Browser download settings control the save location.
@@ -378,7 +383,7 @@ just web examples/nico-fabric/nico-dpf.yaml          # browser app + backend
 ```
 
 For the browser, open the printed Launcher URL, then select the manifest from
-**Open live stack**.
+**File → Open live stack**.
 Use `examples/demo.yaml` for the synthetic example or
 `examples/nico-fabric/controllers.yaml` for the smaller four-VM controller and
 switch example. Additional desktop flags work the same way, for example
@@ -393,7 +398,7 @@ Opening a stack with these commands does not deploy VMs.
 
 ## Editor workflow
 
-- Use **Light mode / Dark mode** at the top right to switch between warm ivory
+- Use **View → Light mode / Dark mode** to switch between warm ivory
   and charcoal [Gruvbox-inspired](https://github.com/morhetz/gruvbox) palettes.
   Text, controls, and topology colors adapt together, with stronger borders and
   accents adjusted for contrast. The editor remembers your choice on restart.

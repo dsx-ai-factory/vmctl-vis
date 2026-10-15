@@ -93,11 +93,17 @@ try:
             page.dispatch_event("#vmctl-canvas", "drop", {"dataTransfer": data})
             page.wait_for_timeout(400)
 
+        def download_yaml(name):
+            page.keyboard.press("Control+s")
+            page.wait_for_timeout(200)
+            page.screenshot(path=str(OUT / "yaml-export-dialog.png"))
+            return download_at(53, 124, name)
+
+        def download_json(name):
+            click(80, 20)  # File
+            return download_at(130, 170, name)  # Topology JSON
+
         def download_at(x, y, name):
-            if (x, y) == (1315, 23):
-                click(x, y)
-                page.screenshot(path=str(OUT / "yaml-export-dialog.png"))
-                x, y = 53, 124
             with page.expect_download(timeout=15000) as result:
                 click(x, y)
             d = result.value
@@ -114,38 +120,39 @@ try:
         page.screenshot(path=str(OUT / "before-open.png"))
         # Exercise the actual file chooser, not a JS import hook.
         with page.expect_file_chooser() as chooser:
-            click(1085, 23)
+            click(80, 20)
+            click(120, 52)
             page.screenshot(path=str(OUT / "after-open.png"))
         chooser.value.set_files(ROOT / "examples/demo.yaml")
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / "imported.png"))
-        y = download_at(1315, 23, "demo.edited.yaml")
+        y = download_yaml("demo.edited.yaml")
         assert b"name: lab" in y
-        t = json.loads(download_at(1190, 23, "demo.json"))
+        t = json.loads(download_json("demo.json"))
         assert len(t["nodes"]) == 12 and len(t["edges"]) == 15
         # Invalid imports must preserve the existing graph/document.
         drop("broken.yaml", "vms: [")
         page.screenshot(path=str(OUT / "invalid.png"))
-        assert json.loads(download_at(1190, 23, "after-invalid.json")) == t
+        assert json.loads(download_json("after-invalid.json")) == t
         # Modal geometry for diagram export.
-        click(682, 119)
+        click(590, 90)
         page.screenshot(path=str(OUT / "export-dialog.png"))
         svg = download_at(75, 187, "demo.svg")
         assert b"<svg" in svg and b"<text" not in svg
-        click(682, 119)
+        click(590, 90)
         click(120, 70)
         click(105, 132)
         page.screenshot(path=str(OUT / "png-dialog.png"))
         png = download_at(75, 213, "demo.png")
         assert png.startswith(b"\x89PNG\r\n\x1a\n")
-        click(682, 119)
+        click(590, 90)
         click(120, 70)
         click(105, 163)
         page.screenshot(path=str(OUT / "mermaid-dialog.png"))
         mmd = download_at(75, 187, "demo.mmd")
         assert b"flowchart" in mmd
         # Edit the stack name, then try replacing the dirty document.
-        click(1330, 197)
+        click(1330, 180)
         page.keyboard.press("Control+a")
         page.keyboard.type("browser-edited")
         page.keyboard.press("Tab")
@@ -156,7 +163,7 @@ try:
         page.screenshot(path=str(OUT / "unsaved.png"))
         click(505, 506)  # Keep editing.
         # It must retain the edit and not silently replace it with the dropped stack.
-        edited = json.loads(download_at(1190, 23, "kept.json"))
+        edited = json.loads(download_json("kept.json"))
         assert edited["name"] == "browser-edited"
         assert len(edited["nodes"]) == len(t["nodes"])
         assert len(edited["edges"]) == len(t["edges"])
@@ -164,13 +171,13 @@ try:
         # update must also handle both keyboard history paths.
         page.keyboard.press("Control+z")
         page.wait_for_timeout(200)
-        undone = json.loads(download_at(1190, 23, "undone.json"))
+        undone = json.loads(download_json("undone.json"))
         assert undone["name"] == "browser-edite"  # One keystroke is one edit.
         assert len(undone["nodes"]) == len(t["nodes"])
         assert len(undone["edges"]) == len(t["edges"])
         page.keyboard.press("Control+y")
         page.wait_for_timeout(200)
-        assert json.loads(download_at(1190, 23, "redone.json")) == edited
+        assert json.loads(download_json("redone.json")) == edited
         drop(
             "controllers.yaml",
             (ROOT / "examples/nico-fabric/controllers.yaml").read_text(),
@@ -178,10 +185,10 @@ try:
         saved = download_at(640, 506, "before-replace.yaml")
         assert b"name: browser-edited" in saved
         page.wait_for_timeout(500)
-        controller = json.loads(download_at(1190, 23, "controllers.json"))
+        controller = json.loads(download_json("controllers.json"))
         assert controller["name"] == "nico-fabric-demo-controllers"
         drop("nico-dpf.yaml", (ROOT / "examples/nico-fabric/nico-dpf.yaml").read_text())
-        large = json.loads(download_at(1190, 23, "nico-dpf.json"))
+        large = json.loads(download_json("nico-dpf.json"))
         assert len(large["nodes"]) > len(controller["nodes"])
         page.screenshot(path=str(OUT / "large-stack.png"))
         print("large topology", len(large["nodes"]), len(large["edges"]))

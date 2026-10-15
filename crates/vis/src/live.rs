@@ -277,48 +277,133 @@ impl EditorLive {
     pub fn terminal_has_focus(&self, ctx: &egui::Context) -> bool {
         self.terminal.has_focus(ctx)
     }
-    pub fn toolbar(
+    pub fn stack_picker(
         &mut self,
         ui: &mut egui::Ui,
         launcher: &mut Launcher,
         doc: &Document,
         state: &State,
     ) {
-        ui.horizontal_wrapped(|ui| {
-            for action in [Action::Up, Action::Stop, Action::Restart, Action::Down] {
-                let available = state.enabled && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.manifest_error.is_none() || action == Action::Down && s.discovered);
-                if ui.add_enabled(available, egui::Button::new(action.label()).min_size(egui::vec2(64., 28.))).on_hover_text("Operate on the saved stack manifest on the backend host").clicked() {
-                    let stack = state.stack.as_ref().unwrap();
-                    self.confirm = Some(Operation { stack: stack.id.clone(), name: stack.name.clone(), resource: None, action });
+        ui.menu_button("Open live stack", |ui| {
+            if let Some(snapshot) = launcher.snapshot().cloned() {
+                if snapshot.stacks.is_empty() {
+                    ui.label("No stacks found on this backend.");
                 }
-            }
-            ui.separator();
-            if let Some(stack) = &state.stack {
-                badge(ui, if state.fresh { &stack.state } else { "stale" });
-                if doc.dirty() { ui.label(RichText::new("Draft changed · controls use saved manifest").small().color(Palette::of(ui).warning)); }
-            } else {
-                ui.label(RichText::new("Offline document").small());
-                if let Some(path) = &doc.source
-                    && ui.add_enabled(state.fresh && self.pending.is_none(), egui::Button::new("Live connect")).on_hover_text("Register this saved manifest on the backend host; no resources are started.").clicked() {
-                    self.pending = Some(launcher.client().request(ui.ctx(), "/stacks", Some(serde_json::json!({"path":path}))));
-                }
-            }
-            ui.menu_button("Open live stack", |ui| {
-                if let Some(snapshot) = launcher.snapshot().cloned() {
-                    for stack in snapshot.stacks {
-                        if ui.add_enabled(!doc.dirty() && state.fresh, egui::Button::new(&stack.name)).on_hover_text("Open this backend manifest in the editor").clicked() {
-                            launcher.open_manifest(ui.ctx(), &stack.id); ui.close();
-                        }
+                for stack in snapshot.stacks {
+                    if ui
+                        .add_enabled(!doc.dirty() && state.fresh, egui::Button::new(&stack.name))
+                        .on_hover_text("Open this backend manifest in the editor")
+                        .clicked()
+                    {
+                        launcher.open_manifest(ui.ctx(), &stack.id);
+                        ui.close();
                     }
-                    if doc.dirty() { ui.label("Export your draft before replacing this document."); }
-                } else { ui.label("Connect to a backend to see its stacks."); }
-            });
-            if ui.button("Connection…").clicked() { launcher.open_connection(); }
-            ui.separator();
-            for panel in [Panel::Activity, Panel::Terminals, Panel::Network] {
-                if ui.button(panel.title()).clicked() { self.requested_panel = Some(panel); }
+                }
+                if doc.dirty() {
+                    ui.label("Export your draft before replacing this document.");
+                }
+            } else {
+                ui.label("Connect to a backend to see its stacks.");
             }
         });
+        if state.stack.is_none()
+            && let Some(path) = &doc.source
+            && ui
+                .add_enabled(
+                    state.fresh && self.pending.is_none(),
+                    egui::Button::new("Live connect"),
+                )
+                .on_hover_text(
+                    "Register this saved manifest on the backend host; no resources are started.",
+                )
+                .clicked()
+        {
+            self.pending = Some(launcher.client().request(
+                ui.ctx(),
+                "/stacks",
+                Some(serde_json::json!({"path":path})),
+            ));
+            ui.close();
+        }
+    }
+
+    pub fn stack_actions(&mut self, ui: &mut egui::Ui, doc: &Document, state: &State) {
+        // Rendered in a right-to-left group so the primary action sits before its menu.
+        let (response, _) = egui::containers::menu::MenuButton::from_button(
+            egui::Button::new("")
+                .min_size(egui::vec2(26.0, 28.0))
+                .fill(Palette::of(ui).raised),
+        )
+        .ui(ui, |ui| {
+            ui.set_min_width(200.0);
+            ui.strong("Stack actions");
+            ui.label(RichText::new("Uses the saved host manifest").small());
+            if doc.dirty() {
+                ui.colored_label(Palette::of(ui).warning, "Draft changes are not deployed.");
+            }
+            ui.separator();
+            for action in [Action::Stop, Action::Restart, Action::Down] {
+                if action == Action::Down {
+                    ui.separator();
+                }
+                self.action_button(ui, state, action, false);
+            }
+        });
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "Stack actions")
+        });
+        let center = response.rect.center();
+        ui.painter().add(egui::Shape::line(
+            vec![
+                center + egui::vec2(-4.0, -2.0),
+                center + egui::vec2(0.0, 2.0),
+                center + egui::vec2(4.0, -2.0),
+            ],
+            egui::Stroke::new(1.5, Palette::of(ui).text),
+        ));
+        response.on_hover_text("More stack actions: Stop, Restart, Down");
+        self.action_button(ui, state, Action::Up, true);
+    }
+
+    fn action_button(&mut self, ui: &mut egui::Ui, state: &State, action: Action, primary: bool) {
+        let available = state.enabled
+            && self.pending.is_none()
+            && state.stack.as_ref().is_some_and(|s| {
+                s.manifest_error.is_none() || action == Action::Down && s.discovered
+            });
+        let colors = Palette::of(ui);
+        let button = if primary {
+            egui::Button::new(RichText::new("▶ Up").strong().color(colors.on_accent))
+                .fill(colors.accent)
+                .min_size(egui::vec2(64.0, 28.0))
+        } else if action == Action::Down {
+            egui::Button::new(RichText::new("Down…").color(colors.red))
+        } else {
+            egui::Button::new(format!("{}…", action.label()))
+        };
+        let hint = if state.stack.is_none() {
+            "Open a live stack or register the saved manifest from File → Live connect."
+        } else if !state.fresh {
+            "The backend is stale or unavailable. Reconnect before running stack actions."
+        } else if !state.enabled || self.pending.is_some() {
+            "Wait for the current operation to finish."
+        } else {
+            "Review this action before running it on the saved host manifest. Draft changes are not deployed."
+        };
+        if ui
+            .add_enabled(available, button)
+            .on_hover_text(hint)
+            .clicked()
+        {
+            let stack = state.stack.as_ref().unwrap();
+            self.confirm = Some(Operation {
+                stack: stack.id.clone(),
+                name: stack.name.clone(),
+                resource: None,
+                action,
+            });
+            ui.close();
+        }
     }
     pub fn command(
         &mut self,

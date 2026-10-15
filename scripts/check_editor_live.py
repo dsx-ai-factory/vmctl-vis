@@ -58,9 +58,11 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
             browser = p.chromium.launch(executable_path=args.browser, args=["--enable-unsafe-swiftshader"])
             page = browser.new_page(viewport={"width":1500,"height":960})
             errors, mutations, output = [], [], bytearray()
+            opened_manifests = []
             shells, shell_output = {}, {}
             page.on("pageerror", lambda e: errors.append(str(e)))
             def response(r):
+                if r.url.endswith("/manifest") and r.ok: opened_manifests.append(r.json())
                 if r.request.method == "POST": mutations.append((r.url, r.status, r.request.post_data))
                 if r.request.method == "POST" and r.url.endswith("/terminals") and r.ok:
                     shells[json.loads(r.request.post_data)["name"]] = r.json()["id"]
@@ -75,16 +77,18 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 page.mouse.click(x, y)
                 page.wait_for_timeout(300)
             # Open the live manifest directly from the editor toolbar.
-            click(446, 63)
+            click(80, 20)
+            click(140, 78)
             page.screenshot(path=str(OUT / "open-live-menu.png"))
-            click(411, 91)
+            click(323, 78)
             page.wait_for_timeout(1500)
             page.screenshot(path=str(OUT / "editor.png"))
+            assert opened_manifests, "File → Open live stack did not load a manifest"
             assert not (fixture / "actions").exists()
             if not args.capture_only:
-                click(50, 285)
+                click(50, 233)
                 page.screenshot(path=str(OUT / "resource-menu.png"))
-                click(65, 361)
+                click(65, 309)
                 page.screenshot(path=str(OUT / "confirm-resource-down.png"))
                 click(680, 506)
                 until(lambda s: any(r["name"] == "app" and r["state"] == "stopped" for r in s["stacks"][0]["resources"]) and s["stacks"][0]["job"]["state"] == "succeeded")
@@ -93,14 +97,14 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 page.screenshot(path=str(OUT / "resource-stopped.png"))
                 assert json.loads((fixture / "actions").read_text().splitlines()[-1]) == ["stop", "fixture-app-id"]
                 # Bring it back with its row menu, then restart just that VM.
-                click(50, 285)
-                click(65, 336)
+                click(50, 233)
+                click(65, 284)
                 page.screenshot(path=str(OUT / "confirm-resource-up.png"))
                 click(710, 506)
                 until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
-                click(50, 285)
-                click(65, 386)
+                click(50, 233)
+                click(65, 334)
                 page.screenshot(path=str(OUT / "confirm-resource-restart.png"))
                 click(735, 506)
                 until(lambda s: s["stacks"][0]["job"]["action"] == "restart" and s["stacks"][0]["job"]["state"] == "succeeded")
@@ -108,12 +112,14 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 assert actions == [["stop","fixture-app-id"],["start","fixture-app-id"],["stop","fixture-app-id"],["start","fixture-app-id"]], actions
                 page.wait_for_timeout(1600)
                 # Stack controls remain in the editor and use the saved manifest.
-                click(111, 63)
+                click(1368, 20)
+                click(1320, 100)
                 page.screenshot(path=str(OUT / "confirm-stack-stop.png"))
                 click(710, 506)
                 until(lambda s: s["stacks"][0]["state"] == "stopped" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
-                click(183, 63)
+                click(1368, 20)
+                click(1320, 127)
                 page.screenshot(path=str(OUT / "confirm-stack-restart.png"))
                 click(755, 520)
                 until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["state"] == "succeeded")
@@ -125,7 +131,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                         if text in shell_output.get(shells.get(vm), b""): return
                         page.wait_for_timeout(100)
                     raise AssertionError((vm, shell_output))
-                for y, name in [(285, "app"), (309, "worker")]:
+                for y, name in [(233, "app"), (257, "worker")]:
                     click(100, y)
                     terminal_text(b"Fixture shell ready", name)
                     click(600, 820)
@@ -133,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                     page.keyboard.press("Enter")
                     terminal_text(("fixture:hello " + name).encode(), name)
                 app_session = shells["app"]
-                click(100, 285)
+                click(100, 233)
                 click(600, 820)
                 page.keyboard.press("Control+c")
                 terminal_text(b"^C", "app")
@@ -142,9 +148,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 assert sum(url.endswith("/terminals") for url, _, _ in mutations) == 2
                 page.screenshot(path=str(OUT / "terminal-connected.png"))
                 # Close uses the session controls, independently of hiding tabs.
-                click(1031, 753)
-                click(100, 309)
-                click(1031, 753)
+                click(1031, 739)
+                click(100, 257)
+                click(1031, 739)
                 page.wait_for_timeout(500)
                 assert sum(url.endswith("/close") for url, _, _ in mutations) == 2
                 assert all(status == 200 for _, status, _ in mutations), mutations

@@ -13,6 +13,7 @@ mod properties;
 mod resources;
 mod terminal;
 mod theme;
+mod toolbar;
 mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeLifecycle, run};
@@ -476,87 +477,7 @@ impl eframe::App for App {
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
         self.graph.traffic = self.live.network.traffic(ui.ctx());
-        egui::Panel::top("header").show(ui, |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("vmctl").size(18.0).strong());
-                ui.separator();
-                ui.label(
-                    RichText::new(format!(
-                        "{}{}",
-                        self.doc.name(),
-                        if self.doc.dirty() { " *" } else { "" }
-                    ))
-                    .size(16.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (label, next_theme) = match self.theme {
-                        egui::Theme::Dark => ("Light mode", egui::Theme::Light),
-                        egui::Theme::Light => ("Dark mode", egui::Theme::Dark),
-                    };
-                    if ui
-                        .add(egui::Button::new(label).min_size(egui::vec2(100.0, 26.0)))
-                        .clicked()
-                    {
-                        self.theme = next_theme;
-                        ui.ctx().set_theme(next_theme);
-                        ui.ctx().request_discard("color theme changed");
-                    }
-                    ui.separator();
-                    if ui
-                        .add_enabled(
-                            self.pending.is_none(),
-                            egui::Button::new(
-                                RichText::new(if cfg!(target_arch = "wasm32") { "Download YAML…" } else { "Export YAML…" })
-                                    .color(colors.on_accent)
-                                    .strong(),
-                            )
-                            .fill(colors.accent),
-                        )
-                        .on_hover_text(if cfg!(target_arch = "wasm32") {
-                            "Download the current draft. Validate it with vmctl before deployment."
-                        } else {
-                            "Validate and write a new YAML file. Existing files are not overwritten."
-                        })
-                        .clicked()
-                    {
-                        self.yaml_export_open = true;
-                    }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    if ui
-                        .add_enabled(self.pending.is_none(), egui::Button::new("Validate"))
-                        .clicked()
-                    {
-                        self.start_work(false);
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    self.browser_buttons(ui);
-                    if ui
-                        .add_enabled(self.doc.can_redo(), egui::Button::new("Redo"))
-                        .clicked()
-                    {
-                        self.doc.redo();
-                        t = manifest::topology(&self.doc);
-                    }
-                    if ui
-                        .add_enabled(self.doc.can_undo(), egui::Button::new("Undo"))
-                        .clicked()
-                    {
-                        self.doc.undo();
-                        t = manifest::topology(&self.doc);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                self.live.toolbar(ui, &mut self.launcher, &self.doc, &live_state);
-                self.workspace.menu(ui);
-            });
-            if !self.launcher.connection_error().is_empty() {
-                ui.colored_label(colors.warning, self.launcher.connection_error());
-            }
-            ui.add_space(6.0);
-        });
+        self.toolbar(ui, &mut t, &live_state);
         if !self.status.is_empty() || !t.diagnostics.is_empty() {
             egui::Panel::bottom("footer").show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {

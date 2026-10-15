@@ -111,21 +111,18 @@ impl Workspace {
         }
     }
 
-    pub fn menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Panels", |ui| {
-            for panel in Panel::TOOLS {
-                if ui.button(panel.title()).clicked() {
-                    self.open(panel);
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui.button("Reset layout").clicked() {
-                *self = Self::default();
+    pub fn menu_contents(&mut self, ui: &mut egui::Ui) {
+        for panel in Panel::TOOLS {
+            if ui.button(panel.title()).clicked() {
+                self.open(panel);
                 ui.close();
             }
-            ui.label("Drag tabs to dock. Double-click a tab to maximize.");
-        });
+        }
+        ui.separator();
+        if ui.button("Reset layout").clicked() {
+            *self = Self::default();
+            ui.close();
+        }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, mut content: impl FnMut(&mut egui::Ui, &Panel)) {
@@ -148,7 +145,7 @@ impl Workspace {
         }
         if self.dock.iter_all_tabs().next().is_none() {
             ui.centered_and_justified(|ui| {
-                ui.label("Open a panel from the Panels menu, or choose Reset layout.");
+                ui.label("Open a panel from the View menu, or choose Reset layout.");
             });
             return;
         }

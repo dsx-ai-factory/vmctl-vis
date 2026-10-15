@@ -66,7 +66,7 @@ fn download(name: &str, bytes: &[u8], mime: &str) -> Result<()> {
 }
 
 impl App {
-    pub(super) fn browser_buttons(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn browser_json_button(&mut self, ui: &mut egui::Ui) {
         if ui.button("Topology JSON").clicked() {
             let result = serde_json::to_vec_pretty(&manifest::topology(&self.doc))
                 .map_err(anyhow::Error::from)
@@ -81,7 +81,11 @@ impl App {
                     )
                 });
             self.report(result, "Topology JSON download started");
+            ui.close();
         }
+    }
+
+    pub(super) fn browser_open_button(&mut self, ui: &mut egui::Ui) {
         if ui
             .add_enabled(
                 !self.browser.picking && self.browser.replacement.is_none(),
@@ -89,6 +93,7 @@ impl App {
             )
             .clicked()
         {
+            ui.close();
             self.browser.picking = true;
             let picked = self.browser.picked.clone();
             let ctx = ui.ctx().clone();

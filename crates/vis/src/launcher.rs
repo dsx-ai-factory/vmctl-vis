@@ -128,6 +128,9 @@ impl Launcher {
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.label("The backend runs on the machine that owns the VMs.");
+                    if !self.error.is_empty() {
+                        ui.colored_label(super::Palette::of(ui).warning, &self.error);
+                    }
                     ui.label("URL");
                     ui.add(
                         egui::TextEdit::singleline(&mut self.draft_endpoint).desired_width(430.),

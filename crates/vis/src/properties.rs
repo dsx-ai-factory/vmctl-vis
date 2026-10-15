@@ -1,7 +1,13 @@
 //! Recursive typed forms, driven exclusively by the schema derived in core.
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, RichText, collapsing_header::CollapsingState};
 use serde_json::{Value, json};
 use vmctl_viz_core::{Document, ResourceKind};
+
+#[derive(Clone, Default)]
+struct ListItemIds {
+    next: u64,
+    ids: Vec<u64>,
+}
 
 pub fn resolve<'a>(schema: &'a Value, root: &'a Value) -> &'a Value {
     if let Some(reference) = schema.get("$ref").and_then(Value::as_str)
@@ -246,15 +252,65 @@ fn edit(
                 let mut remove = None;
                 let mut swap = None;
                 let n = items.len();
-                ui.label(
-                    RichText::new(format!("{n} items · order is preserved"))
-                        .small()
-                        .color(ui.visuals().weak_text_color()),
-                );
+                // Keep disclosure state with an item when it is moved or a
+                // preceding item is removed. New items get fresh widget IDs.
+                let ids_id = ui.id().with("list-item-ids");
+                let mut ids =
+                    ui.data_mut(|d| d.get_temp::<ListItemIds>(ids_id).unwrap_or_default());
+                ids.ids.truncate(n);
+                while ids.ids.len() < n {
+                    ids.ids.push(ids.next);
+                    ids.next += 1;
+                }
+                let mut all_open = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(format!("{n} items · order is preserved"))
+                            .small()
+                            .color(ui.visuals().weak_text_color()),
+                    );
+                    if ui
+                        .add_enabled(n > 0, egui::Button::new("Collapse all").small())
+                        .clicked()
+                    {
+                        all_open = Some(false);
+                    }
+                    if ui
+                        .add_enabled(n > 0, egui::Button::new("Expand all").small())
+                        .clicked()
+                    {
+                        all_open = Some(true);
+                    }
+                });
                 for (i, item) in items.iter_mut().enumerate() {
-                    ui.push_id(i, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.strong(format!("[{i}]"));
+                    ui.push_id(ids.ids[i], |ui| {
+                        let mut section = CollapsingState::load_with_default_open(
+                            ui.ctx(),
+                            ui.make_persistent_id("list-item"),
+                            true,
+                        );
+                        if let Some(open) = all_open {
+                            section.set_open(open);
+                        }
+                        let header = ui.horizontal(|ui| {
+                            section.show_toggle_button(
+                                ui,
+                                egui::collapsing_header::paint_default_icon,
+                            );
+                            if ui
+                                .add(
+                                    egui::Label::new(RichText::new(format!("[{i}]")).strong())
+                                        .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(if section.is_open() {
+                                    "Collapse item"
+                                } else {
+                                    "Expand item"
+                                })
+                                .clicked()
+                            {
+                                section.toggle(ui);
+                            }
                             if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
                                 swap = Some((i, i - 1));
                             }
@@ -268,8 +324,8 @@ fn edit(
                                 remove = Some(i);
                             }
                         });
-                        changed |= ui
-                            .indent("item", |ui| {
+                        changed |= section
+                            .show_body_indented(&header.response, ui, |ui| {
                                 form(
                                     ui,
                                     item,
@@ -280,21 +336,24 @@ fn edit(
                                     doc,
                                 )
                             })
-                            .inner;
+                            .is_some_and(|response| response.inner);
                     });
                     ui.separator();
                 }
                 if let Some(i) = remove {
                     items.remove(i);
+                    ids.ids.remove(i);
                     changed = true;
                 } else if let Some((a, b)) = swap {
                     items.swap(a, b);
+                    ids.ids.swap(a, b);
                     changed = true;
                 }
                 if ui.button("+ Add item").clicked() {
                     items.push(seed(&s["items"], root));
                     changed = true;
                 }
+                ui.data_mut(|d| d.insert_temp(ids_id, ids));
             }
         }
         _ => {

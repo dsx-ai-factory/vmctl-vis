@@ -1,0 +1,32 @@
+version: "0.6"
+name: launcher-toy
+
+networks:
+  launcher-toy-lan: {}
+
+volumes:
+  data:
+    size: 1GiB
+
+vms:
+  launcher-toy-web:
+    image: library/ubuntu-26.04-amd64
+    cpus: 1
+    memory_mib: 1024
+    accelerator: kvm
+    nics:
+      - network: launcher-toy-lan
+    volumes:
+      - source: data
+    wait_ready: true
+    ready_timeout: 3m
+
+  launcher-toy-worker:
+    image: library/ubuntu-26.04-amd64
+    cpus: 1
+    memory_mib: 1024
+    accelerator: kvm
+    nics:
+      - network: launcher-toy-lan
+    wait_ready: true
+    ready_timeout: 3m

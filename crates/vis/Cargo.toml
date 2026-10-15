@@ -7,9 +7,12 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+ehttp = { version = "0.7", features = ["json"] }
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 serde_json.workspace = true
+vt100 = "0.16"
 vmctl-viz-core.workspace = true
+vmctl-viz-api.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 eframe = { workspace = true, features = ["wgpu", "x11", "wayland"] }

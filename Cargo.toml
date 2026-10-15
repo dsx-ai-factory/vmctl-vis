@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/cli", "crates/vis", "crates/web"]
+members = ["crates/api", "crates/core", "crates/cli", "crates/vis", "crates/web", "crates/server"]
 default-members = ["crates/cli"]
 resolver = "3"
 
@@ -23,6 +23,7 @@ schemars = { version = "1.2.3", features = ["derive"] }
 tempfile = "3"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "process", "time"] }
 vmctl-viz-core = { path = "crates/core" }
+vmctl-viz-api = { path = "crates/api" }
 vmctl-viz-vis = { path = "crates/vis" }
 
 [profile.dev]

@@ -52,7 +52,7 @@ server = ThreadingHTTPServer(
     ("127.0.0.1", 0), partial(QuietHandler, directory=args.dist.parent)
 )
 Thread(target=server.serve_forever, daemon=True).start()
-url = f"http://127.0.0.1:{server.server_port}/{quote(args.dist.name)}/"
+url = f"http://127.0.0.1:{server.server_port}/{quote(args.dist.name)}/?editor"
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -76,6 +76,10 @@ try:
         page.goto(url)
         page.wait_for_selector("#loading", state="detached")
         page.wait_for_timeout(300)
+        # The offline editor starts with connection settings available; dismiss
+        # them to exercise file editing without a backend.
+        page.mouse.click(338, 33)
+        page.wait_for_timeout(200)
 
         def click(x, y):
             page.mouse.click(x, y)
@@ -90,6 +94,10 @@ try:
             page.wait_for_timeout(400)
 
         def download_at(x, y, name):
+            if (x, y) == (1315, 23):
+                click(x, y)
+                page.screenshot(path=str(OUT / "yaml-export-dialog.png"))
+                x, y = 53, 124
             with page.expect_download(timeout=15000) as result:
                 click(x, y)
             d = result.value
@@ -118,24 +126,24 @@ try:
         page.screenshot(path=str(OUT / "invalid.png"))
         assert json.loads(download_at(1190, 23, "after-invalid.json")) == t
         # Modal geometry for diagram export.
-        click(682, 95)
+        click(682, 119)
         page.screenshot(path=str(OUT / "export-dialog.png"))
         svg = download_at(75, 187, "demo.svg")
         assert b"<svg" in svg and b"<text" not in svg
-        click(682, 95)
+        click(682, 119)
         click(120, 70)
         click(105, 132)
         page.screenshot(path=str(OUT / "png-dialog.png"))
         png = download_at(75, 213, "demo.png")
         assert png.startswith(b"\x89PNG\r\n\x1a\n")
-        click(682, 95)
+        click(682, 119)
         click(120, 70)
         click(105, 163)
         page.screenshot(path=str(OUT / "mermaid-dialog.png"))
         mmd = download_at(75, 187, "demo.mmd")
         assert b"flowchart" in mmd
         # Edit the stack name, then try replacing the dirty document.
-        click(1330, 173)
+        click(1330, 197)
         page.keyboard.press("Control+a")
         page.keyboard.type("browser-edited")
         page.keyboard.press("Tab")
@@ -165,7 +173,7 @@ try:
         print("errors", errors)
         assert not errors, errors
         assert all(
-            request.method == "GET" and request.url.startswith(url)
+            request.method == "GET" and request.url.startswith(url.split("?")[0])
             for request in requests
         ), "Unexpected network access"
         print(

@@ -1,8 +1,143 @@
 # vmctl-viz
 
-A prototype **vmctl stack editor** in Rust. Open a stack YAML file, edit its
-resources through typed property forms, inspect the resulting topology, and
-export a new validated YAML file. The native GUI uses egui with the wgpu renderer.
+A prototype **vmctl stack launcher and editor** in Rust. Manage stacks, watch
+their resources, or edit YAML through typed forms and a topology canvas.
+The same egui UI runs natively with wgpu and in the browser as WebAssembly.
+
+## Launcher prototype
+
+Desktop starts an embedded local backend automatically:
+
+```sh
+cargo run -- /path/to/vm.yaml
+cargo run --                         # discover existing deployments
+cargo run -- --editor --demo         # go directly to the editor
+```
+
+For the browser, run the backend on the host that owns the VMs:
+
+```sh
+just web-build
+just backend --dist dist --stack /path/to/vm.yaml
+```
+
+Open the **Launcher** URL printed by the backend. Its fragment supplies a
+connection token, which is removed from the address bar and kept only in memory.
+For development, run `just backend` and `just web` in separate terminals, then
+open the printed **Development UI** URL. A static deployment can use the
+**Connection…** dialog; allow its exact origin with `--allow-origin URL`.
+`?editor` opens the editor directly. Include the connection token fragment to
+use live controls, or omit it for an offline editor.
+
+- **Add / live connect** takes a manifest path **on the backend host**. Registering
+  a file only adds it to the library; it does not run Up.
+- Stacks started with `vm stack up -f vm.yaml` in a terminal are discovered
+  automatically through `vm stack list`. Opening their original manifest joins
+  the same entry, matches stack ownership, and starts observation without
+  redeploying anything. The backend must use the same user and vmctl state
+  context as the CLI that created the deployment.
+- **Up** runs `vm stack up -f PATH --force`. **Stop** runs `vm stack stop -f PATH`.
+  **Restart** runs Stop followed by Up, stopping if Stop fails; vmctl currently
+  has no stack restart command. **Down** runs `vm stack down NAME --force`,
+  deleting all stack-owned VMs and networks while preserving named volumes.
+  Each action shows its effect before it is submitted. Up may restart changed
+  guests. Actions use the saved host manifest, including relative assets and
+  the backend's environment; editor drafts are never implicitly deployed.
+- The resource table observes VMs, networks, native devices, and volumes.
+  VM health is cached vmctl health, not an active guest probe. Networks marked
+  **present** are inventory observations, not a claim of connectivity. Legacy
+  image declarations appear as **unknown**; the image cache is not observed.
+  Resources owned by the stack but omitted from its manifest remain visible.
+- The backend refreshes after each operation and otherwise waits two seconds
+  between observation passes. Clients poll its cached snapshot once a second.
+  Errors are surfaced as warnings/unknown state; an unreachable or stale backend
+  disables actions. Activity shows the latest operation and live command output
+  (bounded to the last 64 KiB).
+- Missing manifests do not prevent observing existing resources or named Down.
+  Up, Stop, Restart, and opening the topology/editor need a readable compatible
+  manifest. vmctl's manifest status also identifies edits since the last Up.
+  **Open in editor** reads the host file without changing it.
+
+The editor also provides a single workspace for editing and operating a stack:
+
+- The top toolbar has **Up / Stop / Restart / Down**, connection settings, and
+  **Open live stack**. The export path is in the **Export YAML…** dialog.
+  Native manifests automatically match an existing deployment by name and
+  source path. **Live connect** registers an unapplied saved host manifest.
+- Connected resources show a compact status dot in each single-line tree row
+  and state labels in the graph, including network bands. Hover for details;
+  lost connections show **stale**.
+- A VM row's **...** menu, beside its status dot before the name, provides
+  **Up / Down / Restart** for existing VMs. Individual **Down stops the VM and
+  preserves its disk**. Stack Down still deletes VMs and their disks.
+  Missing VMs must be created with stack Up;
+  vmctl currently has no command to apply just one VM from a stack manifest.
+  Networks, volumes, and native devices are managed through stack operations.
+- The resizable bottom panel sits below the graph, beside the full-height
+  properties panel. Its **Activity** tab shows the latest stack or VM operation.
+  **Terminal** has a VM list on the right: choose a VM to open or resume its
+  shell. Selecting a VM in the tree or graph also opens its terminal session.
+- Terminal is an interactive SSH session through `vm shell`: ANSI colors,
+  cursor movement, terminal resizing, paste, history scrolling, and Ctrl+C work
+  in desktop and browser. **Disconnect** closes the SSH process; switching
+  documents/backends also closes the sessions. Switching VMs keeps their shells
+  and screen contents alive. Abandoned sessions expire after ten minutes without
+  requests. The prototype allows four sessions per backend; each server output
+  buffer holds 256 KiB.
+
+Actions operate on the saved host manifest. Unsaved editor changes are labeled
+and are not implicitly written to the host or deployed.
+
+The service binds to loopback, requires a bearer token on every API endpoint,
+and permits only explicit browser origins (the two localhost Trunk origins by
+default). For another machine, run it there and forward port 8787 over SSH.
+This is a single-user prototype, not a public multi-tenant service. HTTP remote
+access from an HTTPS UI also needs an appropriate HTTPS proxy.
+
+The stack library is stored at `$XDG_STATE_HOME/vmctl-viz/stacks.json` (default
+`~/.local/state/vmctl-viz/stacks.json`). The standalone service accepts
+`--registry`, `--vm-bin`, `--vm-state-dir`, repeatable `--stack`, and `--listen`.
+Pass `--vm-state-dir /path/to/state` to the backend (or native CLI) when the
+deployment uses a nondefault vmctl catalog. Every read and action uses that
+same absolute state directory, including commands run beside a manifest.
+Desktop can use an already running service with `--backend URL --backend-token TOKEN`.
+Jobs and output are in memory; stopping the backend, including closing an
+embedded desktop session, interrupts its active CLI process without rolling
+back completed VM changes. Operations are serialized per backend; external CLI
+operations and other backend instances still rely on vmctl's own coordination.
+
+API and dependency boundaries:
+
+| Crate | Responsibility |
+| --- | --- |
+| `crates/api` | Shared Serde request/response types; no server, GUI, or process dependencies |
+| `crates/server` | HTTP API, vmctl adapter, polling, library, command jobs; owns backend dependencies |
+| `crates/vis` | Shared UI and HTTP client; depends on `api`, never on `server` |
+| `crates/web` | Wasm entry point; depends on `vis`, never on `server` |
+| `crates/cli` | Native composition root; starts the backend and UI or connects to an existing backend |
+
+The backend exposes `GET /api/snapshot`, `POST /api/stacks` with `{"path":"..."}`,
+`GET /api/stacks/{id}/manifest`, and `POST /api/stacks/{id}/actions` with
+`{"action":"up"}` (or `stop`, `restart`, `down`). IDs come from the snapshot.
+It uses public CLI commands, not vmctl's private database. VM/device/volume
+reads use JSON; stack discovery and network listing currently adapt vmctl's
+text tables with checked headers. Changes to those CLI formats need adapter
+updates. Network observation is inventory/export status; topology is declared intent.
+
+Verification:
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+just web-check
+just web-build
+uv run scripts/check_launcher.py     # controlled CLI fixture; no real VM mutations
+uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
+```
+
+## Editor
+
+A runnable two-VM example is available in [examples/launcher-toy](examples/launcher-toy/README.md).
 
 ```sh
 cargo run -- --demo
@@ -14,14 +149,16 @@ cargo run -- --new
 Rust 1.95+ and a native graphics/display environment are required. Loading,
 editing, and drawing work without `vm` installed. **Validate** and **Export YAML**
 require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
-to choose one. There is no deployment polling or packet capture.
+to choose one. Editing alone does not deploy resources; use the editor toolbar
+or the Stacks view to operate on the saved host manifest.
 
 ## Browser editor (WebAssembly)
 
 The same editor runs entirely in your browser, compiled for
 `wasm32-unknown-unknown`. It uses Rust 2024, eframe 0.36, wasm-bindgen 0.2.129,
 and [Trunk 0.21.14](https://github.com/trunk-rs/trunk/releases/tag/v0.21.14)
-to package a static site. No Node/npm build or backend service is required.
+to package a static site. No Node/npm build is required; offline editing needs
+no backend service. Stack management connects to the launcher backend above.
 The native app uses wgpu; the browser uses eframe's WebGL renderer for broad
 browser compatibility.
 
@@ -223,8 +360,8 @@ Headless diagram exports use the complete topology's default layout and a dark
 theme. They run without a display or GPU; use `--diagram-theme light` for a light
 SVG or PNG. Mermaid uses the viewing application's theme.
 
-No command starts, stops, builds, or deploys resources. The only vmctl subprocess
-is its local-only `stack validate` command. Validation has a configurable deadline
+The headless editor commands do not deploy resources. Their only vmctl subprocess
+is the local-only `stack validate` command. Validation has a configurable deadline
 (`--timeout 20`) and runs off the GUI thread.
 
 ## Workspace and schema coverage

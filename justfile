@@ -16,6 +16,14 @@ clean:
 run *args:
     cargo run --bin vmctl-viz -- "$@"
 
+# Start the host backend (optionally --stack /path/to/vm.yaml --dist dist).
+backend *args:
+    cargo run -p vmctl-viz-server -- "$@"
+
+# Open just the editor; the launcher remains available from Stacks.
+editor *args:
+    cargo run --bin vmctl-viz -- --editor "$@"
+
 # Open the bundled synthetic example.
 demo *args:
     cargo run --bin vmctl-viz -- examples/demo.yaml "$@"

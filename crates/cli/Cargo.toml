@@ -16,3 +16,4 @@ serde_json.workspace = true
 tokio.workspace = true
 vmctl-viz-core.workspace = true
 vmctl-viz-vis.workspace = true
+vmctl-viz-server = { path = "../server" }

@@ -43,3 +43,13 @@ export function setDirty(value) {
     if (dirty) window.addEventListener("beforeunload", beforeUnload);
     else window.removeEventListener("beforeunload", beforeUnload);
 }
+export function launcherConnection() {
+    const url = new URL(window.location.href);
+    const token = new URLSearchParams(url.hash.slice(1)).get("token") || "";
+    if (token) {
+        url.hash = "";
+        window.history.replaceState(null, "", url);
+    }
+    const endpoint = url.port === "8080" ? "http://127.0.0.1:8787" : url.origin;
+    return JSON.stringify([endpoint, token, url.searchParams.has("editor")]);
+}

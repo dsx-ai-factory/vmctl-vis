@@ -1,0 +1,54 @@
+use eframe::egui;
+use std::sync::mpsc::{self, Receiver};
+pub(super) type Reply = Result<serde_json::Value, String>;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Client {
+    pub endpoint: String,
+    token: String,
+}
+impl Client {
+    pub fn new(endpoint: String, token: String) -> Self {
+        Self { endpoint, token }
+    }
+    pub fn request(
+        &self,
+        ctx: &egui::Context,
+        route: &str,
+        body: Option<serde_json::Value>,
+    ) -> Receiver<Reply> {
+        let url = format!("{}/api{route}", self.endpoint.trim_end_matches('/'));
+        let mut request = if let Some(body) = body {
+            ehttp::Request::post_json(url, &body).expect("JSON value serializes")
+        } else {
+            ehttp::Request::get(url)
+        };
+        request
+            .headers
+            .insert("Authorization", format!("Bearer {}", self.token.trim()));
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        ehttp::fetch(request, move |result| {
+            let result = result.and_then(|response| {
+                let value: serde_json::Value =
+                    serde_json::from_slice(&response.bytes).map_err(|_| {
+                        format!(
+                            "HTTP {}: endpoint did not return launcher JSON",
+                            response.status
+                        )
+                    })?;
+                if response.ok {
+                    Ok(value)
+                } else {
+                    Err(value["error"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("HTTP {}", response.status)))
+                }
+            });
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+        rx
+    }
+}

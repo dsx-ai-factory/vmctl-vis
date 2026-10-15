@@ -24,9 +24,9 @@ run-dev *args:
 backend *args:
     cargo run -p vmctl-viz-server -- "$@"
 
-# Open just the editor; the launcher remains available from Stacks.
+# Open the editor (alias for run).
 editor *args:
-    cargo run --release --bin vmctl-viz -- --editor "$@"
+    cargo run --release --bin vmctl-viz -- "$@"
 
 # Install the browser target and current Trunk packaging tool.
 web-setup:

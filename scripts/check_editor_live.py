@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                     output.extend(r.json()["data"])
                     shell_output.setdefault(r.url.split("/terminals/")[1].split("?")[0], bytearray()).extend(r.json()["data"])
             page.on("response", response)
-            page.goto(origin + "/?editor#token=" + token)
+            page.goto(origin + "/#token=" + token)
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(2000)
             def click(x, y):

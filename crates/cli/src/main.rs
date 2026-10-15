@@ -58,8 +58,8 @@ struct Args {
     /// Renderer smoke-test deadline
     #[arg(long, hide = true)]
     quit_after: Option<u64>,
-    /// Open directly in the editor.
-    #[arg(long)]
+    /// Retained for compatibility; the app always opens in the editor.
+    #[arg(long, hide = true)]
     editor: bool,
     /// Connect to an existing launcher backend instead of starting one.
     #[arg(long, requires = "backend_token")]
@@ -171,7 +171,6 @@ fn run(args: Args) -> Result<()> {
             deadline,
             args.quit_after.map(Duration::from_secs),
             connection,
-            args.editor,
             lifecycle,
         );
         drop(embedded);

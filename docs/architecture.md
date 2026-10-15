@@ -21,8 +21,8 @@ both UI and backend; the WebAssembly dependency tree excludes the backend.
 The editor joins observations to the loaded manifest using both stack name and
 source path. VM names, qualified device/volume names, and network aliases map to
 stable editor resource IDs. Live state is a separate overlay on the resource
-tree and graph, never a change to YAML or undo history. The same connection and
-snapshot serve both the Stacks view and the editor workspace.
+tree and graph, never a change to YAML or undo history. The editor workspace
+opens directly and uses a shared backend connection and snapshot.
 
 Individual VM operations re-read inventory, verify stack membership, and pass
 the immutable VM ID as an argument to `vm start` or `vm stop`. Individual Down

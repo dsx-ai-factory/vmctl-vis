@@ -35,7 +35,6 @@ struct WorkResult {
 }
 struct App {
     launcher: launcher::Launcher,
-    show_launcher: bool,
     live: live::EditorLive,
     yaml_export_open: bool,
     doc: Document,
@@ -97,7 +96,6 @@ impl App {
             .to_string();
         Self {
             launcher: launcher::Launcher::default(),
-            show_launcher: true,
             live: live::EditorLive::default(),
             yaml_export_open: false,
             doc,
@@ -173,9 +171,8 @@ impl App {
                 .with_extension("svg")
                 .display()
                 .to_string();
-            self.show_launcher = false;
         });
-        self.report(result, "Opened the backend manifest in the editor. Launcher actions use the saved file on the host.");
+        self.report(result, "Opened the backend manifest in the editor. Stack controls use the saved file on the host.");
     }
 
     fn diagram_dialog(&mut self, ctx: &egui::Context) {
@@ -421,50 +418,14 @@ impl eframe::App for App {
             self.confirm_close = true;
         }
         self.launcher.tick(ui.ctx());
-        if !self.show_launcher
-            && let Some(manifest) = self.launcher.take_editor()
-        {
-            self.open_remote_manifest(manifest);
+        if let Some(manifest) = self.launcher.take_editor() {
+            match manifest {
+                Ok(manifest) => self.open_remote_manifest(manifest),
+                Err(error) => self.report(Err(anyhow::anyhow!(error)), ""),
+            }
         }
         self.live.tick(ui.ctx(), self.launcher.client(), &self.doc);
         self.sync_workspace();
-        if self.show_launcher && !self.confirm_close {
-            egui::Panel::top("launcher_header").show(ui, |ui| {
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("vmctl").size(22.0).strong());
-                    ui.separator();
-                    ui.selectable_label(true, "Stacks")
-                        .on_hover_text("Launch and observe stacks");
-                    if ui.selectable_label(false, "Editor").clicked() {
-                        self.show_launcher = false;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.theme == egui::Theme::Dark {
-                            "Light mode"
-                        } else {
-                            "Dark mode"
-                        };
-                        if ui.button(label).clicked() {
-                            self.theme = if self.theme == egui::Theme::Dark {
-                                egui::Theme::Light
-                            } else {
-                                egui::Theme::Dark
-                            };
-                            ui.ctx().set_theme(self.theme);
-                        }
-                    });
-                });
-                ui.add_space(10.0);
-            });
-            if let Some(manifest) = self.launcher.show(ui, !self.doc.dirty()) {
-                self.open_remote_manifest(manifest);
-            }
-            #[cfg(target_arch = "wasm32")]
-            self.browser_dialogs(ui.ctx());
-            ui.ctx().request_repaint_after(Duration::from_millis(150));
-            return;
-        }
         if let Some(result) = self.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.pending = None;
             match result.result {
@@ -519,7 +480,6 @@ impl eframe::App for App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("vmctl").size(18.0).strong());
-                if ui.button("Stacks").clicked() { self.show_launcher = true; }
                 ui.separator();
                 ui.label(
                     RichText::new(format!(

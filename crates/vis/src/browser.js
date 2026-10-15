@@ -45,11 +45,12 @@ export function setDirty(value) {
 }
 export function launcherConnection() {
     const url = new URL(window.location.href);
-    const token = new URLSearchParams(url.hash.slice(1)).get("token") || "";
+    const connection = new URLSearchParams(url.hash.slice(1));
+    const token = connection.get("token") || "";
     if (token) {
         url.hash = "";
         window.history.replaceState(null, "", url);
     }
-    const endpoint = url.port === "8080" ? "http://127.0.0.1:8787" : url.origin;
+    const endpoint = connection.get("backend") || (url.port === "8080" ? "http://127.0.0.1:8787" : url.origin);
     return JSON.stringify([endpoint, token, url.searchParams.has("editor")]);
 }

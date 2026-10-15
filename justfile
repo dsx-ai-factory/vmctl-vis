@@ -47,12 +47,20 @@ web-setup:
     rustup target add wasm32-unknown-unknown
     cargo install --locked trunk --version 0.21.14
 
-# Serve an optimized browser editor with automatic rebuilds.
+# Build and serve the optimized browser app and backend (accepts backend flags).
 web *args:
+    python3 scripts/run_web.py "$@"
+
+# Run the backend and unoptimized browser UI with automatic frontend rebuilds.
+web-dev *args:
+    python3 scripts/run_web.py --dev "$@"
+
+# Serve only the optimized frontend; connect to an independently run backend.
+web-ui *args:
     NO_COLOR=true trunk serve --release "$@"
 
-# Serve an unoptimized browser build with WebGL debug checks.
-web-dev *args:
+# Serve only the unoptimized frontend (accepts Trunk flags).
+web-ui-dev *args:
     NO_COLOR=true trunk serve "$@"
 
 # Package a static website in dist/ (accepts --public-url /your/subpath/).

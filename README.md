@@ -172,7 +172,7 @@ and click **Start capture**. Capture covers every observed network attached to
 the stack, including runtime NICs that are absent from the draft. It continues
 while you use **Terminal**, select nodes, hide the panel, or filter the table.
 Run a server in one VM and `curl` its network address from another VM to see
-request and response traffic move along their graph connections.
+request and response traffic light up their graph connections.
 
 - The table shows directional, one-second flow summaries: time in UTC, network,
   source/destination, protocol, VNI, packets, and bytes. **Search** matches all
@@ -188,10 +188,18 @@ request and response traffic move along their graph connections.
   and unavailable namespaces are shown explicitly. Normal inventory refreshes
   update capture targets and VM attribution when the stack's runtime NICs or
   namespaces change; newly running networks are picked up automatically.
-- Moving arrows indicate recently observed traffic and its direction. VXLAN
-  uses a consistent color per VNI across links; ordinary traffic uses its network
-  color. Animations fade after two seconds and stop on a stale/disconnected feed.
-  Hidden resources/connections stay hidden, and network focus is supported.
+- Thin graph connections carry smooth, directional pulses with bright heads
+  and fading tails. Pulse size, density, and speed increase with observed bytes
+  per second on a shared logarithmic scale; hover for directional bytes/s and
+  packets/s. Animation speed conveys activity, not measured latency. Incoming
+  and outgoing traffic stay separate, including simultaneous requests and
+  responses. VXLAN colors follow the VNI; ordinary traffic uses its network
+  color. Pulses follow route corners and stay readable at every zoom. Activity
+  eases in over about two seconds and drains over about six seconds after traffic
+  stops, capture closes, or telemetry goes stale, without resetting pulse
+  positions. Removed attachments drain along their last path. Hover rates show
+  current observations separately from the afterglow. Hidden resources and
+  connections stay hidden, and network focus is supported.
 
 The Linux backend starts a small built-in capture worker in each vmctl network
 namespace using `nsenter` (from util-linux). The worker reads Ethernet frames

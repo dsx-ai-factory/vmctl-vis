@@ -507,7 +507,7 @@ impl eframe::App for App {
         let mut t = manifest::topology(&self.doc);
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
-        self.graph.traffic = self.live.network.pulses(ui.ctx());
+        self.graph.traffic = self.live.network.traffic(ui.ctx());
         egui::Panel::top("header").show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {

@@ -17,7 +17,9 @@ use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
 #[derive(Clone)]
 pub struct Graph {
-    pub(super) traffic: Vec<crate::network::Pulse>,
+    pub(super) traffic: Vec<crate::network::TrafficRate>,
+    traffic_lines: BTreeMap<traffic::LinkKey, traffic::TrafficLine>,
+    traffic_time: Option<f64>,
     pub(super) live: BTreeMap<ResourceId, crate::live::LiveResource>,
     pub(super) live_command: Option<crate::live::ResourceCommand>,
     hidden: BTreeSet<ResourceId>,
@@ -37,6 +39,8 @@ impl Default for Graph {
     fn default() -> Self {
         Self {
             traffic: Vec::new(),
+            traffic_lines: BTreeMap::new(),
+            traffic_time: None,
             live: BTreeMap::new(),
             live_command: None,
             hidden: BTreeSet::new(),

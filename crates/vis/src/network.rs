@@ -1,11 +1,13 @@
 //! Live capture controls and searchable stack-wide traffic. View filters never
 //! change what the backend captures, and Terminal can stay open during capture.
+mod traffic;
 use super::{
     Palette,
     client::{Client, Reply},
 };
 use eframe::egui::{self, Color32, RichText};
 use std::{collections::BTreeSet, sync::mpsc::Receiver, time::Duration};
+pub(crate) use traffic::TrafficRate;
 use vmctl_viz_api::{NetworkCapture, NetworkEndpoint, NetworkFlow, NetworkSnapshot, Stack};
 
 #[derive(Default)]
@@ -22,6 +24,7 @@ pub(super) struct Network {
     cleared: u64,
     selected: Option<u64>,
     show_links: bool,
+    traffic: traffic::TrafficMeter,
 }
 #[derive(Clone, Copy)]
 enum Request {
@@ -80,11 +83,6 @@ impl Filter {
             .all(|term| text.contains(term))
     }
 }
-#[derive(Clone)]
-pub(super) struct Pulse {
-    pub flow: NetworkFlow,
-    pub age: f32,
-}
 impl Network {
     pub fn reset(&mut self, ctx: &egui::Context) {
         if let Some((client, id)) = self.capture.take() {
@@ -130,6 +128,7 @@ impl Network {
                     .map(|s| {
                         self.capture = Some((client, s.id));
                         self.snapshot = None;
+                        self.traffic = Default::default();
                         self.frozen = None;
                         self.cleared = 0;
                         self.selected = None;
@@ -138,6 +137,7 @@ impl Network {
                     .map_err(|e| e.to_string()),
                 Request::Poll => serde_json::from_value::<NetworkSnapshot>(value)
                     .map(|s| {
+                        self.traffic.observe(&s);
                         self.snapshot = Some(s);
                         self.received = time;
                     })
@@ -164,27 +164,20 @@ impl Network {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
-    pub fn pulses(&self, ctx: &egui::Context) -> Vec<Pulse> {
-        if self.capture.is_none() || !self.error.is_empty() {
+    pub fn traffic(&self, ctx: &egui::Context) -> Vec<TrafficRate> {
+        // Missing telemetry is never replayed as continuing traffic. The graph
+        // owns its afterglow, so stopping capture or losing a poll fades softly.
+        if self.capture.is_none()
+            || !self.error.is_empty()
+            || ctx.input(|i| i.time) - self.received > 1.2
+        {
             return vec![];
         }
-        let Some(snapshot) = &self.snapshot else {
-            return vec![];
-        };
-        let elapsed = ctx.input(|i| i.time) - self.received;
-        snapshot
-            .flows
+        self.traffic
+            .rates
             .iter()
-            .rev()
-            .filter_map(|f| {
-                let age =
-                    snapshot.observed_at_ms.saturating_sub(f.last_seen_ms) as f64 / 1000. + elapsed;
-                (age < 2. && self.filter.matches(f)).then(|| Pulse {
-                    flow: f.clone(),
-                    age: age as f32,
-                })
-            })
-            .take(128)
+            .filter(|rate| self.filter.matches(&rate.flow))
+            .cloned()
             .collect()
     }
     pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, stack: Option<&Stack>, fresh: bool) {
@@ -552,7 +545,7 @@ pub(super) fn traffic_color(p: Palette, network: &str, vni: Option<u32>) -> Colo
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn flow() -> NetworkFlow {
+    pub(super) fn flow() -> NetworkFlow {
         NetworkFlow {
             id: 1,
             network: "fabric".into(),
@@ -609,10 +602,17 @@ mod tests {
             }),
             ..Default::default()
         };
-        assert!(n.pulses(&ctx).is_empty());
-        n.snapshot.as_mut().unwrap().observed_at_ms = 0;
-        assert_eq!(n.pulses(&ctx).len(), 1);
+        assert!(n.traffic(&ctx).is_empty());
+        n.traffic.rates.push(TrafficRate {
+            flow: flow(),
+            bytes_per_second: 1000.,
+            packets_per_second: 10.,
+        });
+        assert_eq!(n.traffic(&ctx).len(), 1);
         n.error = "offline".into();
-        assert!(n.pulses(&ctx).is_empty());
+        assert!(n.traffic(&ctx).is_empty());
+        n.error.clear();
+        n.received = -2.;
+        assert!(n.traffic(&ctx).is_empty());
     }
 }

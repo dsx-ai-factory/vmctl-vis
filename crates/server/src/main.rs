@@ -61,7 +61,10 @@ async fn run(args: Args) -> Result<()> {
     service.initialize().await?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Launcher: http://{}/#token={token}", listener.local_addr()?);
-    println!("Development UI: http://127.0.0.1:8080/#token={token}");
+    println!(
+        "Development UI: http://127.0.0.1:8080/#token={token}&backend=http://{}",
+        listener.local_addr()?
+    );
     let shutdown = service.clone();
     tokio::spawn(async move {
         signals.wait().await;

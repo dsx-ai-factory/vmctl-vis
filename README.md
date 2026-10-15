@@ -17,14 +17,20 @@ cargo run -- --editor --demo         # go directly to the editor
 For the browser, run the backend on the host that owns the VMs:
 
 ```sh
-just web-build
-just backend --dist dist --stack /path/to/vm.yaml
+just web --stack /path/to/vm.yaml     # build optimized UI and start its backend
+just web-dev --stack /path/to/vm.yaml # backend + Trunk with frontend rebuilds
 ```
 
 Open the **Launcher** URL printed by the backend. Its fragment supplies a
 connection token, which is removed from the address bar and kept only in memory.
-For development, run `just backend` and `just web` in separate terminals, then
-open the printed **Development UI** URL. A static deployment can use the
+For development, open the printed **Development UI** URL instead. These targets
+require Python 3 and forward extra arguments to the backend. `web-dev` rebuilds
+the frontend automatically; restart it after backend changes. Ctrl+C or SIGTERM
+stops both owned services, including during builds or if either service fails.
+An existing backend is never adopted or stopped; a port conflict fails startup.
+To run them independently, use `just backend` and `just web-ui` (optimized) or
+`just web-ui-dev` in separate terminals. These frontend-only targets accept
+Trunk flags. A static deployment can use the
 **Connection…** dialog; allow its exact origin with `--allow-origin URL`.
 `?editor` opens the editor directly. Include the connection token fragment to
 use live controls, or omit it for an offline editor.
@@ -148,6 +154,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 just web-check
 just web-build
+python3 scripts/test_run_web.py      # supervisor signals and startup failures
 uv run scripts/check_launcher.py     # controlled CLI fixture; no real VM mutations
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
@@ -243,7 +250,9 @@ browser compatibility.
 
 ```sh
 just web-setup            # install the Wasm target and Trunk (once)
-just web                  # build and serve at http://127.0.0.1:8080
+just web                  # optimized UI + backend at http://127.0.0.1:8787
+just web-dev              # backend + rebuilding UI at http://127.0.0.1:8080
+just web-ui               # frontend only; offline editor or independent backend
 just web-check            # cargo check for wasm32-unknown-unknown
 just web-build            # optimized static website in dist/
 ```

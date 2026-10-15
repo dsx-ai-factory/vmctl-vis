@@ -161,7 +161,7 @@ with 33 NICs. The baseline was commit `c00d6a1`, using Rust 1.95.0 and Chrome
    Use an optimized build when judging interactive responsiveness:
 
    ```sh
-   just web --release
+   just web-ui
    cargo run --release -- examples/nico-fabric/nico-dpf.yaml
    ```
 

@@ -28,20 +28,6 @@ backend *args:
 editor *args:
     cargo run --release --bin vmctl-viz -- --editor "$@"
 
-# Open the bundled synthetic example.
-demo *args:
-    cargo run --release --bin vmctl-viz -- examples/demo.yaml "$@"
-
-# Open the large bundled NICo/DPF topology from the fabric branch.
-fabric *args:
-    cargo run --release --bin vmctl-viz -- examples/nico-fabric/nico-dpf.yaml "$@"
-
-# Open the smaller NICo/fabric controller and switch example.
-fabric-controllers *args:
-    cargo run --release --bin vmctl-viz -- examples/nico-fabric/controllers.yaml "$@"
-
-alias nico-dpf := fabric
-
 # Install the browser target and current Trunk packaging tool.
 web-setup:
     rustup target add wasm32-unknown-unknown

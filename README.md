@@ -17,9 +17,13 @@ cargo run -- --editor --demo         # go directly to the editor
 For the browser, run the backend on the host that owns the VMs:
 
 ```sh
-just web --stack /path/to/vm.yaml     # build optimized UI and start its backend
-just web-dev --stack /path/to/vm.yaml # backend + Trunk with frontend rebuilds
+just web /path/to/vm.yaml     # build optimized UI and start its backend
+just web-dev /path/to/vm.yaml # backend + Trunk with frontend rebuilds
 ```
+
+`just run`, `just run-dev`, `just web`, `just web-dev`, and `just backend` all
+accept an optional positional stack YAML path. The browser and backend commands
+also accept repeatable `--stack PATH` flags for compatibility and additional stacks.
 
 Open the **Launcher** URL printed by the backend. Its fragment supplies a
 connection token, which is removed from the address bar and kept only in memory.
@@ -321,7 +325,8 @@ just clean              # remove Cargo build outputs
 just demo               # bundled synthetic example
 just fabric             # large bundled NICo/DPF topology from the fabric branch
 just fabric-controllers # smaller NICo/fabric controllers and switches (4 VMs)
-just run /path/to/stack.yaml
+just run /path/to/stack.yaml # desktop app
+just web /path/to/stack.yaml # browser app + backend
 ```
 
 The run targets build automatically and forward extra arguments to the editor,

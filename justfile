@@ -20,7 +20,7 @@ run *args:
 run-dev *args:
     cargo run --bin vmctl-viz -- "$@"
 
-# Start the host backend (optionally --stack /path/to/vm.yaml --dist dist).
+# Start the host backend (accepts a stack path and backend flags, e.g. --dist dist).
 backend *args:
     cargo run -p vmctl-viz-server -- "$@"
 
@@ -47,11 +47,11 @@ web-setup:
     rustup target add wasm32-unknown-unknown
     cargo install --locked trunk --version 0.21.14
 
-# Build and serve the optimized browser app and backend (accepts backend flags).
+# Build and serve the optimized browser app and backend (accepts a stack path and backend flags).
 web *args:
     python3 scripts/run_web.py "$@"
 
-# Run the backend and unoptimized browser UI with automatic frontend rebuilds.
+# Run the backend and rebuilding browser UI (accepts a stack path and backend flags).
 web-dev *args:
     python3 scripts/run_web.py --dev "$@"
 

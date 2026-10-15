@@ -88,13 +88,21 @@ class RunnerTests(unittest.TestCase):
             self.assertFalse(Path(f"/proc/{pid}").exists(), f"{role} not reaped")
 
     def test_dev_ctrl_c_stops_both_owned_services(self):
-        self.start("--dev", "--stack", "/fixture/path with spaces.yaml")
+        self.start("--dev", "/fixture/path with spaces.yaml", "--listen", "127.0.0.1:9876")
         self.ready("backend")
         self.ready("trunk")
         os.killpg(self.runner.pid, signal.SIGINT)
         self.assertEqual(self.runner.wait(timeout=10), 130)
         self.assert_stopped("backend", "trunk")
-        self.assertEqual(json.loads((self.root / "backend.args").read_text()), ["--stack", "/fixture/path with spaces.yaml"])
+        self.assertEqual(json.loads((self.root / "backend.args").read_text()),
+                         ["/fixture/path with spaces.yaml", "--listen", "127.0.0.1:9876"])
+
+    def test_packaged_stack_arguments_are_forwarded(self):
+        args = ["/fixture/path with spaces.yaml", "--stack", "/fixture/another stack.yaml"]
+        self.start(*args)
+        self.ready("backend")
+        self.assertEqual(json.loads((self.root / "backend.args").read_text()),
+                         ["--dist", str(ROOT / "dist"), *args])
 
     def test_packaged_term_stops_backend(self):
         self.start()

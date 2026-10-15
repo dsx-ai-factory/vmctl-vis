@@ -69,7 +69,12 @@ class Supervisor:
 
 
 def run():
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Remaining arguments are passed to the backend, e.g. --stack vm.yaml --listen 127.0.0.1:8787.")
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        usage="%(prog)s [-h] [--dev] [STACK_YAML] [backend options]",
+        epilog="The optional stack path and backend options are forwarded unchanged, "
+               "e.g. vm.yaml --listen 127.0.0.1:8787. Repeatable --stack paths are also supported.",
+    )
     parser.add_argument("--dev", action="store_true", help="run Trunk with automatic rebuilds")
     args, backend_args = parser.parse_known_args()
     supervisor = Supervisor()

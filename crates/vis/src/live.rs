@@ -240,9 +240,11 @@ struct Operation {
 enum Tab {
     Activity,
     Terminal,
+    Network,
 }
 pub(super) struct EditorLive {
     pub terminal: Terminals,
+    pub network: crate::network::Network,
     open: bool,
     tab: Tab,
     confirm: Option<Operation>,
@@ -254,6 +256,7 @@ impl Default for EditorLive {
     fn default() -> Self {
         Self {
             terminal: Terminals::default(),
+            network: crate::network::Network::default(),
             open: true,
             tab: Tab::Activity,
             confirm: None,
@@ -273,12 +276,14 @@ impl EditorLive {
             .is_some_and(|old| old != &(client.clone(), identity.clone()))
         {
             self.terminal.close(ctx);
+            self.network.reset(ctx);
             self.confirm = None;
             self.pending = None;
             self.notice.clear();
         }
         self.context = Some((client, identity));
         self.terminal.tick(ctx);
+        self.network.tick(ctx);
         if let Some(reply) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {
             self.pending = None;
             self.notice = match reply {
@@ -330,6 +335,7 @@ impl EditorLive {
             ui.separator();
             if ui.selectable_label(self.open && self.tab == Tab::Activity, "Activity").clicked() { self.open = true; self.tab = Tab::Activity; }
             if ui.selectable_label(self.open && self.tab == Tab::Terminal, "Terminal").clicked() { self.open = true; self.tab = Tab::Terminal; }
+            if ui.selectable_label(self.open && self.tab == Tab::Network, "Network").clicked() { self.open = true; self.tab = Tab::Network; }
         });
     }
     pub fn command(
@@ -368,12 +374,14 @@ impl EditorLive {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Activity, "Activity");
                 ui.selectable_value(&mut self.tab, Tab::Terminal, "Terminal");
+                ui.selectable_value(&mut self.tab, Tab::Network, "Network");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button("Hide panel").clicked() { self.open = false; }
                 });
             });
             ui.separator();
             if self.tab == Tab::Terminal { self.terminal.show(ui, client, state.stack.as_ref(), state.fresh); }
+            else if self.tab == Tab::Network { self.network.show(ui, client, state.stack.as_ref(), state.fresh); }
             else {
                 if !self.notice.is_empty() { ui.label(&self.notice); }
                 if let Some(job) = state.stack.as_ref().and_then(|s| s.job.as_ref()) {

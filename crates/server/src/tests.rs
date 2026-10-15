@@ -184,6 +184,118 @@ struct Fixture {
     dir: tempfile::TempDir,
     service: Arc<Service>,
 }
+
+async fn fixture_pid(f: &Fixture, file: &str) -> u32 {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Ok(pid) = std::fs::read_to_string(f.dir.path().join(file))
+                && let Ok(pid) = pid.parse()
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn closing_freezes_new_actions_waits_for_admitted_work_and_can_be_cancelled() {
+    let f = Fixture::new().await;
+    f.service.start(&id("lab"), Action::Restart).await.unwrap();
+    assert!(f.service.prepare_close());
+    assert!(f.service.start(&id("lab"), Action::Down).await.is_err());
+    assert_eq!(f.finish().await.state, "succeeded");
+    assert!(!f.service.prepare_close());
+    assert!(f.service.start(&id("lab"), Action::Down).await.is_err());
+    f.service.cancel_close();
+    f.service.start(&id("lab"), Action::Stop).await.unwrap();
+    assert_eq!(f.finish().await.state, "succeeded");
+    f.service.shutdown().await.unwrap();
+    f.service.cancel_close();
+    assert!(f.service.start(&id("lab"), Action::Up).await.is_err());
+}
+
+async fn start_shutdown_fixture(f: &Fixture) -> (u32, u32) {
+    let (status, _) = f
+        .api(
+            "POST",
+            &format!("/api/stacks/{}/terminals", id("lab")),
+            serde_json::json!({"name":"app", "size":{"rows":24,"cols":80}}),
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let shell = fixture_pid(f, "shell-pid").await;
+    std::fs::write(f.dir.path().join("hang"), "").unwrap();
+    std::fs::write(f.dir.path().join("ignore-term"), "").unwrap();
+    f.service.start(&id("lab"), Action::Restart).await.unwrap();
+    let action = fixture_pid(f, "action-pid").await;
+    (shell, action)
+}
+
+#[cfg(target_os = "linux")]
+fn assert_reaped(pids: (u32, u32)) {
+    for pid in [pids.0, pids.1] {
+        assert!(
+            !Path::new(&format!("/proc/{pid}")).exists(),
+            "child {pid} was not reaped"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn shutdown_reaps_stubborn_cli_and_shell_without_rolling_back_vm_changes() {
+    let f = Fixture::new().await;
+    let pids = start_shutdown_fixture(&f).await;
+    f.service.shutdown().await.unwrap();
+    assert_reaped(pids);
+    let job = f.finish().await;
+    assert_eq!(job.state, "interrupted");
+    assert!(job.output.contains("completed VM changes remain"));
+    assert_eq!(
+        std::fs::read_to_string(f.dir.path().join("state")).unwrap(),
+        "running"
+    );
+    let actions = std::fs::read_to_string(f.dir.path().join("actions")).unwrap();
+    assert_eq!(
+        actions.lines().count(),
+        1,
+        "Restart must not proceed to Up after cancellation"
+    );
+    assert_eq!(
+        f.api("GET", "/api/snapshot", serde_json::Value::Null, true)
+            .await
+            .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_embedded_owner_closes_listener_and_reaps_active_work_even_with_service_references() {
+    let setup = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut f = setup.block_on(Fixture::new());
+    let embedded = Embedded::start(f.service.config.clone()).unwrap();
+    f.service = embedded.service();
+    let address = embedded.url.strip_prefix("http://").unwrap().to_string();
+    let pids = embedded.runtime.as_ref().unwrap().block_on(async {
+        f.service.observe().await;
+        start_shutdown_fixture(&f).await
+    });
+    drop(embedded);
+    assert!(std::net::TcpStream::connect(address).is_err());
+    assert_reaped(pids);
+    assert_eq!(
+        std::fs::read_to_string(f.dir.path().join("state")).unwrap(),
+        "running"
+    );
+}
 impl Fixture {
     async fn new() -> Self {
         Self::with_state_dir(false).await
@@ -465,4 +577,106 @@ async fn identity_change_and_duplicate_names_are_rejected() {
     .unwrap();
     assert!(f.service.start(&id("lab"), Action::Up).await.is_err());
     assert!(!f.dir.path().join("actions").exists());
+}
+
+#[tokio::test]
+async fn stack_capture_requires_auth_collects_all_links_and_closes_workers() {
+    let mut f = Fixture::with_state_dir(true).await;
+    let capture = f.dir.path().join("tcpdump");
+    std::fs::write(&capture, include_str!("../tests/fake_tcpdump.py")).unwrap();
+    std::fs::set_permissions(&capture, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Arc::get_mut(&mut f.service).unwrap().config.capture_bin = Some(capture);
+    std::fs::write(f.dir.path().join("worker-state"), "running").unwrap();
+    let machine = |mac: &str| {
+        serde_json::json!({
+            "nics":[{"network_name":"lan","network_id":"n1","mac":mac},{"network_name":"fabric","network_id":"n2","mac":mac}],
+            "runtime":{"nics":[{"network_id":"n1","namespace_pid":"backend"},{"network_id":"n2","namespace_pid":"backend"}]}
+        })
+    };
+    std::fs::write(f.dir.path().join("capture-metadata.json"), serde_json::json!({"app":machine("02:00:00:00:00:01"),"worker":machine("02:00:00:00:00:02")}).to_string()).unwrap();
+    let route = format!("/api/stacks/{}/network", id("lab"));
+    assert_eq!(
+        f.api("POST", &route, serde_json::json!({}), false).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        f.api(
+            "POST",
+            "/api/stacks/unknown/network",
+            serde_json::json!({}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, capture) = f.api("POST", &route, serde_json::json!({}), true).await;
+    assert_eq!(status, StatusCode::OK, "{capture}");
+    let route = format!("/api/network/{}", capture["id"].as_str().unwrap());
+    assert_eq!(
+        f.api("GET", &route, serde_json::Value::Null, false).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let snapshot = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (_, body) = f.api("GET", &route, serde_json::Value::Null, true).await;
+            let snapshot: NetworkSnapshot = serde_json::from_value(body).unwrap();
+            if snapshot.links.len() == 2 && snapshot.links.iter().all(|l| l.packets >= 4) {
+                break snapshot;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        snapshot
+            .flows
+            .iter()
+            .any(|f| f.network == "fabric" && f.vni == Some(5001) && f.outer_source.is_some())
+    );
+    assert!(snapshot.flows.iter().any(|f| f.network == "lan"
+        && f.vni.is_none()
+        && f.source.vm.as_deref() == Some("app")
+        && f.destination.vm.as_deref() == Some("worker")));
+    assert!(
+        !serde_json::to_string(&snapshot)
+            .unwrap()
+            .contains("private-secret")
+    );
+    assert!(!f.dir.path().join("actions").exists());
+    let pids: Vec<u32> = ["br-lan", "br-fabric"]
+        .iter()
+        .map(|n| {
+            std::fs::read_to_string(f.dir.path().join(format!("{n}.pid")))
+                .unwrap()
+                .parse()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        f.api(
+            "POST",
+            &format!("{route}/close"),
+            serde_json::json!({}),
+            true
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while pids
+            .iter()
+            .any(|p| Path::new(&format!("/proc/{p}")).exists())
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        f.api("GET", &route, serde_json::Value::Null, true).await.0,
+        StatusCode::BAD_REQUEST
+    );
 }

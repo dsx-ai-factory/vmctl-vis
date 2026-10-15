@@ -1,0 +1,201 @@
+use super::*;
+
+fn target() -> Target {
+    Target {
+        network: "lan".into(),
+        bridge: "br-lan".into(),
+        namespace: Some(std::process::id()),
+        members: BTreeMap::from([
+            ("02:00:00:00:00:01".into(), Some("app".into())),
+            ("02:00:00:00:00:02".into(), Some("worker".into())),
+        ]),
+    }
+}
+fn frame() -> Vec<u8> {
+    let mut b = vec![0; 54];
+    b[..6].copy_from_slice(&[2, 0, 0, 0, 0, 2]);
+    b[6..12].copy_from_slice(&[2, 0, 0, 0, 0, 1]);
+    b[12..14].copy_from_slice(&[8, 0]);
+    b[14] = 0x45;
+    b[16..18].copy_from_slice(&40u16.to_be_bytes());
+    b[23] = 6;
+    b[26..30].copy_from_slice(&[10, 0, 0, 1]);
+    b[30..34].copy_from_slice(&[10, 0, 0, 2]);
+    b[34..38].copy_from_slice(&[0xc0, 0, 0, 80]);
+    b
+}
+#[test]
+fn flow_buckets_are_directional_bounded_and_map_outer_endpoints() {
+    let t = target();
+    let mut out = Output::new(std::slice::from_ref(&t));
+    let b = frame();
+    out.ingest(0, &t, &b, 80, 1100);
+    out.ingest(0, &t, &b, 80, 1200);
+    assert_eq!(out.flows.len(), 1);
+    assert_eq!(out.flows[0].packets, 2);
+    assert_eq!(out.flows[0].bytes, 160);
+    assert_eq!(out.flows[0].source.vm.as_deref(), Some("app"));
+    assert_eq!(out.flows[0].destination.vm.as_deref(), Some("worker"));
+    let mut reverse = b.clone();
+    reverse[..6].copy_from_slice(&b[6..12]);
+    reverse[6..12].copy_from_slice(&b[..6]);
+    out.ingest(0, &t, &reverse, 80, 1300);
+    assert_eq!(out.flows.len(), 2);
+    for i in 2..FLOW_LIMIT + 10 {
+        out.ingest(0, &t, &b, 80, i as u64 * 1000);
+    }
+    assert_eq!(out.flows.len(), FLOW_LIMIT);
+    assert_eq!(out.evicted, 10);
+    out.ingest(0, &t, &[], 0, 9_000_000);
+    assert_eq!(out.links[0].undecoded, 1);
+}
+#[test]
+fn discovers_every_stack_network_and_leaves_missing_coverage_explicit() {
+    let stack = Stack {
+        id: "lab".into(),
+        name: "lab".into(),
+        path: None,
+        discovered: true,
+        manifest_status: "current".into(),
+        manifest_error: None,
+        state: "running".into(),
+        job: None,
+        resources: vec![Resource {
+            kind: "Network".into(),
+            name: "quiet".into(),
+            state: "present".into(),
+            detail: String::new(),
+            declared: true,
+        }],
+    };
+    let machines = serde_json::json!([
+        {"name":"app","stack":"lab","state":"running","nics":[{"network_name":"lan","network_id":"n1","mac":"02:00:00:00:00:01"},{"network_name":"fabric","network_id":"n2","mac":"02:00:00:00:00:02"}],"runtime":{"nics":[{"network_id":"n1","namespace_pid":123},{"network_id":"n2","namespace_pid":124}]}},
+        {"name":"other","stack":"other","state":"running","nics":[{"network_name":"outside","network_id":"n3","mac":"02:00:00:00:00:03"}],"runtime":{"nics":[{"network_id":"n3","namespace_pid":125}]}}
+    ]);
+    let table = "ID NAME BRIDGE MTU EXPORT RUNTIME HOST IFACE MAC\n1 lan br-lan 1500 - - - -\n2 fabric br-fabric 1500 - - - -\n3 outside br-other 1500 - - - -\n";
+    let ts = targets(&stack, machines.as_array().unwrap(), table).unwrap();
+    assert_eq!(
+        ts.iter().map(|t| t.network.as_str()).collect::<Vec<_>>(),
+        vec!["fabric", "lan", "quiet"]
+    );
+    assert_eq!(ts[0].namespace, Some(124));
+    assert_eq!(ts[1].namespace, Some(123));
+    assert_eq!(ts[2].namespace, None);
+    assert_eq!(Output::new(&ts).links[2].state, "unavailable");
+}
+#[tokio::test]
+async fn reads_pcap_and_rejects_non_ethernet_or_oversized_records() {
+    let t = target();
+    let out = StdMutex::new(Output::new(std::slice::from_ref(&t)));
+    let b = frame();
+    let mut pcap = vec![];
+    pcap.extend(0xa1b2c3d4u32.to_le_bytes());
+    pcap.extend([2, 0, 4, 0]);
+    pcap.extend([0; 8]);
+    pcap.extend(256u32.to_le_bytes());
+    pcap.extend(1u32.to_le_bytes());
+    let header = pcap.clone();
+    pcap.extend([0; 8]);
+    pcap.extend((b.len() as u32).to_le_bytes());
+    pcap.extend((b.len() as u32).to_le_bytes());
+    pcap.extend(&b);
+    assert!(records(&mut pcap.as_slice(), &out, 0, &t).await.is_err()); // EOF is visible, not silently live.
+    assert_eq!(out.lock().unwrap().flows.len(), 1);
+    let mut bad = header.clone();
+    bad[20..24].copy_from_slice(&113u32.to_le_bytes());
+    assert!(
+        records(&mut bad.as_slice(), &out, 0, &t)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("Ethernet")
+    );
+    let mut huge = header;
+    huge.extend([0; 8]);
+    huge.extend(100000u32.to_le_bytes());
+    huge.extend(100000u32.to_le_bytes());
+    assert!(
+        records(&mut huge.as_slice(), &out, 0, &t)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("length")
+    );
+}
+#[tokio::test]
+async fn worker_reports_missing_dependency_without_claiming_capture() {
+    let t = target();
+    let out = Arc::new(StdMutex::new(Output::new(std::slice::from_ref(&t))));
+    collect(
+        Config {
+            capture_bin: Some("/no/such/worker".into()),
+            ..Default::default()
+        },
+        t,
+        0,
+        out.clone(),
+        CancellationToken::new(),
+    )
+    .await;
+    let out = out.lock().unwrap();
+    assert_eq!(out.links[0].state, "error");
+    assert!(out.links[0].detail.contains("capture worker"));
+}
+
+#[tokio::test]
+async fn capture_reconfigures_when_members_or_namespaces_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let helper = dir.path().join("capture");
+    std::fs::write(&helper, include_str!("../../tests/fake_tcpdump.py")).unwrap();
+    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let service = Service::new(Config {
+        capture_bin: Some(helper),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut capture = Capture {
+        stack: "lab".into(),
+        targets: vec![],
+        output: Arc::new(StdMutex::new(Output::new(&[]))),
+        workers: vec![],
+        stop: service.stop.child_token(),
+        touched: now(),
+    };
+    let mut t = target();
+    capture.configure(&service, vec![t.clone()]).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while capture.output.lock().unwrap().flows.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let first = capture.output.lock().unwrap().sequence;
+    t.members
+        .insert("02:00:00:00:00:01".into(), Some("replacement".into()));
+    let mut fabric = t.clone();
+    fabric.network = "fabric".into();
+    fabric.bridge = "br-fabric".into();
+    capture.configure(&service, vec![t.clone(), fabric]).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !capture.output.lock().unwrap().flows.iter().any(|f| {
+            f.id > first && f.network == "fabric" && f.source.vm.as_deref() == Some("replacement")
+        }) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(capture.output.lock().unwrap().links.len(), 2);
+    t.namespace = None;
+    capture.configure(&service, vec![t]).await;
+    {
+        let output = capture.output.lock().unwrap();
+        assert_eq!(output.links.len(), 1);
+        assert_eq!(output.links[0].state, "unavailable");
+        assert!(!output.flows.is_empty(), "history survives reconnection");
+    }
+    drop(capture);
+    service.shutdown().await.unwrap();
+}

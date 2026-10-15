@@ -5,6 +5,7 @@ mod launcher;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+mod network;
 #[cfg(feature = "profile")]
 mod performance;
 mod properties;
@@ -12,7 +13,7 @@ mod resources;
 mod terminal;
 mod theme;
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::run;
+pub use native::{NativeLifecycle, run};
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 use anyhow::Result;
@@ -62,6 +63,10 @@ struct App {
     started: std::time::Instant,
     #[cfg(not(target_arch = "wasm32"))]
     quit_after: Option<Duration>,
+    #[cfg(not(target_arch = "wasm32"))]
+    lifecycle: NativeLifecycle,
+    #[cfg(not(target_arch = "wasm32"))]
+    waiting_for_operation: bool,
     confirm_close: bool,
     allow_close: bool,
     #[cfg(target_arch = "wasm32")]
@@ -120,6 +125,10 @@ impl App {
             started: std::time::Instant::now(),
             #[cfg(not(target_arch = "wasm32"))]
             quit_after: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            lifecycle: NativeLifecycle::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            waiting_for_operation: false,
             confirm_close: false,
             allow_close: false,
             #[cfg(target_arch = "wasm32")]
@@ -398,12 +407,8 @@ impl eframe::App for App {
         #[cfg(target_arch = "wasm32")]
         self.browser_input(ui.ctx());
         #[cfg(not(target_arch = "wasm32"))]
-        let timed_close = self.quit_after.is_some_and(|d| self.started.elapsed() >= d);
-        #[cfg(not(target_arch = "wasm32"))]
-        if timed_close {
-            self.allow_close = true;
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-        }
+        self.native_close(ui.ctx());
+        #[cfg(target_arch = "wasm32")]
         if ui.input(|i| i.viewport().close_requested()) && self.doc.dirty() && !self.allow_close {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -502,6 +507,7 @@ impl eframe::App for App {
         let mut t = manifest::topology(&self.doc);
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
+        self.graph.traffic = self.live.network.pulses(ui.ctx());
         egui::Panel::top("header").show(ui, |ui| {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
@@ -763,6 +769,9 @@ impl eframe::App for App {
         }
         #[cfg(target_arch = "wasm32")]
         self.browser_dialogs(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.close_dialog(ui.ctx());
+        #[cfg(target_arch = "wasm32")]
         if self.confirm_close {
             egui::Modal::new(egui::Id::new("unsaved")).show(ui.ctx(), |ui| {
                 ui.heading("Unexported changes");

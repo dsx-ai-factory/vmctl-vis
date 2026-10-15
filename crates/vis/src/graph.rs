@@ -3,6 +3,7 @@ mod layout;
 mod paint;
 #[cfg(test)]
 mod tests;
+mod traffic;
 #[cfg(test)]
 mod visibility_tests;
 
@@ -16,6 +17,7 @@ use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
 #[derive(Clone)]
 pub struct Graph {
+    pub(super) traffic: Vec<crate::network::Pulse>,
     pub(super) live: BTreeMap<ResourceId, crate::live::LiveResource>,
     pub(super) live_command: Option<crate::live::ResourceCommand>,
     hidden: BTreeSet<ResourceId>,
@@ -34,6 +36,7 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
+            traffic: Vec::new(),
             live: BTreeMap::new(),
             live_command: None,
             hidden: BTreeSet::new(),
@@ -501,6 +504,7 @@ impl Graph {
             });
         }
         self.draw_edges(ui, &painter, t, &scene, view);
+        self.draw_traffic(ui, &painter, t, &scene, view);
         for (id, bounds) in &scene.cards {
             let n = t.node(id).unwrap();
             let r = view.rect(*bounds);

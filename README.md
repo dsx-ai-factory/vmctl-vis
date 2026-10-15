@@ -101,9 +101,26 @@ Pass `--vm-state-dir /path/to/state` to the backend (or native CLI) when the
 deployment uses a nondefault vmctl catalog. Every read and action uses that
 same absolute state directory, including commands run beside a manifest.
 Desktop can use an already running service with `--backend URL --backend-token TOKEN`.
-Jobs and output are in memory; stopping the backend, including closing an
-embedded desktop session, interrupts its active CLI process without rolling
-back completed VM changes. Operations are serialized per backend; external CLI
+Closing desktop stops its embedded backend. If an operation is active, the
+close dialog offers **Wait and close**, **Interrupt and close**, or **Keep editing**.
+New operations are paused during this decision; waiting lets the admitted
+operation finish, including all steps of Restart. Unsaved edits are also shown.
+Ctrl+C and SIGTERM bypass the dialog and request shutdown immediately.
+
+Backend shutdown stops admission and polling, closes shells and captures, and
+terminates/reaps its CLI processes. CLI helpers get one second to exit before
+forced termination. Cleanup is bounded to five seconds plus one second for HTTP
+draining; a deadline failure is reported. Shutdown never issues stack Stop or
+Down. Deployed VMs and completed changes remain; interrupted operations can
+leave partial changes, so inspect live state before retrying. Jobs and output
+remain in memory only.
+
+Closing a browser tab, or desktop connected with `--backend`, leaves that
+independently owned backend and its operations running. Abandoned shells expire
+after ten minutes and captures after sixty seconds without requests. Ctrl+C
+inside a VM terminal affects its foreground command; `exit` closes that shell.
+
+Operations are serialized per backend; external CLI
 operations and other backend instances still rely on vmctl's own coordination.
 
 API and dependency boundaries:
@@ -133,7 +150,69 @@ just web-check
 just web-build
 uv run scripts/check_launcher.py     # controlled CLI fixture; no real VM mutations
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
+uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
+python3 scripts/check_network_capture.py # real plain + VXLAN curl in disposable namespaces
 ```
+
+## Live network traffic
+
+Open a connected stack in the editor, choose **Network** in the bottom panel,
+and click **Start capture**. Capture covers every observed network attached to
+the stack, including runtime NICs that are absent from the draft. It continues
+while you use **Terminal**, select nodes, hide the panel, or filter the table.
+Run a server in one VM and `curl` its network address from another VM to see
+request and response traffic move along their graph connections.
+
+- The table shows directional, one-second flow summaries: time in UTC, network,
+  source/destination, protocol, VNI, packets, and bytes. **Search** matches all
+  space-separated terms across VM names, MACs, inner/outer IPs, ports, protocol,
+  network, and VNI. Network/protocol menus and the VNI field combine with search.
+  These filters also narrow the graph animation, without narrowing collection.
+- **Pause log** freezes the table for inspection while capture and animation
+  continue. Click a row for endpoint details and **Copy row**, or use **Copy
+  results JSON** for all matching retained rows. **Clear log** hides earlier
+  rows without stopping capture. **Stop capture** keeps the table available.
+- **Coverage / VNIs** lists every capture target, its bridge, status, counters,
+  and VNIs seen in the last 60 seconds. Click a network or VNI to filter. Errors
+  and unavailable namespaces are shown explicitly. Normal inventory refreshes
+  update capture targets and VM attribution when the stack's runtime NICs or
+  namespaces change; newly running networks are picked up automatically.
+- Moving arrows indicate recently observed traffic and its direction. VXLAN
+  uses a consistent color per VNI across links; ordinary traffic uses its network
+  color. Animations fade after two seconds and stop on a stale/disconnected feed.
+  Hidden resources/connections stay hidden, and network focus is supported.
+
+The Linux backend starts a small built-in capture worker in each vmctl network
+namespace using `nsenter` (from util-linux). The worker reads Ethernet frames
+through an AF_PACKET socket and holds a temporary promiscuous membership on the
+bridge so forwarded unicast is visible. It uses vmctl's existing user namespace;
+the app does not invoke sudo or change host permissions. No tcpdump installation
+is required. Namespace ownership or access failures appear in coverage. Closing
+the capture releases its socket membership. Changing document/backend closes
+the capture; abandoned sessions expire after 60 seconds without polling.
+
+Only decoded metadata is retained, with a maximum 256-byte frame prefix read
+for decoding. HTTP bodies, credentials, and packet payloads are not stored or
+returned. Supported metadata includes Ethernet, up to two VLAN tags, IPv4/IPv6,
+TCP/UDP/ICMP, ARP, and VXLAN on UDP ports 4789 and 8472. Fragmented IP traffic is
+labeled without guessed ports; deeper or truncated headers may be undecoded.
+
+This is an observation tool: absence of packets does not prove that a path is
+blocked, and seeing a VNI does not inventory all permitted VNIs. VXLAN rows show
+inner IPs/ports plus outer addresses in row details. VM labels identify the
+**outer Ethernet endpoints on the captured bridge**; the graph does not invent
+an end-to-end route through switches or DPUs. Unknown endpoints remain visible
+in the log and only identifiable attachments animate. Shared networks can
+include traffic from other stacks. Counts are per bridge observation, not
+deduplicated application bytes or a lossless audit; kernel capture loss is not
+currently reported.
+
+Each capture retains the latest 2,048 flow buckets and reports evicted rows;
+the UI polls every 400 ms and renders visible rows only. Recent VNI inventory is
+bounded to 256 entries per network. The backend allows four concurrent captures,
+each with up to 128 networks. A graph frame shows at most 128 recent flow
+summaries. The authenticated API is `POST /api/stacks/{id}/network`,
+`GET /api/network/{capture-id}`, and `POST /api/network/{capture-id}/close`.
 
 ## Editor
 

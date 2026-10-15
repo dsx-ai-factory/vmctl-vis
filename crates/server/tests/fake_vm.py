@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Controlled vmctl process fixture; state and commands stay beside this file."""
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -31,6 +32,13 @@ elif args == ["ps", "--format", "json"]:
         worker_state = (root / "worker-state").read_text().strip()
         if worker_state != "absent":
             machines.append({"id": "fixture-worker-id", "name": "worker", "stack": "lab", "state": worker_state, "image": "fixture/app:latest"})
+    if (root / "capture-metadata.json").exists():
+        metadata = json.loads((root / "capture-metadata.json").read_text())
+        for machine in machines:
+            machine.update(metadata.get(machine["name"], {}))
+            for nic in machine.get("runtime", {}).get("nics", []):
+                if nic.get("namespace_pid") == "backend":
+                    nic["namespace_pid"] = os.getppid()
     print(json.dumps({"machines": machines}))
 elif args == ["device", "list"]:
     print(json.dumps([] if state == "absent" else [
@@ -41,10 +49,16 @@ elif args == ["network", "list"]:
     print("ID  NAME  BRIDGE  MTU   EXPORT  RUNTIME  HOST IFACE  MAC")
     if state != "absent":
         print("123 lan br-lan 1500 - - - -")
+        if (root / "capture-metadata.json").exists():
+            print("456 fabric br-fabric 1500 - - - -")
 elif len(args) >= 2 and args[:1] == ["stack"] and args[1] in ("up", "stop", "down"):
     with (root / "actions").open("a") as out:
         out.write(json.dumps(args) + "\n")
     print("begin " + args[1], flush=True)
+    if (root / "ignore-term").exists():
+        import signal
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    (root / "action-pid").write_text(str(os.getpid()))
     if (root / "hang").exists():
         time.sleep(30)
     time.sleep(0.25)

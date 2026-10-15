@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use clap::Parser;
 use std::{net::SocketAddr, path::PathBuf};
-use vmctl_viz_server::{Config, Service, default_registry};
+use vmctl_viz_server::{Config, Service, ShutdownSignals, default_registry};
 
 #[derive(Parser)]
 #[command(about = "Local vmctl launcher backend and optional browser host")]
@@ -10,6 +10,9 @@ struct Args {
     listen: SocketAddr,
     #[arg(long, default_value = "vm")]
     vm_bin: PathBuf,
+    /// Override the capture worker for controlled integration tests.
+    #[arg(long, hide = true)]
+    capture_bin: Option<PathBuf>,
     /// Use this vmctl catalog for both discovery and stack operations.
     #[arg(long)]
     vm_state_dir: Option<PathBuf>,
@@ -25,15 +28,27 @@ struct Args {
     #[arg(long)]
     allow_origin: Vec<String>,
 }
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    if let Some(result) = vmctl_viz_server::capture_worker() {
+        return result;
+    }
     let args = Args::parse();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(run(args));
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    result
+}
+async fn run(args: Args) -> Result<()> {
+    let mut signals = ShutdownSignals::new()?;
     ensure!(
         args.listen.ip().is_loopback(),
         "this prototype binds only to loopback; use an SSH tunnel for another host"
     );
     let mut config = Config {
         vm_bin: args.vm_bin,
+        capture_bin: args.capture_bin,
         vm_state_dir: args.vm_state_dir,
         stacks: args.stack,
         dist: args.dist,
@@ -47,14 +62,11 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     println!("Launcher: http://{}/#token={token}", listener.local_addr()?);
     println!("Development UI: http://127.0.0.1:8080/#token={token}");
-    let router = service.router()?;
-    tokio::spawn(service.poll());
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            if let Err(error) = tokio::signal::ctrl_c().await {
-                eprintln!("shutdown signal: {error}");
-            }
-        })
-        .await?;
-    Ok(())
+    let shutdown = service.clone();
+    tokio::spawn(async move {
+        signals.wait().await;
+        eprintln!("Shutting down backend; deployed VMs are left running.");
+        shutdown.request_shutdown();
+    });
+    service.serve(listener).await
 }

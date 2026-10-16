@@ -24,6 +24,21 @@ stable editor resource IDs. Live state is a separate overlay on the resource
 tree and graph, never a change to YAML or undo history. The editor workspace
 opens directly and uses a shared backend connection and snapshot.
 
+The backend watches parent directories of registered and discovered manifests,
+filters notifications to their paths, and coalesces save bursts before waking
+observation. Watching directories survives atomic file replacement; periodic
+observation also recovers from missed events. The watcher belongs to the polling
+task and is dropped during shutdown. No filesystem event requests a VM action.
+The frontend compares snapshot revisions with its last acknowledged host model
+and fetches a changed manifest separately. It accepts only a response matching
+the requested revision and current document path. A clean model reloads while
+keeping graph layout, selection, and undo history. Local edits instead produce
+a reload/keep conflict choice. This host baseline is separate from the export
+baseline, so exporting a draft cannot silently authorize replacing it. Invalid
+or missing host files retain the last valid editor model and recover on a later
+valid revision. Runtime inventory and last-Up status remain independent of this
+document synchronization, including when an external agent applies the file.
+
 Individual VM operations re-read inventory, verify stack membership, and pass
 the immutable VM ID as an argument to `vm start` or `vm stop`. Individual Down
 means stop and preserve storage; stack Down retains its existing teardown

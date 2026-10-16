@@ -22,9 +22,12 @@ OUT.mkdir(parents=True, exist_ok=True)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--browser")
 parser.add_argument("--capture-only", action="store_true")
+parser.add_argument("--related", action="store_true", help="Give each VNI a unique connection and verify related plain traffic")
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
     fixture = Path(directory)
+    if args.related:
+        (fixture / "related-traffic").touch()
     for source, name in [("fake_vm.py", "vm"), ("fake_tcpdump.py", "capture")]:
         shutil.copy(ROOT / "crates/server/tests" / source, fixture / name)
         (fixture / name).chmod(0o755)
@@ -64,8 +67,8 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             def click(x,y):
                 page.mouse.click(x,y)
                 page.wait_for_timeout(350)
-            click(446,63)
-            click(411,91)
+            for point in [(80,20), (140,78), (323,78)]:  # File → Open live stack → lab
+                click(*point)
             page.wait_for_timeout(1400)
             page.screenshot(path=str(OUT / "editor.png"))
             # Bottom panel's Network tab, next to Activity and Terminal.
@@ -101,7 +104,22 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 click(700,818)
                 filtered = json.loads(page.evaluate("navigator.clipboard.readText()"))
                 assert filtered and all(f["vni"] == 5002 for f in filtered), filtered
-                click(905,788)  # Reset filters.
+                click(945,788)  # Include related traffic.
+                click(758,740)  # Color both tagged and related pulses by VNI.
+                page.screenshot(path=str(OUT / "network-related.png"))
+                click(900,818)
+                related_rows = json.loads(page.evaluate("navigator.clipboard.readText()"))
+                if args.related:
+                    plain = [f for f in related_rows if f["vni"] is None]
+                    assert plain and all(f["related_vni"]["vni"] == 5002 and f["network"] == "lan" for f in plain), related_rows
+                    tagged_ids = {f["id"] for f in related_rows if f["vni"] == 5002}
+                    assert all(f["related_vni"]["evidence_flow_id"] in tagged_ids for f in plain)
+                else:
+                    assert related_rows == filtered, "overlapping tenant tuples must remain unassigned"
+                click(945,788)  # Turn it off; strict results must be unchanged.
+                click(700,818)
+                assert json.loads(page.evaluate("navigator.clipboard.readText()")) == filtered
+                click(1030,788)  # Reset filters.
                 click(700,818)
                 all_rows = json.loads(page.evaluate("navigator.clipboard.readText()"))
                 assert {f["vni"] for f in all_rows} == {None,5001,5002}
@@ -110,14 +128,14 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 page.wait_for_timeout(800)
                 assert sum(l["packets"] for l in snapshots[-1]["links"]) > count
                 assert len(starts) == 1 and not closes
-                click(773,63)  # Return to Network from the top toolbar.
+                click(510,718)  # Return to the Network tab.
                 click(450,754)  # Resume table.
-                page.mouse.move(800,700)
+                page.mouse.move(800,685)
                 page.mouse.down()
                 page.mouse.move(800,530,steps=12)
                 page.mouse.up()
                 page.wait_for_timeout(500)
-                click(742,590)  # Show coverage after making room for the table.
+                click(965,590)  # Show coverage after making room for the table.
                 page.screenshot(path=str(OUT / "network-coverage.png"))
                 click(345,589)  # Stop capture in the resized panel.
                 page.wait_for_timeout(500)

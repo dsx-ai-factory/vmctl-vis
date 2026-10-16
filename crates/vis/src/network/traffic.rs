@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug)]
 pub(crate) struct TrafficRate {
     pub flow: NetworkFlow,
+    pub related: Option<RelatedVni>,
     pub bytes_per_second: f64,
     pub packets_per_second: f64,
 }
@@ -24,6 +25,7 @@ impl TrafficMeter {
         if previous.is_some_and(|time| time >= snapshot.observed_at_ms) {
             return;
         }
+        let related = RelatedTraffic::new(snapshot);
         if let Some(previous) = previous.filter(|time| *time < snapshot.observed_at_ms) {
             let seconds = (snapshot.observed_at_ms - previous) as f64 / 1000.;
             for flow in &snapshot.flows {
@@ -39,6 +41,7 @@ impl TrafficMeter {
                 if bytes > 0 || packets > 0 {
                     self.rates.push(TrafficRate {
                         flow: flow.clone(),
+                        related: related.get(flow.id),
                         bytes_per_second: bytes as f64 / seconds,
                         packets_per_second: packets as f64 / seconds,
                     });

@@ -472,7 +472,7 @@ impl EditorLive {
                     (Some(_), _) => "Stop and start this VM. Its disk is preserved.",
                     (None, Action::Down) => "Delete this stack's VMs and their disks, and remove owned networks. Named volumes are retained.",
                     (None, Action::Stop) => "Stop all VMs in this stack and preserve their disks.",
-                    (None, _) => "Apply the saved manifest on the backend host. Running VMs may be restarted.",
+                    (None, _) => "Prepare images automatically: reuse cached images, build declared recipes, and download missing images. Then apply the saved manifest on the backend host. Progress appears in Activity. Running VMs may be restarted.",
                 });
                 if dirty { ui.colored_label(Palette::of(ui).warning, "Your editor draft is not applied by this operation."); }
                 ui.horizontal(|ui| {

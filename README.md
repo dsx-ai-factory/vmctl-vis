@@ -47,7 +47,13 @@ from **File → Open live stack**.
   the same entry, matches stack ownership, and starts observation without
   redeploying anything. The backend must use the same user and vmctl state
   context as the CLI that created the deployment.
-- **Up** runs `vm stack up -f PATH --force`. **Stop** runs `vm stack stop -f PATH`.
+- **Up** validates the saved manifest and prepares its VM images automatically.
+  Existing external images are reused. Declared image recipes run through
+  `vm stack build`, which reuses unchanged build inputs. Missing external images
+  are downloaded with `vm pull` into the selected catalog under the exact name
+  used by the manifest. If a build reports a missing parent image, Up prepares
+  that parent and retries the build. It then runs `vm stack up -f PATH --force`.
+  **Stop** runs `vm stack stop -f PATH`.
   **Restart** runs Stop followed by Up, stopping if Stop fails; vmctl currently
   has no stack restart command. **Down** runs `vm stack down NAME --force`,
   deleting all stack-owned VMs and networks while preserving named volumes.
@@ -61,8 +67,9 @@ from **File → Open live stack**.
 - The backend refreshes after each operation and otherwise waits two seconds
   between observation passes. Clients poll its cached snapshot once a second.
   Errors are surfaced as warnings/unknown state; an unreachable or stale backend
-  disables actions. Activity shows the latest operation and live command output
-  (bounded to the last 64 KiB).
+  disables actions. Activity shows image checks, cache reuse, downloads, builds,
+  dependency retries, and stack startup in one operation, including each command
+  and its live stdout/stderr (bounded to the last 64 KiB).
 - **Open live stack** reads the host file without changing it and requires a
   readable compatible manifest. vmctl's manifest status also identifies edits
   since the last Up.
@@ -132,6 +139,16 @@ The editor provides a single workspace for editing and operating a stack:
 
 Actions operate on the saved host manifest. Unsaved editor changes are labeled
 and are not implicitly written to the host or deployed.
+
+Automatic downloads use the image's explicit registry, or vmctl's
+`default-registry` setting in the backend host's `.vm.cfg`. Registry credentials
+come from the backend user's existing `vm login` configuration. A name such as
+`library/ubuntu-26.04-amd64` needs that registry setting if it is not already
+cached; it is not a built-in public download location. Missing registry settings,
+authentication failures, and build failures appear in Activity and stop Up
+before it applies the stack. Builds and downloads use the same state directory
+and manifest working directory as the final Up command. No custom state directory
+is required when the default catalog is the intended destination.
 
 The service binds to loopback, requires a bearer token on every API endpoint,
 and permits only explicit browser origins (the two localhost Trunk origins by

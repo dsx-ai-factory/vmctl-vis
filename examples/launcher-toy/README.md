@@ -5,11 +5,21 @@ Two Ubuntu VMs (one CPU and 1 GiB RAM each), one shared L2 network, and a
 unformatted block device; this example does not format or mount it. No DHCP,
 NAT, or application server is installed. Guest access and readiness use vsock SSH.
 
-This example uses the current local `library/ubuntu-26.04-amd64` image tag.
-Use a vmctl state directory containing that image, and check `vm doctor` first.
-It explicitly requests KVM.
+This example uses the `library/ubuntu-26.04-amd64` image tag and explicitly
+requests KVM. Check `vm doctor`, then open the UI and click **Up**:
 
-From the vmctl-viz checkout, start the stack **before** the UI:
+```sh
+just run examples/launcher-toy/vm.yaml
+```
+
+Up uses the default vmctl catalog, reuses the cached image or pulls it from the
+registry configured by `default-registry` in the backend host's `.vm.cfg`, and
+starts the VMs. Image preparation and startup output appear in **Activity**.
+The image name is not a built-in download URL: if you have no default registry,
+use an explicit registry-qualified image name or a catalog that already contains
+the image. Pass `--vm-state-dir /path/to/state` to use a different catalog.
+
+To join a stack already started through the CLI instead:
 
 ```sh
 toy_state=/path/to/your/vmctl/state

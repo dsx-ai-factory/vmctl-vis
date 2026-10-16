@@ -113,6 +113,12 @@ impl App {
         let colors = Palette::of(ui);
         let t = self.graph.visible_topology(t);
         ui.horizontal_wrapped(|ui| {
+            // ComboBox nests a horizontal row; give it the full padded button height.
+            let button_height = ui
+                .text_style_height(&egui::TextStyle::Button)
+                .max(ui.spacing().icon_width)
+                + 2.0 * ui.spacing().button_padding.y;
+            ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(button_height);
             if ui.button("Fit").clicked() {
                 self.graph.fit = true;
             }

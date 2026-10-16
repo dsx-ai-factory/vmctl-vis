@@ -75,8 +75,10 @@ from **File → Open live stack**.
 
 The editor provides a single workspace for editing and operating a stack:
 
-- The compact top bar keeps **Apply & restart** visible, with **Stop / Down** in
-  its adjacent dropdown. **File** contains **Open live stack**, YAML export,
+- The compact top bar shows **Up** when nothing has changed, switching to
+  **Apply & restart** when there are changes to apply. **Stop / Down** stay in
+  its adjacent dropdown. **Up** uses the saved host file without rewriting it.
+  **File** contains **Open live stack**, YAML export,
   and file commands; **Edit** contains Undo/Redo; **View** contains panels,
   layout reset, and the color theme. The connection indicator opens backend
   settings and shows connection errors on hover. Long stack names truncate
@@ -85,8 +87,9 @@ The editor provides a single workspace for editing and operating a stack:
   The export path is in the **Export YAML…** dialog.
   Native manifests automatically match an existing deployment by name and
   source path. **File → Live connect** registers an unapplied saved host manifest.
-- The toolbar reports **Changes to apply**, **Drift detected**, or **No drift detected**.
-  Before deployment, it reports **Not deployed**; resources that do not exist yet are expected, not drift.
+- Hover over the stack button for **Changes to apply**, **Drift detected**, or
+  **No drift detected**. Before deployment, its tooltip reports **Not deployed**;
+  resources that do not exist yet are expected, not drift.
   Resource cards show status only after deployment.
   It compares the complete model with the host manifest and vmctl's last-application
   status, plus runtime resource presence and explicit CPU, memory, and MTU values.
@@ -102,7 +105,7 @@ The editor provides a single workspace for editing and operating a stack:
 - A VM row's **...** menu, beside its status dot before the name, provides
   **Up / Down / Restart** for existing VMs. Individual **Down stops the VM and
   preserves its disk**. Stack Down still deletes VMs and their disks.
-  Missing VMs must be created with **Apply & restart**;
+  Missing VMs must be created with the stack button;
   vmctl currently has no command to apply just one VM from a stack manifest.
   Networks, volumes, and native devices are managed through stack operations.
 - The editor uses one docking workspace for **Resources**, **Properties**,

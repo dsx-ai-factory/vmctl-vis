@@ -253,7 +253,7 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
         for action in [Action::Up, Action::Down, Action::Restart] {
             let hint = match action {
                 Action::Down => "Stop this VM and preserve its disk, networks, and volumes.",
-                Action::Up => "Start this existing VM. Use Apply & restart to create missing VMs.",
+                Action::Up => "Start this existing VM. Use the stack button to create missing VMs.",
                 _ => "Stop and start this VM; preserve its disk.",
             };
             if ui
@@ -280,7 +280,7 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
             ui.close();
         }
         if live.resource.state == "absent" {
-            ui.label("Use Apply & restart to create this VM from the model.");
+            ui.label("Use the stack button to create this VM from the model.");
         }
     });
     response.on_hover_text("VM actions");
@@ -434,7 +434,12 @@ impl EditorLive {
             egui::Stroke::new(1.5, Palette::of(ui).text),
         ));
         response.on_hover_text("More stack actions: Stop, Down");
-        self.action_button(ui, doc, state, Action::Restart, true);
+        let action = if crate::drift::has_changes(state, &self.model_revision) {
+            Action::Restart
+        } else {
+            Action::Up
+        };
+        self.action_button(ui, doc, state, action, true);
     }
 
     fn action_button(
@@ -445,6 +450,7 @@ impl EditorLive {
         action: Action,
         primary: bool,
     ) {
+        let apply = primary && action == Action::Restart;
         let available = state.enabled
             && self.pending.is_none()
             && (!primary || state.stack.as_ref().is_some_and(|s| s.revision.is_some()))
@@ -454,9 +460,13 @@ impl EditorLive {
         let colors = Palette::of(ui);
         let button = if primary {
             egui::Button::new(
-                RichText::new("Apply & restart")
-                    .strong()
-                    .color(colors.on_accent),
+                RichText::new(if apply {
+                    "Apply & restart"
+                } else {
+                    action.label()
+                })
+                .strong()
+                .color(colors.on_accent),
             )
             .fill(colors.accent)
             .min_size(egui::vec2(64.0, 28.0))
@@ -471,14 +481,24 @@ impl EditorLive {
             "The backend is stale or unavailable. Reconnect before running stack actions."
         } else if !state.enabled || self.pending.is_some() {
             "Wait for the current operation to finish."
-        } else if primary {
+        } else if apply {
             "Save the current editor model to the connected host file, then restart the stack with these changes."
+        } else if primary {
+            "Create or start the stack using the saved host file."
         } else {
             "Review this action before running it on the connected stack."
         };
+        let tooltip = |ui: &mut egui::Ui| {
+            if primary {
+                crate::drift::tooltip(ui, state, &self.model_revision);
+                ui.separator();
+            }
+            ui.label(hint);
+        };
         if ui
             .add_enabled(available, button)
-            .on_hover_text(hint)
+            .on_hover_ui(tooltip)
+            .on_disabled_hover_ui(tooltip)
             .clicked()
         {
             let stack = state.stack.as_ref().unwrap();
@@ -487,7 +507,7 @@ impl EditorLive {
                 name: stack.name.clone(),
                 resource: None,
                 action,
-                draft: primary.then(|| doc.config.clone()),
+                draft: apply.then(|| doc.config.clone()),
                 revision: stack.revision.clone(),
             });
             ui.close();
@@ -574,6 +594,7 @@ impl EditorLive {
                         (Some(_), Action::Down | Action::Stop) => "Stop this VM. Its disk, networks, and volumes are preserved.",
                         (Some(_), Action::Up) => "Start this existing VM using its current configuration.",
                         (Some(_), _) => "Stop and start this VM. Its disk is preserved.",
+                        (None, Action::Up) => "Create or start the stack using the saved host file.",
                         (None, Action::Down) => "Delete this stack's VMs and their disks, and remove owned networks. Named volumes are retained.",
                         _ => "Stop all VMs in this stack and preserve their disks.",
                     });

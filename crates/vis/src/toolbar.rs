@@ -44,7 +44,6 @@ impl App {
                             ui.separator();
                             ui.add_space(8.0);
                             self.live.stack_actions(ui, &self.doc, state);
-                            drift::indicator(ui, state, &self.live.model_revision);
                             ui.add_space(16.0);
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width().max(0.0), 28.0),

@@ -104,7 +104,7 @@ pub(super) fn applied_status(stack: &Stack, fresh: bool) -> String {
     }
 }
 
-pub(super) fn indicator(ui: &mut egui::Ui, state: &crate::live::State, revision: &str) {
+pub(super) fn tooltip(ui: &mut egui::Ui, state: &crate::live::State, revision: &str) {
     let colors = Palette::of(ui);
     let label = status(state, revision);
     let color = match label {
@@ -112,14 +112,28 @@ pub(super) fn indicator(ui: &mut egui::Ui, state: &crate::live::State, revision:
         "Changes to apply" | "Drift detected" | "Apply failed" => colors.warning,
         _ => colors.muted,
     };
-    ui.label(RichText::new(label).color(color)).on_hover_ui(|ui| {
-        ui.label("Compares the complete editor model with the host file and its last application, plus observed resource presence and selected properties.");
-        ui.label(LIMITS);
-        if let Some(stack) = &state.stack {
-            ui.label(applied_status(stack, state.fresh));
-            ui.label(format!("Apply & restart saves to {}", stack.path.as_deref().unwrap_or("no host file")));
-        }
-    });
+    ui.label(RichText::new(label).color(color));
+    if let Some(stack) = &state.stack {
+        ui.label(applied_status(stack, state.fresh));
+    }
+    ui.small(LIMITS);
+}
+
+fn runtime_changed(state: &crate::live::State) -> bool {
+    state.resources.values().any(|r| {
+        matches!(
+            r.difference(),
+            Difference::Changed | Difference::Missing | Difference::Extra
+        )
+    })
+}
+
+pub(super) fn has_changes(state: &crate::live::State, revision: &str) -> bool {
+    runtime_changed(state)
+        || state.stack.as_ref().is_some_and(|s| {
+            s.revision.as_deref().is_some_and(|saved| saved != revision)
+                || s.manifest_status == "changed"
+        })
 }
 
 fn status(state: &crate::live::State, revision: &str) -> &'static str {
@@ -138,20 +152,12 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
         })
     }) {
         "Apply failed"
+    } else if runtime_changed(state) {
+        "Drift detected"
+    } else if has_changes(state, revision) {
+        "Changes to apply"
     } else if state.stack.as_ref().is_some_and(not_deployed) {
         "Not deployed"
-    } else if state.resources.values().any(|r| {
-        matches!(
-            r.difference(),
-            Difference::Changed | Difference::Missing | Difference::Extra
-        )
-    }) {
-        "Drift detected"
-    } else if state.stack.as_ref().is_some_and(|s| {
-        s.revision.as_deref().is_some_and(|saved| saved != revision)
-            || s.manifest_status == "changed"
-    }) {
-        "Changes to apply"
     } else if state
         .stack
         .as_ref()
@@ -377,6 +383,9 @@ mod tests {
         };
         let undeployed = state(&stack, true);
         assert_eq!(status(&undeployed, &revision), "Not deployed");
+        assert!(!has_changes(&undeployed, &revision));
+        assert!(has_changes(&undeployed, "edited-model"));
+        assert_eq!(status(&undeployed, "edited-model"), "Changes to apply");
         assert!(
             undeployed
                 .resources
@@ -398,6 +407,7 @@ mod tests {
         stack.manifest_status = "current".into();
         let deployed = state(&stack, true);
         assert_eq!(status(&deployed, &revision), "Drift detected");
+        assert!(has_changes(&deployed, &revision));
         assert!(
             deployed
                 .resources
@@ -428,6 +438,7 @@ mod tests {
             enabled: true,
         };
         assert_eq!(status(&state, &saved), "No drift detected");
+        assert!(!has_changes(&state, &saved));
         let mut next = doc.config.clone();
         next.vms.get_mut("app").unwrap().image =
             vmctl_viz_core::schema::VmImage::Tag("new-image".into());
@@ -438,8 +449,18 @@ mod tests {
             status(&state, &vmctl_viz_core::comparison::revision(&doc.config)),
             "Changes to apply"
         );
+        assert!(has_changes(
+            &state,
+            &vmctl_viz_core::comparison::revision(&doc.config)
+        ));
+        doc.undo();
+        assert!(!has_changes(
+            &state,
+            &vmctl_viz_core::comparison::revision(&doc.config)
+        ));
         state.stack.as_mut().unwrap().manifest_status = "changed".into();
         assert_eq!(status(&state, &saved), "Changes to apply");
+        assert!(has_changes(&state, &saved));
         state.fresh = false;
         assert_eq!(status(&state, &saved), "Not compared");
     }

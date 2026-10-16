@@ -48,7 +48,7 @@ impl App {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width().max(0.0), 28.0),
                                 egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| self.document_title(ui, state),
+                                |ui| self.document_title(ui),
                             );
                         });
                     });
@@ -139,22 +139,11 @@ impl App {
         });
     }
 
-    fn document_title(&self, ui: &mut egui::Ui, state: &live::State) {
+    fn document_title(&self, ui: &mut egui::Ui) {
         let colors = Palette::of(ui);
         let name = self.doc.name();
-        let status = state
-            .stack
-            .as_ref()
-            .map(|stack| {
-                if state.fresh {
-                    stack.state.as_str()
-                } else {
-                    "stale"
-                }
-            })
-            .unwrap_or("offline");
-        // Keep a little room for status and the dirty indicator even on a narrow window.
-        let reserved = if self.doc.dirty() { 150.0 } else { 90.0 };
+        // Reserve room only for the draft indicator; runtime status lives in the connection button.
+        let reserved = if self.doc.dirty() { 66.0 } else { 0.0 };
         let title = RichText::new(&name).strong();
         let text_width = egui::WidgetText::from(title.clone())
             .into_galley(
@@ -178,8 +167,6 @@ impl App {
                     .map(|path| path.display().to_string())
                     .unwrap_or_else(|| "Unsaved document".into())
             ));
-        ui.add_space(6.0);
-        live::badge(ui, status);
         if self.doc.dirty() {
             ui.add_space(6.0);
             ui.label(RichText::new("• Draft").small().color(colors.warning))
@@ -190,20 +177,34 @@ impl App {
     fn connection_button(&mut self, ui: &mut egui::Ui, state: &live::State) {
         let colors = Palette::of(ui);
         let error = self.launcher.connection_error();
-        let (label, color) = if state.fresh {
+        let (connection, color) = if state.fresh {
             ("Connected", colors.green)
         } else if !error.is_empty() || self.launcher.snapshot().is_some() {
-            ("Connection issue", colors.warning)
+            ("Disconnected", colors.red)
         } else {
-            ("Connect…", colors.muted)
+            ("Not connected", colors.warning)
+        };
+        let status = if state.fresh {
+            state.stack.as_ref().map(|stack| stack.state.as_str())
+        } else {
+            state.stack.as_ref().map(|_| "stale")
+        };
+        let label = match status {
+            Some(status) => format!("● {connection} · {status}"),
+            None => format!("● {connection}"),
         };
         let hint = if error.is_empty() {
-            "Backend connection settings"
+            "Open connection settings".to_owned()
         } else {
-            error
+            format!("{error}\nOpen connection settings")
         };
         if ui
-            .button(RichText::new(label).color(color))
+            .add(
+                egui::Button::new(RichText::new(label).strong().color(color))
+                    .fill(theme::tint(colors.panel, color, 0.14))
+                    .stroke(egui::Stroke::new(1.0, color))
+                    .min_size(egui::vec2(0.0, 28.0)),
+            )
             .on_hover_text(hint)
             .clicked()
         {

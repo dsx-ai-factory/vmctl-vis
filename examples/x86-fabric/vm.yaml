@@ -1,0 +1,481 @@
+# Native x86/KVM topology lab: 18 VMs, 27 networks, 6 persistent volumes.
+# Uses the existing library/ubuntu-26.04-amd64 image in the selected vm state.
+# Role names describe topology; these guests boot ordinary Ubuntu. See README.md.
+
+version: '0.6'
+name: x86-fabric
+networks:
+  x86-fabric-management:
+    mtu: 1500
+  x86-fabric-services:
+    mtu: 1500
+  x86-fabric-spine-peer:
+    mtu: 9000
+  x86-fabric-rack-1-spine-a:
+    mtu: 9000
+  x86-fabric-rack-1-spine-b:
+    mtu: 9000
+  x86-fabric-rack-2-spine-a:
+    mtu: 9000
+  x86-fabric-rack-2-spine-b:
+    mtu: 9000
+  x86-fabric-rack-3-spine-a:
+    mtu: 9000
+  x86-fabric-rack-3-spine-b:
+    mtu: 9000
+  x86-fabric-rack-4-spine-a:
+    mtu: 9000
+  x86-fabric-rack-4-spine-b:
+    mtu: 9000
+  x86-fabric-rack-1-worker-a:
+    mtu: 9000
+  x86-fabric-rack-1-worker-b:
+    mtu: 9000
+  x86-fabric-rack-2-worker-a:
+    mtu: 9000
+  x86-fabric-rack-2-worker-b:
+    mtu: 9000
+  x86-fabric-rack-3-worker-a:
+    mtu: 9000
+  x86-fabric-rack-3-worker-b:
+    mtu: 9000
+  x86-fabric-rack-4-worker-a:
+    mtu: 9000
+  x86-fabric-rack-4-worker-b:
+    mtu: 9000
+  x86-fabric-rack-1-storage:
+    mtu: 9000
+  x86-fabric-rack-2-storage:
+    mtu: 9000
+  x86-fabric-rack-3-storage:
+    mtu: 9000
+  x86-fabric-rack-4-storage:
+    mtu: 9000
+  x86-fabric-tenant-1:
+    mtu: 1500
+  x86-fabric-tenant-2:
+    mtu: 1500
+  x86-fabric-tenant-3:
+    mtu: 1500
+  x86-fabric-tenant-4:
+    mtu: 1500
+volumes:
+  controller-a-data:
+    size: 1GiB
+  controller-b-data:
+    size: 1GiB
+  storage-a-data:
+    size: 4GiB
+  storage-b-data:
+    size: 4GiB
+  worker-1-data:
+    size: 1GiB
+  worker-3-data:
+    size: 1GiB
+vms:
+  x86-fabric-controller-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-services
+    volumes:
+    - source: controller-a-data
+    env:
+      LAB_ROLE:
+        value: controller
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-spine-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-services
+    - network: x86-fabric-spine-peer
+    - network: x86-fabric-rack-1-spine-a
+    - network: x86-fabric-rack-2-spine-a
+    - network: x86-fabric-rack-3-spine-a
+    - network: x86-fabric-rack-4-spine-a
+    depends_on:
+    - x86-fabric-controller-a
+    env:
+      LAB_ROLE:
+        value: spine
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-controller-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-services
+    volumes:
+    - source: controller-b-data
+    env:
+      LAB_ROLE:
+        value: controller
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-spine-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-services
+    - network: x86-fabric-spine-peer
+    - network: x86-fabric-rack-1-spine-b
+    - network: x86-fabric-rack-2-spine-b
+    - network: x86-fabric-rack-3-spine-b
+    - network: x86-fabric-rack-4-spine-b
+    depends_on:
+    - x86-fabric-controller-b
+    env:
+      LAB_ROLE:
+        value: spine
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-1-leaf:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-1-spine-a
+    - network: x86-fabric-rack-1-spine-b
+    - network: x86-fabric-rack-1-worker-a
+    - network: x86-fabric-rack-1-worker-b
+    - network: x86-fabric-rack-1-storage
+    depends_on:
+    - x86-fabric-spine-a
+    - x86-fabric-spine-b
+    env:
+      LAB_ROLE:
+        value: leaf
+      LAB_RACK:
+        value: '1'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-2-leaf:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-2-spine-a
+    - network: x86-fabric-rack-2-spine-b
+    - network: x86-fabric-rack-2-worker-a
+    - network: x86-fabric-rack-2-worker-b
+    - network: x86-fabric-rack-2-storage
+    depends_on:
+    - x86-fabric-spine-a
+    - x86-fabric-spine-b
+    env:
+      LAB_ROLE:
+        value: leaf
+      LAB_RACK:
+        value: '2'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-3-leaf:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-3-spine-a
+    - network: x86-fabric-rack-3-spine-b
+    - network: x86-fabric-rack-3-worker-a
+    - network: x86-fabric-rack-3-worker-b
+    - network: x86-fabric-rack-3-storage
+    depends_on:
+    - x86-fabric-spine-a
+    - x86-fabric-spine-b
+    env:
+      LAB_ROLE:
+        value: leaf
+      LAB_RACK:
+        value: '3'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-4-leaf:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-4-spine-a
+    - network: x86-fabric-rack-4-spine-b
+    - network: x86-fabric-rack-4-worker-a
+    - network: x86-fabric-rack-4-worker-b
+    - network: x86-fabric-rack-4-storage
+    depends_on:
+    - x86-fabric-spine-a
+    - x86-fabric-spine-b
+    env:
+      LAB_ROLE:
+        value: leaf
+      LAB_RACK:
+        value: '4'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-storage-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-1-storage
+    - network: x86-fabric-rack-2-storage
+    depends_on:
+    - x86-fabric-rack-1-leaf
+    - x86-fabric-rack-2-leaf
+    volumes:
+    - source: storage-a-data
+    env:
+      LAB_ROLE:
+        value: storage
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-storage-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-3-storage
+    - network: x86-fabric-rack-4-storage
+    depends_on:
+    - x86-fabric-rack-3-leaf
+    - x86-fabric-rack-4-leaf
+    volumes:
+    - source: storage-b-data
+    env:
+      LAB_ROLE:
+        value: storage
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-1-worker-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-1-worker-a
+    - network: x86-fabric-tenant-1
+    depends_on:
+    - x86-fabric-rack-1-leaf
+    - x86-fabric-storage-a
+    volumes:
+    - source: worker-1-data
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '1'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-1-worker-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-1-worker-b
+    - network: x86-fabric-tenant-1
+    depends_on:
+    - x86-fabric-rack-1-leaf
+    - x86-fabric-storage-a
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '1'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-2-worker-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-2-worker-a
+    - network: x86-fabric-tenant-2
+    depends_on:
+    - x86-fabric-rack-2-leaf
+    - x86-fabric-storage-a
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '2'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-2-worker-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-2-worker-b
+    - network: x86-fabric-tenant-2
+    depends_on:
+    - x86-fabric-rack-2-leaf
+    - x86-fabric-storage-a
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '2'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-3-worker-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-3-worker-a
+    - network: x86-fabric-tenant-3
+    depends_on:
+    - x86-fabric-rack-3-leaf
+    - x86-fabric-storage-b
+    volumes:
+    - source: worker-3-data
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '3'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-3-worker-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-3-worker-b
+    - network: x86-fabric-tenant-3
+    depends_on:
+    - x86-fabric-rack-3-leaf
+    - x86-fabric-storage-b
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '3'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-4-worker-a:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-4-worker-a
+    - network: x86-fabric-tenant-4
+    depends_on:
+    - x86-fabric-rack-4-leaf
+    - x86-fabric-storage-b
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '4'
+    wait_ready: true
+    ready_timeout: 3m
+  x86-fabric-rack-4-worker-b:
+    image: library/ubuntu-26.04-amd64
+    arch: x86_64
+    accelerator: kvm
+    cpu_model: host
+    cpus: 1
+    memory_mib: 1024
+    nic_model: virtio-net-pci
+    nics:
+    - network: x86-fabric-management
+    - network: x86-fabric-rack-4-worker-b
+    - network: x86-fabric-tenant-4
+    depends_on:
+    - x86-fabric-rack-4-leaf
+    - x86-fabric-storage-b
+    env:
+      LAB_ROLE:
+        value: worker
+      LAB_RACK:
+        value: '4'
+    wait_ready: true
+    ready_timeout: 3m

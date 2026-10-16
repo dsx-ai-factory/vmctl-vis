@@ -1,7 +1,7 @@
 use super::*;
-use crate::network::traffic_color;
 mod pulses;
 use pulses::{PulsePath, pulse_mesh};
+use std::hash::{Hash, Hasher};
 
 // A fixed scale makes links comparable even when other traffic starts/stops.
 const RATE_KNEE: f64 = 1024.;
@@ -10,13 +10,13 @@ const RISE_HALF_LIFE: f32 = 0.45;
 const FALL_HALF_LIFE: f32 = 0.9;
 const PULSE_OFFSETS: [f32; 8] = [0., 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Direction {
     Outbound,
     Inbound,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) struct LinkKey {
     edge: String,
     from: String,
@@ -36,7 +36,6 @@ pub(super) struct TrafficLine {
     packets: f64,
     strength: f32,
     opacity: f32,
-    lane: f32,
     phase: f32,
 }
 
@@ -47,7 +46,7 @@ impl TrafficLine {
         let strength =
             ((bytes / RATE_KNEE).ln_1p() / (RATE_CEILING / RATE_KNEE).ln_1p()).clamp(0., 1.) as f32;
         let opacity = if bytes > 0. {
-            0.85 + 0.15 * strength
+            0.95 + 0.05 * strength
         } else {
             0.
         };
@@ -56,24 +55,29 @@ impl TrafficLine {
     }
 
     fn pulse_width(&self) -> f32 {
-        2.5 + 3. * self.strength
+        5.5 + 1.5 * self.strength
     }
-    fn pulse_length(&self) -> f32 {
-        20. + 38. * self.strength
+    fn pulse_length(&self, zoom: f32) -> f32 {
+        self.screen_width(zoom) * 1.4
     }
     fn pulse_density(&self) -> f32 {
         1. + 7. * self.strength
     }
     fn pulse_speed(&self) -> f32 {
-        150. + 330. * self.strength
+        100. + 220. * self.strength
     }
 
-    fn travel(&mut self, distance: f32, dt: f32) {
+    fn travel(&mut self, distance: f32, dt: f32, zoom: f32) {
         // Integrate the phase; changing speed must never reposition a pulse.
         // Speed is a visual throughput cue, not measured propagation latency.
         self.phase = (self.phase
-            + self.pulse_speed() * dt / (distance + self.pulse_length()).max(1.))
+            + self.pulse_speed() * dt / (distance + self.pulse_length(zoom)).max(1.))
         .rem_euclid(1.);
+    }
+
+    fn screen_width(&self, zoom: f32) -> f32 {
+        // Shrink with the topology, retaining only a small legibility floor.
+        (self.pulse_width() * zoom.clamp(0., 1.).sqrt()).max(2.6)
     }
 }
 
@@ -198,27 +202,17 @@ impl Graph {
         }
         for (key, mut line) in targets {
             let (bytes, packets) = (line.bytes, line.packets);
+            // Stagger attachments without moving any existing pulse when rates
+            // change. Inbound and outbound streams follow the same cable.
+            let mut seed = std::hash::DefaultHasher::new();
+            key.hash(&mut seed);
+            line.phase = (seed.finish() % 10_000) as f32 / 10_000.;
             // Always enter transparent, even after a long idle frame.
             line.advance(bytes, packets, 0.);
             self.traffic_lines.insert(key, line);
         }
         self.traffic_lines
             .retain(|_, line| line.bytes > 0. || line.opacity > 0.001);
-        let mut lanes: BTreeMap<(String, String, String), Vec<LinkKey>> = BTreeMap::new();
-        for key in self.traffic_lines.keys() {
-            lanes
-                .entry((key.edge.clone(), key.from.clone(), key.to.clone()))
-                .or_default()
-                .push(key.clone());
-        }
-        for keys in lanes.values() {
-            for (index, key) in keys.iter().enumerate() {
-                let target = (index as f32 - (keys.len() - 1) as f32 / 2.) * 7.;
-                let line = self.traffic_lines.get_mut(key).unwrap();
-                // A VNI appearing/disappearing must not snap neighboring lanes.
-                line.lane += (target - line.lane) * (1. - 2_f32.powf(-dt / RISE_HALF_LIFE));
-            }
-        }
         let colors = Palette::of(ui);
         let mut drawn = false;
         let mut hover: Option<(f32, Vec<String>)> = None;
@@ -232,22 +226,26 @@ impl Graph {
                 continue;
             }
             let points: Vec<_> = line.path.iter().map(|point| view.point(*point)).collect();
-            let mut points = offset_path(&points, line.lane);
+            // Use the exact cable centerline and rounded bends. A pulse is a
+            // local widening of this line, never an offset overlay lane.
+            let mut points = paint::rounded_cable(&points, 6. * view.zoom);
             if key.direction == Direction::Inbound {
                 points.reverse();
             }
             let path = PulsePath::new(&points);
-            line.travel(path.length, dt);
-            let color = key.vni.map_or_else(
-                || scene.network_color(colors, &key.to),
-                |vni| traffic_color(colors, &line.network, Some(vni)),
-            );
-            // The guide stays thin. Only the moving pulse changes size/load.
-            p.add(egui::Shape::line(
-                points.clone(),
-                Stroke::new(1., color.gamma_multiply(line.opacity * 0.12)),
-            ));
-            p.add(egui::Shape::mesh(pulse_mesh(&path, line, color)));
+            line.travel(path.length, dt, view.zoom);
+            let edge = t.edges.iter().find(|e| same_edge(key, e));
+            // Keep rates and motion current, but only paint traffic on the
+            // highlighted cables while a resource is selected. This also
+            // hides fading pulses immediately, including removed attachments.
+            if self.selected.is_some()
+                && edge.is_none_or(|edge| !scene.edge_active(edge, self.selected.as_deref()))
+            {
+                continue;
+            }
+            // Use the cable's exact palette entry, including for VXLAN traffic.
+            let color = scene.network_color(colors, &key.to);
+            p.add(egui::Shape::mesh(pulse_mesh(&path, line, color, view.zoom)));
             drawn = true;
             if let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
                 && p.clip_rect().contains(pointer)
@@ -256,7 +254,7 @@ impl Graph {
                     .windows(2)
                     .map(|pair| segment_distance(pointer, pair[0], pair[1]))
                     .fold(f32::INFINITY, f32::min);
-                if distance < (line.pulse_width() / 2. + 4.).max(6.)
+                if distance < (line.screen_width(view.zoom) / 2. + 4.).max(6.)
                     && hover
                         .as_ref()
                         .is_none_or(|(previous, _)| distance < *previous)
@@ -264,7 +262,7 @@ impl Graph {
                     let label = key
                         .vni
                         .map_or_else(|| "untagged".into(), |vni| format!("VNI {vni}"));
-                    let retired = !t.edges.iter().any(|e| same_edge(key, e));
+                    let retired = edge.is_none();
                     hover = Some((
                         distance,
                         vec![
@@ -302,7 +300,7 @@ impl Graph {
         }
         if drawn {
             p.text(p.clip_rect().left_top() + vec2(12., 12.), Align2::LEFT_TOP,
-                "Observed traffic · pulses show direction and throughput · color = VNI / network · hover for rate",
+                "Observed traffic · pulses show direction and throughput · color = network · hover for rate / VNI",
                 FontId::proportional(11.), colors.muted);
         }
         if !self.traffic_lines.is_empty() {
@@ -346,27 +344,6 @@ pub(super) fn segment_distance(point: Pos2, a: Pos2, b: Pos2) -> f32 {
         return point.distance(a);
     }
     point.distance(a + delta * ((point - a).dot(delta) / delta.length_sq()).clamp(0., 1.))
-}
-
-fn offset_path(points: &[Pos2], offset: f32) -> Vec<Pos2> {
-    points
-        .iter()
-        .enumerate()
-        .map(|(index, point)| {
-            let normal = |a: Pos2, b: Pos2| {
-                let d = (b - a).normalized();
-                vec2(-d.y, d.x)
-            };
-            let before = index.checked_sub(1).map(|i| normal(points[i], *point));
-            let after = points.get(index + 1).map(|p| normal(*point, *p));
-            let shift = match (before, after) {
-                (Some(a), Some(b)) => (a + b) / (1. + a.dot(b)).max(0.5),
-                (Some(a), None) | (None, Some(a)) => a,
-                _ => Vec2::ZERO,
-            };
-            *point + shift * offset
-        })
-        .collect()
 }
 
 #[cfg(test)]

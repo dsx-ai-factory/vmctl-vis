@@ -226,16 +226,22 @@ request and response traffic light up their graph connections.
   and unavailable namespaces are shown explicitly. Normal inventory refreshes
   update capture targets and VM attribution when the stack's runtime NICs or
   namespaces change; newly running networks are picked up automatically.
-- Thin graph connections carry smooth, directional pulses with bright heads
-  and fading tails. Pulse size, density, and speed increase with observed bytes
+- Thin graph connections swell into small, rounded nodules that flow along the
+  cable itself. Smooth shoulders join each nodule to the line, with no glow,
+  outline, trailing streak, or offset lane. They shrink when zooming out, with
+  a small visibility floor. Size, density (up to eight per directional stream),
+  and speed increase with observed bytes
   per second on a shared logarithmic scale; hover for directional bytes/s and
   packets/s. Animation speed conveys activity, not measured latency. Incoming
   and outgoing traffic stay separate, including simultaneous requests and
-  responses. VXLAN colors follow the VNI; ordinary traffic uses its network
-  color. Pulses follow route corners and stay readable at every zoom. Activity
+  responses. Every pulse matches its network line's color, including VXLAN;
+  hover or filter by VNI to distinguish overlays. Pulses follow route corners
+  and stay readable at every zoom. Activity
   eases in over about two seconds and drains over about six seconds after traffic
   stops, capture closes, or telemetry goes stale, without resetting pulse
-  positions. Removed attachments drain along their last path. Hover rates show
+  positions. Removed attachments drain along their last path. Selecting a resource
+  shows traffic only on highlighted links; clearing selection restores all pulses.
+  Hover rates show
   current observations separately from the afterglow. Hidden resources and
   connections stay hidden, and network focus is supported.
 
@@ -270,6 +276,42 @@ bounded to 256 entries per network. The backend allows four concurrent captures,
 each with up to 128 networks. A graph frame shows at most 128 recent flow
 summaries. The authenticated API is `POST /api/stacks/{id}/network`,
 `GET /api/network/{capture-id}`, and `POST /api/network/{capture-id}/close`.
+
+### Generate a traffic show
+
+[`scripts/traffic_show.py`](scripts/traffic_show.py) takes any running stack's
+YAML and discovers its VMs, shared networks, and NIC MAC addresses using `vm`.
+Open **Network → Start capture**, then run:
+
+```sh
+uv run scripts/traffic_show.py /path/to/stack.yaml --state-dir /path/to/vmctl/state
+```
+
+It uses `vm shell` to run temporary Python agents in the declared guests. Six
+phases repeat for three minutes: shared-network fan-out, hub sweep, network chase,
+storage bursts, a VXLAN rainbow (up to four VNIs, 5001–5004), and an all-links
+finale. The patterns follow the discovered topology and attached volumes; no VM
+names or rack layout are hard-coded. Traffic consists of UDP packets and small
+HTTP transfers, including real kernel VXLAN encapsulation. Every shared network
+participates in the finale.
+
+Guests need Linux, Python 3.8+, `iproute2`, passwordless `sudo`, and kernel VXLAN
+support. Every declared VM must be running and share a managed L2 network with
+another declared VM. There are no guest package installations. `uv` supplies the
+host's PyYAML dependency; `python3` also works when PyYAML is already installed.
+The script adds temporary benchmark addresses in `198.18.0.0/15`, refusing to
+overlap existing guest addresses/routes. It temporarily listens on UDP 49000 and
+TCP 49080, and uses UDP 4789 for VXLAN. Allow those ports in guest firewalls if
+needed. Existing addresses remain in place; temporary addresses, tunnels, and
+interface-up changes are undone on normal exit, Ctrl+C, or a lost shell connection.
+As with other guest processes, a forced guest kill/crash cannot run cleanup.
+
+Use `--dry-run` to inspect the plan, `--duration 60` for a shorter run,
+`--phase-seconds 5` to speed up the sequence, or `--no-vxlan` for UDP pulses on
+guests without VXLAN support. `--pps` controls UDP packets per second per active
+peer (default 200, maximum 1000), with 1,200-byte UDP payloads. HTTP is limited to
+one request per second per VM. Use `--pps 20` for a quieter show or `--pps 500`
+for heavier traffic.
 
 ## Editor
 
@@ -395,6 +437,20 @@ from `examples/nico-local/vm.yaml` at vmctl's fabric branch commit `976cb198`.
 Viewing it requires no neighboring checkout. Build and firmware paths are
 preserved from upstream; vmctl validation and YAML export require those assets.
 Opening a stack with these commands does not deploy VMs.
+
+For a large example that runs on an x86 Linux host with KVM, use
+[`examples/x86-fabric/vm.yaml`](examples/x86-fabric/vm.yaml): 18 Ubuntu VMs,
+27 networks, and 6 persistent volumes. It uses the local
+`library/ubuntu-26.04-amd64` image. Pass the state directory containing that image
+to the UI, then click **Up**:
+
+```sh
+just run examples/x86-fabric/vm.yaml --vm-state-dir /path/to/your/vmctl/state
+```
+
+See its [README](examples/x86-fabric/README.md) for resource requirements, browser
+launch instructions, and cleanup. Its controller, switch, and storage names are
+topology roles; guests boot ordinary Ubuntu without those services installed.
 
 ## Editor workflow
 
@@ -560,6 +616,7 @@ cargo test --workspace
 VMCTL_BIN=/path/to/vm cargo test -p vmctl-viz-core --test editor -- --include-ignored
 cargo run -- --demo --quit-after 5    # native renderer smoke test
 python3 scripts/check_schema.py /path/to/vmctl  # use the compatible branch above
+python3 -m unittest discover -s scripts -p test_traffic_show.py
 ```
 
 Tests cover full-schema round trips, unknown-field rejection, union forms,

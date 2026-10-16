@@ -70,10 +70,12 @@ fn rate_controls_pulse_size_speed_and_density_while_fades_are_continuous() {
     light.advance(1024., 1., 2.);
     heavy.advance(10. * 1024. * 1024., 1., 2.);
     assert!(light.pulse_width() > 2.5);
-    assert!(heavy.pulse_width() > light.pulse_width() + 1.5);
-    assert!(heavy.pulse_length() > light.pulse_length() * 2.);
+    assert!(heavy.pulse_width() > light.pulse_width());
+    assert!(heavy.pulse_length(1.) > light.pulse_length(1.));
+    assert!(light.screen_width(0.25) < light.screen_width(0.5));
+    assert!(light.screen_width(0.5) < light.screen_width(1.));
     assert!(heavy.pulse_speed() > light.pulse_speed() * 2.);
-    assert!(heavy.pulse_density() > light.pulse_density() * 3.);
+    assert!(heavy.pulse_density() > light.pulse_density());
     assert!(light.opacity > 0.6);
     let (strength, opacity) = (heavy.strength, heavy.opacity);
     heavy.advance(0., 0., 0.);
@@ -154,32 +156,32 @@ fn simultaneous_request_and_response_keep_their_own_direction_and_rate() {
 fn pulses_do_not_jump_when_throughput_changes_and_motion_is_frame_rate_independent() {
     let mut line = TrafficLine::default();
     line.advance(1000., 1., 2.);
-    line.travel(500., 0.5);
+    line.travel(500., 0.5, 1.);
     let phase = line.phase;
     line.advance(RATE_CEILING, 10000., 0.016);
     assert_eq!(line.phase, phase);
-    line.travel(500., 0.016);
+    line.travel(500., 0.016, 1.);
     assert!(line.phase > phase && line.phase - phase < 0.02);
     let mut reference = line.clone();
-    reference.travel(500., 2.);
+    reference.travel(500., 2., 1.);
     for hz in [15, 30, 60, 144] {
         let mut at_rate = line.clone();
         for _ in 0..hz * 2 {
-            at_rate.travel(500., 1. / hz as f32);
+            at_rate.travel(500., 1. / hz as f32, 1.);
         }
         assert!((at_rate.phase - reference.phase).abs() < 0.0001);
     }
 }
 
 #[test]
-fn pulse_glow_is_local_has_a_soft_tail_and_is_invisible_at_wrap() {
+fn nodule_is_local_centered_on_the_cable_and_invisible_at_wrap() {
     let path = PulsePath::new(&[pos2(0., 0.), pos2(300., 0.)]);
     let mut line = TrafficLine {
         opacity: 1.,
         phase: 0.5,
         ..Default::default()
     };
-    let mesh = pulse_mesh(&path, &line, Color32::WHITE);
+    let mesh = pulse_mesh(&path, &line, Color32::WHITE, 1.);
     assert!(mesh.is_valid());
     let left = mesh
         .vertices
@@ -191,16 +193,28 @@ fn pulse_glow_is_local_has_a_soft_tail_and_is_invisible_at_wrap() {
         .iter()
         .map(|v| v.pos.x)
         .fold(f32::NEG_INFINITY, f32::max);
-    assert!(right - left <= line.pulse_length() + 0.01);
+    assert!(right - left <= line.pulse_length(1.) + 0.01);
     assert!(left > 0. && right < path.length);
     let alphas: BTreeSet<_> = mesh.vertices.iter().map(|v| v.color.a()).collect();
-    assert!(alphas.len() > 10);
+    assert!(alphas.len() > 2);
     assert!(alphas.contains(&0));
+    // Each cross-section widens symmetrically around the cable centerline;
+    // only the edge antialiasing fades, while the belly stays solid.
+    for row in mesh.vertices.chunks_exact(5) {
+        assert_eq!(row[2].pos.y, 0.);
+        assert!((row[0].pos.y + row[4].pos.y).abs() < 0.001);
+        assert!((row[1].pos.y + row[3].pos.y).abs() < 0.001);
+    }
+    assert!(mesh.vertices.iter().any(|v| v.color.a() == 255));
     line.phase = 0.;
-    assert!(pulse_mesh(&path, &line, Color32::WHITE).vertices.is_empty());
+    assert!(
+        pulse_mesh(&path, &line, Color32::WHITE, 1.)
+            .vertices
+            .is_empty()
+    );
     line.phase = 0.99999;
     assert!(
-        pulse_mesh(&path, &line, Color32::WHITE)
+        pulse_mesh(&path, &line, Color32::WHITE, 1.)
             .vertices
             .iter()
             .all(|v| v.color.a() == 0)
@@ -221,10 +235,11 @@ fn pulse_motion_follows_corners_in_both_directions_and_ignores_zero_length_segme
         &outgoing,
         &TrafficLine {
             opacity: 1.,
-            phase: 0.4,
+            phase: 0.25,
             ..Default::default()
         },
         Color32::WHITE,
+        1.,
     );
     assert!(mesh.is_valid());
     assert!(mesh.vertices.iter().all(|v| v.pos.is_finite()));
@@ -301,12 +316,114 @@ fn focus_and_visibility_respect_declared_links() {
 }
 
 #[test]
-fn offset_lanes_follow_corners_and_hover_uses_segment_distance() {
-    let points = [pos2(0., 0.), pos2(0., 10.), pos2(20., 10.)];
-    assert_eq!(
-        offset_path(&points, 2.),
-        vec![pos2(-2., 0.), pos2(-2., 12.), pos2(20., 12.)]
+fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
+    let mut t = manifest::topology(
+        &Document::from_upload(
+            "selection.yaml",
+            br#"
+version: '0.6'
+name: selection
+networks:
+  fabric: {}
+  other: {}
+vms:
+  a: {image: fixture, nics: [{network: fabric}]}
+  b: {image: fixture, nics: [{network: fabric}]}
+  c: {image: fixture, nics: [{network: fabric}]}
+  d: {image: fixture, nics: [{network: other}]}
+  e: {image: fixture, nics: [{network: other}]}
+  isolated: {image: fixture}
+"#,
+        )
+        .unwrap(),
     );
+    let ctx = egui::Context::default();
+    // Render just the traffic layer so each submitted mesh is one stream.
+    let paint = |graph: &mut Graph, t: &Topology, time| {
+        graph.sync(t);
+        let scene = graph.scene(t);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                let painter = ui.painter().clone();
+                graph.draw_traffic(
+                    ui,
+                    &painter,
+                    t,
+                    &scene,
+                    View {
+                        zoom: 1.,
+                        center: Pos2::ZERO,
+                    },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+            .count()
+    };
+    let mut graph = Graph::default();
+    for (vm, network) in [
+        ("a", "fabric"),
+        ("b", "fabric"),
+        ("c", "fabric"),
+        ("d", "other"),
+        ("e", "other"),
+    ] {
+        let mut traffic = rate(1_000_000., None);
+        traffic.flow.network = network.into();
+        traffic.flow.source.vm = Some(vm.into());
+        traffic.flow.destination = traffic.flow.source.clone();
+        graph.traffic.push(traffic);
+    }
+    paint(&mut graph, &t, 0.);
+    assert_eq!(paint(&mut graph, &t, 2.), 6);
+    let representative = graph.scene(&t).endpoint("network:fabric").to_owned();
+    let member = ["vm:a", "vm:b", "vm:c"]
+        .into_iter()
+        .find(|id| *id != representative)
+        .unwrap();
+    let previous = graph.traffic_lines.clone();
+    for (selected, count) in [
+        (Some(member), 2),
+        (Some(representative.as_str()), 4),
+        (Some("network:fabric"), 4),
+        (Some("network:other"), 2),
+        (Some("vm:isolated"), 0),
+        (None, 6),
+    ] {
+        graph.selected = selected.map(str::to_owned);
+        assert_eq!(paint(&mut graph, &t, 2.1), count, "selection: {selected:?}");
+        assert_eq!(graph.traffic_lines.len(), 6);
+    }
+    // Selection only changes rendering: hidden streams still advance.
+    for (key, line) in &graph.traffic_lines {
+        assert_eq!(line.bytes, previous[key].bytes);
+        assert_ne!(line.phase, previous[key].phase);
+    }
+    graph.traffic.clear();
+    graph.selected = Some(member.into());
+    assert_eq!(paint(&mut graph, &t, 2.2), 2);
+    assert!(
+        graph
+            .traffic_lines
+            .values()
+            .all(|line| line.bytes == 0. && line.opacity > 0.)
+    );
+    t.edges.retain(|edge| edge.from != member);
+    assert_eq!(paint(&mut graph, &t, 2.3), 0);
+}
+
+#[test]
+fn hover_uses_the_cable_segment_distance() {
+    let points = [pos2(0., 0.), pos2(0., 10.), pos2(20., 10.)];
     assert_eq!(segment_distance(pos2(4., 5.), points[0], points[1]), 4.);
     assert_eq!(byte_rate(1024. * 1024.), "1.0 MiB/s");
 }

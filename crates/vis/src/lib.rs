@@ -2,6 +2,7 @@
 mod client;
 mod drift;
 mod graph;
+mod host_file;
 mod launcher;
 mod live;
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,6 +41,7 @@ struct App {
     live: live::EditorLive,
     yaml_export_open: bool,
     doc: Document,
+    host_file: host_file::HostFile,
     theme: egui::Theme,
     graph: Graph,
     selected: Option<ResourceId>,
@@ -100,6 +102,7 @@ impl App {
             launcher: launcher::Launcher::default(),
             live: live::EditorLive::default(),
             yaml_export_open: false,
+            host_file: host_file::HostFile::new(&doc),
             doc,
             theme,
             graph: Graph::default(),
@@ -146,6 +149,7 @@ impl App {
                 path.parent().unwrap_or(std::path::Path::new(".")).into(),
             );
             doc.source = Some(path.clone());
+            self.host_file = host_file::HostFile::new(&doc);
             self.doc = doc;
             self.graph = Graph::default();
             self.selected = None;
@@ -439,8 +443,30 @@ impl eframe::App for App {
                 Err(error) => self.report(Err(anyhow::anyhow!(error)), ""),
             }
         }
-        self.live
-            .tick(ui.ctx(), self.launcher.client(), &mut self.doc);
+        if let Some(saved) = self
+            .live
+            .tick(ui.ctx(), self.launcher.client(), &mut self.doc)
+        {
+            self.host_file.saved(saved);
+        }
+        let mut reloaded = false;
+        if !self.live.saving() {
+            reloaded = self.host_file.tick(ui, &self.launcher, &mut self.doc);
+        }
+        reloaded |= self.host_file.banner(ui, &mut self.doc);
+        if reloaded {
+            if self
+                .selected
+                .as_ref()
+                .is_some_and(|id| self.doc.resource(id).is_none())
+            {
+                self.selected = None;
+                self.graph.selected = None;
+                self.sidebar_reveal = None;
+                self.rename.clear();
+            }
+            self.report(Ok(()), "Reloaded host file. Runtime status updates independently; no restart was requested.");
+        }
         let title = format!("vmctl -- {}", self.doc.name());
         #[cfg(not(target_arch = "wasm32"))]
         if ui.input(|i| i.viewport().title.as_deref() != Some(title.as_str())) {
@@ -501,7 +527,9 @@ impl eframe::App for App {
         // One topology per UI pass; edit handlers update this local value when
         // they commit a change. Camera movement never needs extra projections.
         let mut t = manifest::topology(&self.doc);
-        let live_state = live::State::new(&self.launcher, &self.doc, ui);
+        let mut live_state = live::State::new(&self.launcher, &self.doc, ui);
+        // A current snapshot must not authorize overwriting unseen host edits.
+        live_state.host_file_changed = self.host_file.changed;
         self.graph.live = live_state.resources.clone();
         drift::augment_topology(&mut t, &self.graph.live);
         self.graph.traffic = self.live.network.traffic(ui.ctx());

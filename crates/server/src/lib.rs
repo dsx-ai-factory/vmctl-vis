@@ -5,6 +5,7 @@ mod observe;
 mod prepare;
 mod shutdown;
 mod terminal;
+mod watch;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Json, Router,
@@ -174,14 +175,27 @@ impl Service {
     }
 
     pub async fn poll(self: Arc<Self>) {
+        let mut watcher = watch::Manifests::new();
         while !self.stop.is_cancelled() {
             self.terminals.reap().await;
             self.captures.reap().await;
             self.observe().await;
+            {
+                let data = self.data.lock().await;
+                watcher.sync(
+                    data.paths.values().cloned().chain(
+                        data.snapshot
+                            .stacks
+                            .iter()
+                            .filter_map(|s| s.path.as_ref().map(PathBuf::from)),
+                    ),
+                );
+            }
             tokio::select! {
                 _ = self.stop.cancelled() => break,
                 _ = tokio::time::sleep(self.config.poll_interval) => {},
                 _ = self.refresh.notified() => {},
+                _ = watcher.changed() => {},
             }
         }
     }

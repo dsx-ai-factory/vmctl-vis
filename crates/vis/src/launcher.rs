@@ -67,6 +67,12 @@ impl Launcher {
     pub(super) fn snapshot(&self) -> Option<&Snapshot> {
         self.snapshot.as_ref()
     }
+    #[cfg(test)]
+    pub(super) fn set_snapshot_for_test(&mut self, snapshot: Snapshot) {
+        self.snapshot = Some(snapshot);
+        self.connected = true;
+        self.received_at = 1.;
+    }
     pub(super) fn connection_error(&self) -> &str {
         &self.error
     }

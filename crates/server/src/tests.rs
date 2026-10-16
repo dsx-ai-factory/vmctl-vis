@@ -7,6 +7,100 @@ use std::os::unix::fs::PermissionsExt;
 use tower::ServiceExt;
 
 #[tokio::test]
+async fn external_manifest_edits_refresh_snapshots_without_running_actions() {
+    // A long interval proves that notifications, not periodic polling, drive
+    // these updates, including manifests discovered without registration.
+    let f = Fixture::with_poll_interval(Duration::from_secs(60)).await;
+    let initial = f.service.stack(&id("lab")).await.unwrap();
+    let path = PathBuf::from(initial.path.unwrap());
+    let original = std::fs::read_to_string(&path).unwrap();
+    let poll = tokio::spawn(f.service.clone().poll());
+    // Synchronize with completion of the initial observation without relying
+    // on a fixed process-startup delay.
+    f.service.data.lock().await.snapshot.observed_at = 0;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while f.service.data.lock().await.snapshot.observed_at == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let changed = original + "  worker:\n    image: fixture/app:latest\n    cpus: 4\n";
+    let replacement = f.dir.path().join(".external.yaml");
+    std::fs::write(&replacement, &changed).unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    let expected = vmctl_viz_core::comparison::revision(&document(&path).unwrap().config);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let stack = f.service.stack(&id("lab")).await.unwrap();
+            if stack.revision.as_deref() == Some(&expected) {
+                assert!(
+                    stack
+                        .resources
+                        .iter()
+                        .any(|r| r.name == "worker" && r.declared)
+                );
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    for contents in [Some("vms: ["), None, Some(changed.as_str())] {
+        match contents {
+            Some(yaml) => std::fs::write(&path, yaml).unwrap(),
+            None => std::fs::remove_file(&path).unwrap(),
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let stack = f.service.stack(&id("lab")).await.unwrap();
+                let matched = match contents {
+                    Some(yaml) if yaml == changed => stack.revision.as_deref() == Some(&expected),
+                    Some(_) => stack.manifest_error.is_some() && stack.revision.is_none(),
+                    None => stack
+                        .manifest_error
+                        .as_ref()
+                        .is_some_and(|e| e.contains("No such file")),
+                };
+                if matched {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+    // External runtime actions are still picked up by observation. No action
+    // is inferred from either the file change or the resulting runtime state.
+    std::fs::write(f.dir.path().join("state"), "stopped").unwrap();
+    f.service.refresh.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !f
+            .service
+            .stack(&id("lab"))
+            .await
+            .unwrap()
+            .resources
+            .iter()
+            .any(|r| r.name == "app" && r.state == "stopped")
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    f.service.request_shutdown();
+    tokio::time::timeout(Duration::from_secs(2), poll)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!f.dir.path().join("actions").exists());
+    assert!(f.service.data.lock().await.jobs.is_empty());
+}
+
+#[tokio::test]
 async fn apply_saves_the_current_model_and_restarts_using_the_original_host_path() {
     let f = Fixture::new().await;
     let stack = f.service.stack(&id("lab")).await.unwrap();
@@ -561,6 +655,10 @@ fn dropping_embedded_owner_closes_listener_and_reaps_active_work_even_with_servi
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_poll_interval(Duration::from_secs(2)).await
+    }
+
+    async fn with_poll_interval(poll_interval: Duration) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let manifest = dir.path().join("space ; literal.yaml");
         std::fs::write(&manifest, "version: '0.6'\nname: lab\nnetworks:\n  lan: {}\ndevices:\n  chip:\n    image: fixture/chip:latest\nvolumes:\n  data:\n    size: 1GiB\nvms:\n  app:\n    image: fixture/app:latest\n").unwrap();
@@ -573,6 +671,7 @@ impl Fixture {
         let service = Service::new(Config {
             vm_bin: script,
             token: "test-token".into(),
+            poll_interval,
             action_timeout: Duration::from_secs(3),
             ..Default::default()
         })

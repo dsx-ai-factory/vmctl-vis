@@ -94,6 +94,7 @@ pub(super) struct State {
     pub resources: BTreeMap<ResourceId, LiveResource>,
     pub fresh: bool,
     pub enabled: bool,
+    pub host_file_changed: bool,
 }
 impl State {
     pub fn new(launcher: &Launcher, doc: &Document, ui: &egui::Ui) -> Self {
@@ -124,6 +125,7 @@ impl State {
             resources,
             fresh,
             enabled,
+            host_file_changed: false,
         }
     }
 }
@@ -310,7 +312,15 @@ pub(super) struct EditorLive {
     context: Option<(Client, String)>,
 }
 impl EditorLive {
-    pub fn tick(&mut self, ctx: &egui::Context, client: Client, doc: &mut Document) {
+    pub fn saving(&self) -> bool {
+        self.pending_saved.is_some()
+    }
+    pub fn tick(
+        &mut self,
+        ctx: &egui::Context,
+        client: Client,
+        doc: &mut Document,
+    ) -> Option<StackConfig> {
         profiling::scope!("live.tick");
         let identity = format!("{}:{:?}", doc.name(), doc.source);
         if self
@@ -326,19 +336,17 @@ impl EditorLive {
             self.pending_saved = None;
             self.notice.clear();
         }
-        if self.model_cache.as_ref() != Some(&doc.config) {
-            self.model_revision = vmctl_viz_core::comparison::revision(&doc.config);
-            self.model_cache = Some(doc.config.clone());
-        }
         self.context = Some((client, identity));
         self.terminal.tick(ctx);
         self.network.tick(ctx);
+        let mut saved = None;
         if let Some(reply) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {
             self.pending = None;
             self.notice = match reply {
                 Ok(_) => {
                     if let Some(config) = self.pending_saved.take() {
-                        doc.mark_exported(config);
+                        doc.mark_exported(config.clone());
+                        saved = Some(config);
                     }
                     "Operation accepted. Live state and output update below.".into()
                 }
@@ -348,6 +356,7 @@ impl EditorLive {
                 }
             };
         }
+        saved
     }
     pub fn terminal_has_focus(&self, ctx: &egui::Context) -> bool {
         self.terminal.has_focus(ctx)
@@ -403,6 +412,10 @@ impl EditorLive {
     }
 
     pub fn stack_actions(&mut self, ui: &mut egui::Ui, doc: &Document, state: &State) {
+        if self.model_cache.as_ref() != Some(&doc.config) {
+            self.model_revision = vmctl_viz_core::comparison::revision(&doc.config);
+            self.model_cache = Some(doc.config.clone());
+        }
         // Rendered in a right-to-left group so the primary action sits before its menu.
         let (response, _) = egui::containers::menu::MenuButton::from_button(
             egui::Button::new("")
@@ -453,6 +466,7 @@ impl EditorLive {
         let apply = primary && action == Action::Restart;
         let available = state.enabled
             && self.pending.is_none()
+            && (!primary || !state.host_file_changed)
             && (!primary || state.stack.as_ref().is_some_and(|s| s.revision.is_some()))
             && state.stack.as_ref().is_some_and(|s| {
                 s.manifest_error.is_none() || action == Action::Down && s.discovered
@@ -479,6 +493,8 @@ impl EditorLive {
             "Open a live stack or register the saved manifest from File → Live connect."
         } else if !state.fresh {
             "The backend is stale or unavailable. Reconnect before running stack actions."
+        } else if primary && state.host_file_changed {
+            "Resolve the host file update before applying the editor model."
         } else if !state.enabled || self.pending.is_some() {
             "Wait for the current operation to finish."
         } else if apply {
@@ -602,7 +618,8 @@ impl EditorLive {
                 }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm = None; }
-                    if ui.add_enabled(state.enabled && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} {}", operation.action.label(), if operation.resource.is_some() { "VM" } else { "stack" }) })).clicked() {
+                    let needs_model = operation.resource.is_none() && matches!(operation.action, Action::Up | Action::Restart);
+                    if ui.add_enabled(state.enabled && (!needs_model || !state.host_file_changed) && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} {}", operation.action.label(), if operation.resource.is_some() { "VM" } else { "stack" }) })).clicked() {
                         let (route, body) = if let Some(config) = operation.draft {
                             let yaml = vmctl_viz_core::document_yaml(&config).expect("typed model serializes");
                             self.pending_saved = Some(config);

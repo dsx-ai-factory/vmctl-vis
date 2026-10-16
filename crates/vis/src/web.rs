@@ -186,6 +186,7 @@ impl App {
             .to_string();
         self.status = format!("Opened {}", filename.display());
         self.status_error = false;
+        self.host_file = host_file::HostFile::new(&doc);
         self.doc = doc;
         self.graph = Graph::default();
         self.selected = None;

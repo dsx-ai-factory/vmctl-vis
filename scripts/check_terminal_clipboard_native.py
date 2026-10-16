@@ -121,8 +121,6 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
             "127.0.0.1:0",
             "--vm-bin",
             str(vm),
-            "--registry",
-            str(fixture / "registry.json"),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

@@ -44,8 +44,6 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-") as directory:
             "127.0.0.1:0",
             "--vm-bin",
             str(vm),
-            "--registry",
-            str(fixture / "registry.json"),
             "--dist",
             str(ROOT / "dist"),
         ],

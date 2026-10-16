@@ -12,10 +12,18 @@ pub fn demo() -> anyhow::Result<Document> {
     #[cfg(target_arch = "wasm32")]
     let base = std::path::PathBuf::from("demo");
     Ok(Document::new(
-        schema::from_yaml(include_str!("../../../examples/demo.yaml"))?,
+        schema::from_yaml(include_str!("../../../examples/01-first-lan/vm.yaml"))?,
         base,
     ))
 }
 pub fn document_yaml(config: &schema::StackConfig) -> anyhow::Result<String> {
     Ok(serde_yaml_ng::to_string(config)?)
+}
+
+#[cfg(test)]
+pub(crate) fn test_document() -> Document {
+    Document::new(
+        schema::from_yaml(include_str!("../../../tests/fixtures/editor.yaml")).unwrap(),
+        std::path::PathBuf::from("/fixture"),
+    )
 }

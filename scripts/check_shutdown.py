@@ -44,7 +44,7 @@ def check_shutdown(binary, signum, group):
         with tempfile.TemporaryFile(mode="w+") as errors:
             server = subprocess.Popen([
                 str(binary), "--listen", "127.0.0.1:0", "--vm-bin", str(fixture / "vm"),
-                "--capture-bin", str(fixture / "capture"), "--registry", str(fixture / "registry.json"),
+                "--capture-bin", str(fixture / "capture"),
             ], stdout=subprocess.PIPE, stderr=errors, text=True, start_new_session=True)
             pids = []
             try:

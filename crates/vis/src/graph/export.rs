@@ -216,7 +216,68 @@ mod tests {
     use vmctl_viz_core::{Document, NodeKind, manifest, schema};
 
     fn demo() -> Topology {
-        manifest::topology(&vmctl_viz_core::demo().unwrap())
+        manifest::topology(&crate::test_support::document())
+    }
+
+    #[test]
+    fn bus_exports_respect_network_filter_and_connection_visibility() {
+        let t = demo();
+        let mut graph = Graph::default();
+        graph.sync(&t);
+        let compact = graph.svg(&t, Options::default()).unwrap();
+        graph.set_network_layout(crate::graph::NetworkLayout::Buses);
+        let positions = graph.positions.clone();
+        let labels = |source: &str| {
+            usvg::roxmltree::Document::parse(source)
+                .unwrap()
+                .descendants()
+                .filter(|n| n.has_tag_name("text"))
+                .filter_map(|n| n.text())
+                .collect::<String>()
+        };
+        let paths = |source: &str| {
+            usvg::roxmltree::Document::parse(source)
+                .unwrap()
+                .descendants()
+                .filter(|n| n.has_tag_name("polyline"))
+                .count()
+        };
+        let shared = graph.svg(&t, Options::default()).unwrap();
+        for network in t.nodes.iter().filter(|n| crate::graph::is_network(n.kind)) {
+            assert_eq!(
+                labels(&shared).contains(t.short_name(&network.name)),
+                crate::graph::layout::members(&t, &network.id).len() > 1
+            );
+        }
+        graph.set_show_all_networks(true);
+        for dark in [false, true] {
+            let options = Options {
+                dark,
+                png_scale: 0.5,
+            };
+            let buses = graph.svg(&t, options).unwrap();
+            for network in t.nodes.iter().filter(|n| crate::graph::is_network(n.kind)) {
+                assert!(labels(&buses).contains(t.short_name(&network.name)));
+            }
+            assert_eq!(paths(&buses), t.edges.len());
+            assert_ne!(buses, compact);
+            assert_eq!(graph.positions, positions);
+            let png = graph.render(&t, Format::Png, options).unwrap();
+            assert!(tiny_skia::Pixmap::decode_png(&png).is_ok());
+            let resource =
+                vmctl_viz_core::ResourceId::new(vmctl_viz_core::ResourceKind::Network, "admin");
+            graph.set_links_visible(&resource, false);
+            let hidden = graph.svg(&t, options).unwrap();
+            assert!(paths(&hidden) < paths(&buses));
+            assert_eq!(labels(&hidden), labels(&buses));
+            assert_eq!(graph.positions, positions);
+            graph.set_links_visible(&resource, true);
+            assert_eq!(graph.svg(&t, options).unwrap(), buses);
+        }
+        graph.set_show_all_networks(false);
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), shared);
+        graph.set_network_layout(crate::graph::NetworkLayout::Compact);
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), compact);
     }
 
     #[test]
@@ -316,7 +377,7 @@ mod tests {
 
     #[test]
     fn hiding_network_group_connections_preserves_resources_layout_and_other_connections() {
-        let doc = vmctl_viz_core::demo().unwrap();
+        let doc = crate::test_support::document();
         let t = manifest::topology(&doc);
         let networks: Vec<_> = doc
             .resources()
@@ -435,7 +496,7 @@ mod tests {
 
     #[test]
     fn hiding_connections_in_network_focus_hides_ports_but_keeps_members_and_layout() {
-        let doc = vmctl_viz_core::demo().unwrap();
+        let doc = crate::test_support::document();
         let t = manifest::topology(&doc);
         let mut graph = Graph::default();
         graph.focus("network:admin", &t);

@@ -39,7 +39,7 @@ def plan(machines, manifest, vxlan=True):
     inventory = {m["name"]: m for m in machines}
     missing = sorted(set(declared) - inventory.keys())
     if missing:
-        raise ValueError("VMs missing from this catalog; check --state-dir: " + ", ".join(missing))
+        raise ValueError("VMs missing from vmctl's current catalog; bring the stack Up first: " + ", ".join(missing))
     nodes = [inventory[name] for name in sorted(declared)]
     if any(m.get("stack") != stack for m in nodes):
         raise ValueError(f"Declared VM names must belong to stack {stack!r} in the selected catalog")
@@ -314,52 +314,19 @@ def guest(config):
     return 0
 
 
-def resolve_inventory(vm_bin, state_dir, stack):
-    """Honor vmctl's selected catalog, then discover a unique registered match."""
-    def read(cli, args):
-        try:
-            return subprocess.check_output(cli + args, text=True, timeout=30,
-                                           stderr=subprocess.STDOUT)
-        except (OSError, subprocess.SubprocessError) as error:
-            detail = getattr(error, "output", None) or str(error)
-            raise RuntimeError(f"Cannot inspect vmctl catalog with {cli + args!r}: {detail}\n"
-                               "Use --state-dir to select the stack's catalog explicitly.") from error
-
-    def inventory(cli):
-        return json.loads(read(cli, ["ps", "--format", "json"]))["machines"]
-
-    def owns_stack(machines):
-        return any(machine.get("stack") == stack for machine in machines)
-
-    cli = [vm_bin] + (["--state-dir", str(state_dir)] if state_dir is not None else [])
-    machines = inventory(cli)
-    if state_dir is not None or owns_stack(machines):
-        return cli, machines
-
-    # This CLI currently exposes the registry as a fixed-column table only.
-    # Read PATH by its header position, preserving spaces inside directory names.
-    lines = read([vm_bin], ["state", "list"]).splitlines()
-    if not lines or lines[0].split() != ["ID", "NAME", "DEFAULT", "PATH"]:
-        raise RuntimeError("Cannot read 'vm state list'; use --state-dir explicitly.")
-    start = lines[0].index("PATH")
-    directories = list(dict.fromkeys(line[start:].strip() for line in lines[1:] if line.strip()))
-    if any(not Path(directory).is_absolute() for directory in directories):
-        raise RuntimeError("Invalid path in 'vm state list'; use --state-dir explicitly.")
-
-    matches = []
-    for directory in directories:
-        candidate = [vm_bin, "--state-dir", directory]
-        machines = inventory(candidate)
-        if owns_stack(machines):
-            matches.append((candidate, machines))
-    if not matches:
-        raise ValueError(f"Stack {stack!r} was not found in vmctl's registered catalogs. "
-                         "Bring it Up first or use --state-dir to select its catalog.")
-    if len(matches) > 1:
-        paths = ", ".join(cli[-1] for cli, _ in matches)
-        raise ValueError(f"Stack {stack!r} exists in multiple catalogs: {paths}. "
-                         "Use --state-dir to select one.")
-    return matches[0]
+def resolve_inventory(vm_bin, stack):
+    """Use the same catalog as ordinary vm commands and the launcher."""
+    cli = [vm_bin]
+    try:
+        output = subprocess.check_output(cli + ["ps", "--format", "json"], text=True,
+                                         timeout=30, stderr=subprocess.STDOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        detail = getattr(error, "output", None) or str(error)
+        raise RuntimeError(f"Cannot inspect vmctl's current catalog: {detail}") from error
+    machines = json.loads(output)["machines"]
+    if not any(machine.get("stack") == stack for machine in machines):
+        raise ValueError(f"Stack {stack!r} was not found in vmctl's current catalog. Bring it Up first.")
+    return cli, machines
 
 
 def host(args):
@@ -374,9 +341,7 @@ def host(args):
     if not isinstance(manifest, dict):
         raise ValueError("The stack YAML must be a mapping")
     manifest["name"] = manifest.get("name") or args.stack_file.absolute().parent.name
-    cli, machines = resolve_inventory(args.vm_bin, args.state_dir, manifest["name"])
-    if len(cli) > 1:
-        print(f"Using vmctl state: {cli[-1]}", flush=True)
+    cli, machines = resolve_inventory(args.vm_bin, manifest["name"])
     plans = plan(machines, manifest, vxlan=not args.no_vxlan)
     print(f"{len(plans)} nodes · {len({l['network'] for links in plans.values() for l in links})} networks")
     if args.dry_run:
@@ -497,7 +462,6 @@ def main():
         return guest(json.loads(base64.b64decode(sys.argv[2])))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stack_file", type=Path, help="YAML manifest of the running stack")
-    parser.add_argument("--state-dir", type=Path, help="select a vmctl catalog explicitly (default: discover the stack)")
     parser.add_argument("--vm-bin", default="vm")
     parser.add_argument("--no-vxlan", action="store_true", help="use UDP pulses instead of VXLAN tunnels")
     parser.add_argument("--duration", type=int, default=180, help="seconds (default: 180, maximum: 3600)")

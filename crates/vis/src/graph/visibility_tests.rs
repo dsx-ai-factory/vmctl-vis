@@ -3,7 +3,7 @@ use vmctl_viz_core::{Document, ResourceKind, manifest, schema};
 
 #[test]
 fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let before = doc.config.clone();
     let t = manifest::topology(&doc);
     let mut graph = Graph::default();
@@ -58,7 +58,7 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
 
 #[test]
 fn hiding_focus_members_and_networks_reflows_both_views() {
-    let t = manifest::topology(&vmctl_viz_core::demo().unwrap());
+    let t = manifest::topology(&crate::test_support::document());
     let mut graph = Graph::default();
     graph.sync(&t);
     graph.focus("network:admin", &t);
@@ -224,7 +224,7 @@ vms:
 
 #[test]
 fn connection_visibility_combines_endpoint_controls_and_survives_rename() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let t = manifest::topology(&doc);
     let mut graph = Graph::default();
     let vm = ResourceId::new(ResourceKind::Vm, "controller");

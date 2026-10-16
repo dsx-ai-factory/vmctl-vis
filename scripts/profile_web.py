@@ -143,7 +143,7 @@ with sync_playwright() as p:
             data.items.add(new File([text], 'nico-dpf.yaml', {type: 'application/yaml'}));
             return data;
         }""",
-        (ROOT / "examples/nico-netris/nico-dpf.yaml").read_text(),
+        (ROOT / "tests/fixtures/large-topology.yaml").read_text(),
     )
     page.dispatch_event("#vmctl-canvas", "drop", {"dataTransfer": data})
     page.wait_for_timeout(1000)

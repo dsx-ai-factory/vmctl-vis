@@ -1,0 +1,18 @@
+# Run prerequisites and exercises are in the adjacent README.md.
+version: '0.6'
+name: tutorial-03
+vms:
+  tutorial-03-web:
+    image: tutorial/base:latest
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics: []
+    allow_egress: true
+    publish:
+    - host_port: 28083
+      guest_port: 8080
+      protocol: tcp
+    wait_ready: true
+    ready_timeout: 3m

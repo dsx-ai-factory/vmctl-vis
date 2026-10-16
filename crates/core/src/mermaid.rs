@@ -91,7 +91,7 @@ vms:
 
     #[test]
     fn names_cannot_inject_mermaid_or_html_syntax() {
-        let mut t = crate::manifest::topology(&crate::demo().unwrap());
+        let mut t = crate::manifest::topology(&crate::test_document());
         t.nodes[0].name = "end\"<script>&|`[x]\nflowchart LR".into();
         t.edges[0].label = "#quot;\"| --> new[\"injected\"]".into();
         let output = render(&t);

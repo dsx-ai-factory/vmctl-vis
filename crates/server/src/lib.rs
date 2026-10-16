@@ -17,7 +17,6 @@ pub use shutdown::ShutdownSignals;
 use std::{
     collections::BTreeMap,
     hash::{Hash, Hasher},
-    io::Write,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     process::Stdio,
@@ -38,8 +37,6 @@ use vmctl_viz_core::Document;
 pub struct Config {
     pub vm_bin: PathBuf,
     pub capture_bin: Option<PathBuf>,
-    pub vm_state_dir: Option<PathBuf>,
-    pub registry: Option<PathBuf>,
     pub stacks: Vec<PathBuf>,
     pub token: String,
     pub dist: Option<PathBuf>,
@@ -53,8 +50,6 @@ impl Default for Config {
         Self {
             vm_bin: "vm".into(),
             capture_bin: None,
-            vm_state_dir: None,
-            registry: None,
             stacks: vec![],
             token: uuid::Uuid::new_v4().to_string(),
             dist: None,
@@ -67,15 +62,6 @@ impl Default for Config {
             action_timeout: Duration::from_secs(1800),
         }
     }
-}
-
-pub fn default_registry() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        })
-        .join("vmctl-viz/stacks.json")
 }
 
 struct Data {
@@ -121,20 +107,10 @@ impl Service {
             config.vm_bin =
                 std::fs::canonicalize(&config.vm_bin).context("cannot resolve vm executable")?;
         }
-        if let Some(path) = &mut config.vm_state_dir {
-            *path = std::path::absolute(&*path).context("cannot resolve vm state directory")?;
-        }
-        let paths: BTreeMap<String, PathBuf> =
-            if let Some(path) = config.registry.as_ref().filter(|p| p.exists()) {
-                serde_json::from_slice(&std::fs::read(path)?)
-                    .context("cannot read launcher registry")?
-            } else {
-                BTreeMap::new()
-            };
         let service = Arc::new(Self {
             config,
             data: Mutex::new(Data {
-                paths,
+                paths: BTreeMap::new(),
                 snapshot: Snapshot::default(),
                 jobs: BTreeMap::new(),
             }),
@@ -233,21 +209,7 @@ impl Service {
                 "existing deployment {name} uses {source}; register that manifest to manage it"
             );
         }
-        let mut paths = data.paths.clone();
-        paths.insert(name.clone(), path);
-        if let Some(registry) = &self.config.registry {
-            let parent = registry
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            std::fs::create_dir_all(parent)?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            serde_json::to_writer_pretty(&mut file, &paths)?;
-            file.flush()?;
-            file.as_file().sync_all()?;
-            file.persist(registry)?;
-        }
-        data.paths = paths;
+        data.paths.insert(name.clone(), path);
         drop(data);
         self.refresh.notify_one();
         Ok(id(&name))
@@ -579,9 +541,6 @@ impl Service {
 
     async fn action_command(&self, args: &[&str], cwd: Option<&Path>, job: &str) -> Result<String> {
         let mut display = vec!["vm".to_owned()];
-        if let Some(path) = &self.config.vm_state_dir {
-            display.extend(["--state-dir".into(), path.display().to_string()]);
-        }
         display.extend(args.iter().map(|arg| (*arg).to_owned()));
         let display: Vec<_> = display.iter().map(|arg| prepare::quote(arg)).collect();
         self.log(job, &format!("$ {}\n", display.join(" "))).await;
@@ -633,9 +592,6 @@ impl Service {
         let _tracked = self.tasks.token();
         ensure!(!self.stop.is_cancelled(), shutdown::INTERRUPTED);
         let mut command = Command::new(&self.config.vm_bin);
-        if let Some(path) = &self.config.vm_state_dir {
-            command.arg("--state-dir").arg(path);
-        }
         command
             .args(args)
             .stdin(Stdio::null())

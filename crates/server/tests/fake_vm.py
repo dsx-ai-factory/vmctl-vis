@@ -8,14 +8,8 @@ from pathlib import Path
 
 root = Path(__file__).parent
 args = sys.argv[1:]
-if (root / "expected-state-dir").exists():
-    expected = (root / "expected-state-dir").read_text()
-    if args[:2] != ["--state-dir", expected]:
-        print("wrong vmctl state directory", file=sys.stderr)
-        sys.exit(2)
-    with (root / "invocations").open("a") as out:
-        out.write(json.dumps(args) + "\n")
-    args = args[2:]
+with (root / "invocations").open("a") as out:
+    out.write(json.dumps(args) + "\n")
 source = (root / "manifest").read_text()
 state = (root / "state").read_text().strip()
 if args == ["stack", "validate", "-f", source]:

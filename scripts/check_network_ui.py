@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
     def machine(number):
         return {"nics": [{"network_name": name, "network_id": name, "mac": f"02:00:00:00:00:0{number}"} for name in ("lan", "fabric")], "runtime": {"nics": [{"network_id": name, "namespace_pid": "backend"} for name in ("lan", "fabric")]}}
     (fixture / "capture-metadata.json").write_text(json.dumps({"app": machine(1), "worker": machine(2)}))
-    server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(fixture / "vm"), "--capture-bin", str(fixture / "capture"), "--registry", str(fixture / "registry.json"), "--dist", str(ROOT / "dist")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(fixture / "vm"), "--capture-bin", str(fixture / "capture"), "--dist", str(ROOT / "dist")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line

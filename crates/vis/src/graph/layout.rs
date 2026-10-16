@@ -699,10 +699,15 @@ pub(super) struct Scene {
     pub bands: BTreeMap<String, Rect>,
     pub ports: Vec<Port>,
     pub presidents: BTreeMap<String, String>,
+    /// Single-member network cards follow their VM in bus mode.
+    pub network_owners: BTreeMap<String, String>,
+    // Card placement constraints apply in both rendering modes; only compact
+    // mode redirects network endpoints to an elected machine.
+    pub layout_anchors: BTreeSet<String>,
     pub tier_labels: Vec<(&'static str, Rect)>,
     pub groups: Vec<RackGroup>,
-    network_indices: BTreeMap<String, usize>,
-    nic_paths: BTreeMap<String, Vec<Pos2>>,
+    pub(super) network_indices: BTreeMap<String, usize>,
+    pub(super) nic_paths: BTreeMap<String, Vec<Pos2>>,
 }
 
 fn network_indices(t: &Topology) -> BTreeMap<String, usize> {
@@ -717,18 +722,27 @@ fn network_indices(t: &Topology) -> BTreeMap<String, usize> {
 
 impl Scene {
     pub fn overview(t: &Topology, positions: &BTreeMap<String, Pos2>) -> Self {
+        let mut scene = Self::overview_cards(t, positions);
+        scene.route_nics(t);
+        scene
+    }
+
+    pub(super) fn overview_cards(t: &Topology, positions: &BTreeMap<String, Pos2>) -> Self {
         profiling::scope!("layout.overview");
         let cards = positions
             .iter()
             .map(|(id, p)| (id.clone(), card(*p)))
             .collect();
+        let presidents = presidents(t);
         let mut scene = Self {
             cards,
             bands: BTreeMap::new(),
             tier_labels: Vec::new(),
             groups: Vec::new(),
             ports: Vec::new(),
-            presidents: presidents(t),
+            layout_anchors: presidents.values().cloned().collect(),
+            presidents,
+            network_owners: BTreeMap::new(),
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
         };
@@ -759,7 +773,6 @@ impl Scene {
                 }
             })
             .collect();
-        scene.route_nics(t);
         scene
     }
 
@@ -804,6 +817,8 @@ impl Scene {
             groups: Vec::new(),
             ports,
             presidents: BTreeMap::new(),
+            network_owners: BTreeMap::new(),
+            layout_anchors: BTreeSet::new(),
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
         }

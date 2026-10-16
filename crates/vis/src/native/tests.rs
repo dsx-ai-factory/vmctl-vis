@@ -19,7 +19,7 @@ impl Harness {
         let ctx = egui::Context::default();
         let mut app = App::new(
             &eframe::CreationContext::_new_kittest(ctx.clone()),
-            vmctl_viz_core::demo().unwrap(),
+            crate::test_support::document(),
         );
         if dirty {
             app.doc.create(ResourceKind::Network).unwrap();

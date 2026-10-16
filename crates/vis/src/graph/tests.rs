@@ -2,7 +2,352 @@ use super::*;
 use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema};
 
 fn demo() -> Topology {
-    manifest::topology(&vmctl_viz_core::demo().unwrap())
+    manifest::topology(&crate::test_support::document())
+}
+
+#[test]
+fn bus_filter_counts_distinct_vms_and_updates_after_edits_and_visibility_changes() {
+    let mut doc = fixture();
+    let mut t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    g.sync(&t);
+    assert!(!g.show_all_networks);
+    assert_eq!(g.scene(&t).bands.len(), 2);
+    assert!(g.scene(&t).rect("network:empty").is_none());
+    let positions = g.positions.clone();
+    g.set_show_all_networks(true);
+    assert!(g.scene(&t).bands.contains_key("network:empty"));
+    g.set_show_all_networks(false);
+    assert_eq!(g.positions, positions);
+
+    // The alias is a second NIC on the same actual network, not another VM.
+    let z = ResourceId::new(ResourceKind::Vm, "z");
+    let mut value = doc.resource(&z).unwrap();
+    value["nics"] = serde_json::json!([]);
+    doc.replace_resource(&z, value).unwrap();
+    t = manifest::topology(&doc);
+    g.sync(&t);
+    assert!(g.scene(&t).rect("network:admin").is_none());
+    g.set_show_all_networks(true);
+    let scene = g.scene(&t);
+    assert_eq!(scene.network_owners["network:admin"], "vm:a");
+    assert!(!scene.bands.contains_key("network:admin"));
+    assert_eq!(
+        t.edges
+            .iter()
+            .filter(|e| e.to == "network:admin" && scene.nic_path(e).is_some())
+            .count(),
+        2
+    );
+
+    // A second distinct member promotes the card back to a bus.
+    doc.undo();
+    t = manifest::topology(&doc);
+    g.sync(&t);
+    assert!(g.scene(&t).bands.contains_key("network:admin"));
+    assert!(!g.scene(&t).cards.contains_key("network:admin"));
+    // Visibility and external networks obey the same rule.
+    g.set_visible(&ResourceId::new(ResourceKind::Vm, "b"), false);
+    let visible = g.visible_topology(&t);
+    g.sync(&visible);
+    assert_eq!(g.scene(&visible).network_owners["network:fabric"], "vm:a");
+    g.set_show_all_networks(false);
+    assert!(g.scene(&visible).rect("network:fabric").is_none());
+    let resource = ResourceId::new(ResourceKind::Network, "fabric");
+    g.select_resource(Some(&resource), &t);
+    assert_eq!(g.selected_resource(&t, None), Some(resource));
+    g.focus("network:fabric", &visible);
+    g.sync(&visible);
+    assert!(g.scene(&visible).bands.contains_key("network:fabric"));
+    assert!(g.scene(&visible).cards.contains_key("vm:a"));
+    g.overview();
+    assert!(!g.show_all_networks);
+    assert!(g.scene(&visible).rect("network:fabric").is_none());
+}
+
+#[test]
+fn large_bus_view_defaults_to_six_shared_networks_and_can_reveal_all_forty_one() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "large.yaml",
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
+        )
+        .unwrap(),
+    );
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    g.sync(&t);
+    let shared = g.scene(&t);
+    assert_eq!(shared.bands.len(), 6);
+    assert!(shared.network_owners.is_empty());
+    let positions = g.positions.clone();
+    g.set_show_all_networks(true);
+    let all = g.scene(&t);
+    assert_eq!(all.bands.len(), 6);
+    assert_eq!(all.network_owners.len(), 35);
+    assert_eq!(g.positions, positions);
+    g.set_show_all_networks(false);
+    assert_eq!(g.scene(&t).cards, shared.cards);
+    assert_eq!(g.scene(&t).bands, shared.bands);
+}
+
+#[test]
+fn single_vm_network_cards_select_focus_and_drag_with_their_vm() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    g.set_show_all_networks(true);
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t);
+    let (id, owner) = scene.network_owners.iter().next().unwrap();
+    let before = g.positions.clone();
+    let center = scene.cards[id].center();
+    let point = h.point(&g, center);
+    h.click(&mut g, &t, point);
+    assert_eq!(g.selected.as_ref(), Some(id));
+    let pan = g.pan;
+    h.time += 1.0;
+    h.frame(&mut g, &t, vec![Harness::button(point, true)]);
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(point + vec2(30.0, 0.0))],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![Harness::button(point + vec2(30.0, 0.0), false)],
+    );
+    assert_eq!(g.pan, pan);
+    let delta = g.positions[owner] - before[owner];
+    assert!(delta.x > 0.0);
+    assert!((g.scene(&t).cards[id].center() - center - delta).length() < 0.01);
+    if let Some(group) = scene.groups.iter().find(|g| g.members.contains(owner)) {
+        for member in &group.members {
+            assert_eq!(g.positions[member] - before[member], delta);
+        }
+    }
+    let point = h.point(&g, g.scene(&t).cards[id].center());
+    h.time += 1.0;
+    h.click(&mut g, &t, point);
+    h.click(&mut g, &t, point);
+    assert_eq!(g.focused.as_ref(), Some(id));
+    g.overview();
+    assert_eq!(g.scene(&t).network_owners[id], *owner);
+}
+
+#[test]
+fn buses_preserve_cards_and_racks_and_route_every_nic_to_its_declared_network() {
+    for t in [
+        demo(),
+        grouped_topology(),
+        manifest::topology(&fixture()),
+        manifest::topology(
+            &Document::from_upload(
+                "large.yaml",
+                include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
+            )
+            .unwrap(),
+        ),
+    ] {
+        let mut g = Graph::default();
+        g.sync(&t);
+        let positions = g.positions.clone();
+        let compact = g.scene(&t);
+        assert_eq!(g.network_layout, NetworkLayout::Compact);
+        g.set_network_layout(NetworkLayout::Buses);
+        g.set_show_all_networks(true);
+        g.sync(&t);
+        let scene = g.scene(&t);
+        assert_eq!(g.positions, positions);
+        assert!(scene.presidents.is_empty());
+        assert_eq!(scene.cards.len() + scene.bands.len(), t.nodes.len());
+        for (id, rect) in &scene.cards {
+            if !is_network(t.node(id).unwrap().kind) {
+                assert_eq!(*rect, compact.cards[id]);
+            }
+            for (other, other_rect) in &scene.cards {
+                assert!(
+                    id == other || !rect.intersects(*other_rect),
+                    "{id} overlaps {other}"
+                );
+            }
+        }
+        for network in t.nodes.iter().filter(|n| is_network(n.kind)) {
+            let single = layout::members(&t, &network.id).len() == 1;
+            assert_eq!(scene.cards.contains_key(&network.id), single);
+            assert_eq!(scene.bands.contains_key(&network.id), !single);
+        }
+        assert_eq!(scene.groups.len(), compact.groups.len());
+        for (a, b) in scene.groups.iter().zip(&compact.groups) {
+            assert_eq!(a.members, b.members);
+            assert_eq!(a.bounds, b.bounds);
+        }
+        let floor = scene
+            .cards
+            .values()
+            .chain(scene.groups.iter().map(|g| &g.bounds))
+            .map(Rect::bottom)
+            .fold(f32::NEG_INFINITY, f32::max);
+        for (id, band) in &scene.bands {
+            assert!(band.top() > floor);
+            assert_eq!(scene.endpoint(id), id);
+            assert_eq!(scene.rect(id), Some(*band));
+            for (other, rect) in &scene.bands {
+                assert!(other == id || !band.intersects(*rect));
+            }
+            for dark in [true, false] {
+                let colors = Palette::for_theme(if dark {
+                    egui::Theme::Dark
+                } else {
+                    egui::Theme::Light
+                });
+                assert_eq!(
+                    scene.network_color(colors, id),
+                    compact.network_color(colors, id)
+                );
+            }
+        }
+        for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+            let points = scene.nic_path(e).unwrap();
+            assert!(scene.cards[&e.from].contains(points[0]));
+            assert!(scene.rect(&e.to).unwrap().contains(*points.last().unwrap()));
+            for pair in points.windows(2) {
+                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                for (id, rect) in &scene.cards {
+                    assert!(
+                        id == &e.from
+                            || id == &e.to
+                            || !rect.intersects(Rect::from_two_pos(pair[0], pair[1]).expand(0.1)),
+                        "{} crosses {id}: {points:?}",
+                        e.id
+                    );
+                }
+            }
+            for other in t.edges.iter().filter(|other| {
+                other.kind == EdgeKind::Nic && other.id != e.id && other.from == e.from
+            }) {
+                assert_ne!(points[0], scene.nic_path(other).unwrap()[0]);
+            }
+        }
+        g.set_network_layout(NetworkLayout::Compact);
+        g.sync(&t);
+        assert_eq!(g.positions, positions);
+        assert_eq!(g.scene(&t).cards, compact.cards);
+        assert!(g.scene(&t).bands.is_empty());
+    }
+}
+
+#[test]
+fn bus_selection_visibility_focus_and_edits_keep_declared_endpoints() {
+    let mut doc = fixture();
+    let mut t = manifest::topology(&doc);
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    g.sync(&t);
+    let positions = g.positions.clone();
+    let scene = g.scene(&t);
+    let z = t
+        .edges
+        .iter()
+        .find(|e| e.from == "vm:z" && e.kind == EdgeKind::Nic)
+        .unwrap();
+    assert!(!scene.edge_active(z, Some("vm:a")));
+    assert!(scene.edge_active(z, Some("network:admin")));
+    g.set_links_visible(&ResourceId::new(ResourceKind::Vm, "a"), false);
+    assert!(g.scene_edge_visible(z, &t, &scene));
+    assert_eq!(g.positions, positions);
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    let focus_positions = g.focus_positions.clone();
+    g.set_network_layout(NetworkLayout::Compact);
+    g.sync(&t);
+    assert_eq!(g.focus_positions, focus_positions);
+    g.set_network_layout(NetworkLayout::Buses);
+    g.overview();
+    assert_eq!(g.positions, positions);
+    let resource = ResourceId::new(ResourceKind::Network, "admin");
+    g.set_visible(&resource, false);
+    // The alias still declares this shared network until it too is hidden.
+    let alias = ResourceId::new(ResourceKind::Network, "alias");
+    assert!(
+        g.scene(&g.visible_topology(&t))
+            .bands
+            .contains_key("network:admin")
+    );
+    g.set_visible(&alias, false);
+    let visible = g.visible_topology(&t);
+    g.sync(&visible);
+    assert!(!g.scene(&visible).bands.contains_key("network:admin"));
+    g.select_resource(Some(&resource), &t);
+    g.sync(&t);
+    assert_eq!(g.selected.as_deref(), Some("network:admin"));
+    assert!(g.scene(&t).bands.contains_key("network:admin"));
+    g.move_network("network:admin", vec2(0.0, 100.0));
+    doc.rename(&resource, "renamed").unwrap();
+    g.remap("network:admin", "network:renamed");
+    t = manifest::topology(&doc);
+    t = g.visible_topology(&t);
+    g.sync(&t);
+    assert_eq!(g.bus_offsets["network:renamed"], 100.0);
+    assert!(!g.scene(&t).bands.contains_key("network:admin"));
+    assert!(g.scene(&t).bands.contains_key("network:renamed"));
+    g.reset();
+    assert!(g.bus_offsets.is_empty());
+}
+
+#[test]
+fn bus_headers_select_focus_and_drag_without_moving_cards_or_camera() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let old_positions = g.positions.clone();
+    let old_pan = g.pan;
+    let band = g.scene(&t).bands["network:admin"];
+    let point = h.point(&g, band.min + vec2(70.0, 25.0));
+    h.click(&mut g, &t, point);
+    assert_eq!(
+        g.selected_resource(&t, None),
+        Some(ResourceId::new(ResourceKind::Network, "admin"))
+    );
+    h.frame(&mut g, &t, vec![Harness::button(point, true)]);
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(point + vec2(0.0, 30.0))],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![Harness::button(point + vec2(0.0, 30.0), false)],
+    );
+    assert_eq!(g.pan, old_pan);
+    assert_eq!(g.positions, old_positions);
+    assert!(g.scene(&t).bands["network:admin"].top() > band.top());
+    // Moving cards still keeps the entire bus stack below every resource.
+    g.positions.get_mut("vm:isolated").unwrap().y += 900.0;
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t);
+    assert!(
+        scene
+            .bands
+            .values()
+            .all(|band| scene.cards.values().all(|card| band.top() > card.bottom()))
+    );
+    g.fit = true;
+    h.warm(&mut g, &t);
+    let band = g.scene(&t).bands["network:admin"];
+    let point = h.point(&g, band.min + vec2(70.0, 25.0));
+    h.time += 1.0;
+    h.click(&mut g, &t, point);
+    h.click(&mut g, &t, point);
+    assert_eq!(g.focused.as_deref(), Some("network:admin"));
+    g.overview();
+    assert_eq!(g.network_layout, NetworkLayout::Buses);
 }
 
 /// CPU-only benchmark for the shared native/Wasm graph code. No GPU required.
@@ -15,7 +360,7 @@ fn profile_nico_navigation() {
     use std::time::Instant;
     let doc = Document::from_upload(
         "nico-dpf.yaml",
-        include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+        include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
     )
     .unwrap();
     let t = manifest::topology(&doc);
@@ -195,7 +540,7 @@ fn overview_routes_members_to_presidents_without_network_bands() {
         manifest::topology(
             &Document::from_upload(
                 "nico.yaml",
-                include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+                include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
             )
             .unwrap(),
         ),
@@ -236,7 +581,7 @@ fn overview_routes_members_to_presidents_without_network_bands() {
 
 #[test]
 fn additions_keep_columns_and_reserve_space_for_cable_tracks() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let mut g = Graph::default();
     g.sync(&manifest::topology(&doc));
     let before = g.positions.clone();
@@ -318,7 +663,7 @@ fn auxiliary_connections_do_not_cross_unrelated_cards() {
         manifest::topology(
             &Document::from_upload(
                 "nico.yaml",
-                include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+                include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
             )
             .unwrap(),
         ),
@@ -472,7 +817,7 @@ fn adding_resources_preserves_columns_and_keeps_cards_separate() {
 
 #[test]
 fn growing_a_focused_members_nic_list_keeps_other_cards_and_ports_visible() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
     g.sync(&t);
@@ -508,33 +853,36 @@ fn growing_a_focused_members_nic_list_keeps_other_cards_and_ports_visible() {
 
 #[test]
 fn focus_and_group_drag_preserve_document_and_overview_layout() {
-    let doc = fixture();
-    let before = doc.config.clone();
-    let t = manifest::topology(&doc);
-    let mut g = Graph::default();
-    g.sync(&t);
-    g.zoom = 0.7;
-    g.pan = vec2(24.0, -9.0);
-    let overview = g.positions.clone();
-    g.focus("network:admin", &t);
-    g.sync(&t);
-    let positions = g.focus_positions.clone();
-    g.move_network("network:admin", vec2(71.0, 39.0));
-    for (id, p) in positions {
-        assert_eq!(g.focus_positions[&id], p + vec2(71.0, 39.0));
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let doc = fixture();
+        let before = doc.config.clone();
+        let t = manifest::topology(&doc);
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t);
+        g.zoom = 0.7;
+        g.pan = vec2(24.0, -9.0);
+        let overview = g.positions.clone();
+        g.focus("network:admin", &t);
+        g.sync(&t);
+        let positions = g.focus_positions.clone();
+        g.move_network("network:admin", vec2(71.0, 39.0));
+        for (id, p) in positions {
+            assert_eq!(g.focus_positions[&id], p + vec2(71.0, 39.0));
+        }
+        g.focus("network:fabric", &t);
+        g.sync(&t);
+        g.overview();
+        assert_eq!(g.positions, overview);
+        assert_eq!(g.zoom, 0.7);
+        assert_eq!(g.pan, vec2(24.0, -9.0));
+        assert_eq!(doc.config, before);
     }
-    g.focus("network:fabric", &t);
-    g.sync(&t);
-    g.overview();
-    assert_eq!(g.positions, overview);
-    assert_eq!(g.zoom, 0.7);
-    assert_eq!(g.pan, vec2(24.0, -9.0));
-    assert_eq!(doc.config, before);
 }
 
 #[test]
 fn rename_delete_and_sidebar_selection_keep_focus_valid() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
     g.sync(&t);
@@ -577,6 +925,72 @@ struct Harness {
     time: f64,
     canvas: Rect,
     selection_clicked: bool,
+}
+
+#[test]
+fn offscreen_resources_and_cables_do_not_intercept_toolbar_clicks() {
+    let t = demo();
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let ctx = egui::Context::default();
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        graph.sync(&t);
+        graph.fit = false;
+        let mut toolbar = Rect::NOTHING;
+        let mut canvas = Rect::NOTHING;
+        let mut time = 0.;
+        let mut draw = |graph: &mut Graph, events| {
+            time += 0.05;
+            let mut clicked = false;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400., 1000.))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let button = ui.button("Export diagram");
+                    toolbar = button.rect;
+                    clicked = button.clicked();
+                    canvas = ui.available_rect_before_wrap();
+                    graph.show(ui, &t, "");
+                },
+            );
+            output.textures_delta.clear();
+            (clicked, toolbar, canvas)
+        };
+        let (_, toolbar, canvas) = draw(&mut graph, vec![]);
+        // Put a VM behind the toolbar, then a NIC cable behind it. Neither is
+        // visible there, so both must leave the toolbar's hit area untouched.
+        let scene = graph.scene(&t);
+        let cable = t.edges.iter().find_map(|e| scene.nic_path(e)).unwrap();
+        let segment = cable
+            .windows(2)
+            .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
+            .unwrap();
+        for world in [
+            scene.cards["vm:controller"].center(),
+            segment[0].lerp(segment[1], 0.5),
+        ] {
+            let point = toolbar.center();
+            graph.pan = point - canvas.center() - world.to_vec2() * graph.zoom;
+            draw(&mut graph, vec![]);
+            draw(&mut graph, vec![]);
+            draw(
+                &mut graph,
+                vec![
+                    egui::Event::PointerMoved(point),
+                    Harness::button(point, true),
+                ],
+            );
+            assert!(
+                draw(&mut graph, vec![Harness::button(point, false)]).0,
+                "{mode:?}"
+            );
+            assert!(graph.selected.is_none());
+        }
+    }
 }
 impl Harness {
     fn new() -> Self {
@@ -630,38 +1044,41 @@ impl Harness {
 
 #[test]
 fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
-    let t = demo();
-    let mut graph = Graph::default();
-    let mut h = Harness::new();
-    h.warm(&mut graph, &t);
-    let resource = ResourceId::new(ResourceKind::Vm, "isolated");
-    graph.set_visible(&resource, false);
-    graph.focus("network:admin", &graph.visible_topology(&t));
-    graph.select_resource(Some(&resource), &t);
-    assert!(graph.is_visible(&resource));
-    assert_eq!(graph.selected.as_deref(), Some("vm:isolated"));
-    assert!(graph.focused.is_none());
-    graph.zoom = 0.08;
-    graph.pan = vec2(-9000.0, 5000.0);
-    h.frame(&mut graph, &t, vec![]);
-    let bounds = graph.scene(&t).cards["vm:isolated"];
-    assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
-    assert!(graph.zoom > 1.0);
-    assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
-    assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let t = demo();
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        let mut h = Harness::new();
+        h.warm(&mut graph, &t);
+        let resource = ResourceId::new(ResourceKind::Vm, "isolated");
+        graph.set_visible(&resource, false);
+        graph.focus("network:admin", &graph.visible_topology(&t));
+        graph.select_resource(Some(&resource), &t);
+        assert!(graph.is_visible(&resource));
+        assert_eq!(graph.selected.as_deref(), Some("vm:isolated"));
+        assert!(graph.focused.is_none());
+        graph.zoom = 0.08;
+        graph.pan = vec2(-9000.0, 5000.0);
+        h.frame(&mut graph, &t, vec![]);
+        let bounds = graph.scene(&t).cards["vm:isolated"];
+        assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
+        assert!(graph.zoom > 1.0);
+        assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
+        assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
 
-    // The camera request is consumed once, so panning remains available.
-    graph.pan += vec2(50.0, 30.0);
-    let pan = graph.pan;
-    h.frame(&mut graph, &t, vec![]);
-    assert_eq!(graph.pan, pan);
+        // The camera request is consumed once, so panning remains available.
+        graph.pan += vec2(50.0, 30.0);
+        let pan = graph.pan;
+        h.frame(&mut graph, &t, vec![]);
+        assert_eq!(graph.pan, pan);
 
-    graph.select_resource(Some(&ResourceId::new(ResourceKind::Network, "admin")), &t);
-    h.frame(&mut graph, &t, vec![]);
-    let bounds = graph.scene(&t).rect("network:admin").unwrap();
-    assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
-    assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
-    assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
+        graph.select_resource(Some(&ResourceId::new(ResourceKind::Network, "admin")), &t);
+        h.frame(&mut graph, &t, vec![]);
+        let bounds = graph.scene(&t).rect("network:admin").unwrap();
+        assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
+        assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
+        assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
+    }
 }
 
 #[test]
@@ -759,27 +1176,30 @@ fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
 
 #[test]
 fn cables_select_networks_and_double_click_opens_focus() {
-    let t = manifest::topology(&fixture());
-    let mut g = Graph::default();
-    let mut h = Harness::new();
-    h.warm(&mut g, &t);
-    let scene = g.scene(&t);
-    let edge = t
-        .edges
-        .iter()
-        .find(|e| e.kind == EdgeKind::Nic && e.from == "vm:z")
-        .unwrap();
-    let path = scene.nic_path(edge).unwrap();
-    let segment = path
-        .windows(2)
-        .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
-        .unwrap();
-    let point = h.point(&g, segment[0].lerp(segment[1], 0.5));
-    h.click(&mut g, &t, point);
-    assert!(h.selection_clicked);
-    assert_eq!(g.selected.as_deref(), Some("network:admin"));
-    h.click(&mut g, &t, point);
-    assert_eq!(g.focused.as_deref(), Some("network:admin"));
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let t = manifest::topology(&fixture());
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        let mut h = Harness::new();
+        h.warm(&mut g, &t);
+        let scene = g.scene(&t);
+        let edge = t
+            .edges
+            .iter()
+            .find(|e| e.kind == EdgeKind::Nic && e.from == "vm:z")
+            .unwrap();
+        let path = scene.nic_path(edge).unwrap();
+        let segment = path
+            .windows(2)
+            .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
+            .unwrap();
+        let point = h.point(&g, segment[0].lerp(segment[1], 0.5));
+        h.click(&mut g, &t, point);
+        assert!(h.selection_clicked);
+        assert_eq!(g.selected.as_deref(), Some("network:admin"));
+        h.click(&mut g, &t, point);
+        assert_eq!(g.focused.as_deref(), Some("network:admin"));
+    }
 }
 
 #[test]
@@ -920,7 +1340,7 @@ fn cable_tracks_never_merge_horizontal_segments_of_different_nics() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
-            include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
         )
         .unwrap(),
     );
@@ -949,7 +1369,7 @@ fn cable_tracks_never_merge_horizontal_segments_of_different_nics() {
 
 #[test]
 fn compact_groups_keep_egress_below_all_resources_after_edits() {
-    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut doc = crate::test_support::document();
     let mut g = Graph::default();
     for _ in 0..2 {
         let t = manifest::topology(&doc);
@@ -1160,7 +1580,7 @@ fn rack_boxes_enclose_only_complete_power_and_device_components() {
         manifest::topology(
             &Document::from_upload(
                 "nico.yaml",
-                include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+                include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
             )
             .unwrap(),
         ),
@@ -1290,37 +1710,40 @@ fn recursive_rack_groups_keep_multiple_hubs_inside_one_box_and_reflow_on_edits()
 
 #[test]
 fn dragging_rack_header_moves_its_members_without_panning() {
-    let t = demo();
-    let mut g = Graph::default();
-    let mut h = Harness::new();
-    h.warm(&mut g, &t);
-    let scene = g.scene(&t);
-    let group = &scene.groups[0];
-    let point = h.point(&g, group.bounds.min + vec2(60.0, 13.0));
-    let old = g.positions.clone();
-    let pan = g.pan;
-    h.frame(
-        &mut g,
-        &t,
-        vec![
-            egui::Event::PointerMoved(point),
-            Harness::button(point, true),
-        ],
-    );
-    h.frame(
-        &mut g,
-        &t,
-        vec![egui::Event::PointerMoved(point + vec2(20.0, 30.0))],
-    );
-    h.frame(
-        &mut g,
-        &t,
-        vec![Harness::button(point + vec2(20.0, 30.0), false)],
-    );
-    assert_eq!(g.pan, pan);
-    for id in &group.members {
-        assert!(g.positions[id].x > old[id].x);
-        assert_eq!(g.positions[id].y, old[id].y);
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let t = demo();
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        let mut h = Harness::new();
+        h.warm(&mut g, &t);
+        let scene = g.scene(&t);
+        let group = &scene.groups[0];
+        let point = h.point(&g, group.bounds.min + vec2(60.0, 13.0));
+        let old = g.positions.clone();
+        let pan = g.pan;
+        h.frame(
+            &mut g,
+            &t,
+            vec![
+                egui::Event::PointerMoved(point),
+                Harness::button(point, true),
+            ],
+        );
+        h.frame(
+            &mut g,
+            &t,
+            vec![egui::Event::PointerMoved(point + vec2(20.0, 30.0))],
+        );
+        h.frame(
+            &mut g,
+            &t,
+            vec![Harness::button(point + vec2(20.0, 30.0), false)],
+        );
+        assert_eq!(g.pan, pan);
+        for id in &group.members {
+            assert!(g.positions[id].x > old[id].x);
+            assert_eq!(g.positions[id].y, old[id].y);
+        }
     }
 }
 
@@ -1329,7 +1752,7 @@ fn nico_rack_groups_use_at_least_half_their_area_for_resources() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
-            include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
         )
         .unwrap(),
     );
@@ -1365,7 +1788,7 @@ fn upstream_tier_uses_group_connectivity_instead_of_names_or_singleton_presidenc
     let mut t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
-            include_bytes!("../../../../examples/nico-netris/nico-dpf.yaml"),
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
         )
         .unwrap(),
     );

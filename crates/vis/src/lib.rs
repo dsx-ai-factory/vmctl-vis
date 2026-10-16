@@ -426,6 +426,18 @@ impl eframe::App for App {
             }
         }
         self.live.tick(ui.ctx(), self.launcher.client(), &self.doc);
+        let title = format!("vmctl -- {}", self.doc.name());
+        #[cfg(not(target_arch = "wasm32"))]
+        if ui.input(|i| i.viewport().title.as_deref() != Some(title.as_str())) {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+            if document.title() != title {
+                document.set_title(&title);
+            }
+        }
         self.sync_workspace();
         if let Some(result) = self.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.pending = None;
@@ -579,3 +591,6 @@ impl eframe::App for App {
         ui.ctx().request_repaint_after(Duration::from_millis(150));
     }
 }
+
+#[cfg(test)]
+mod test_support;

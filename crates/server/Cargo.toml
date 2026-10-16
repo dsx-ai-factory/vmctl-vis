@@ -13,7 +13,6 @@ axum = "0.8"
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 tokio = { workspace = true, features = ["net", "sync", "io-util", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
@@ -22,4 +21,5 @@ vmctl-viz-core.workspace = true
 vmctl-viz-api.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }

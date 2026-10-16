@@ -123,7 +123,7 @@ try:
             click(80, 20)
             click(120, 52)
             page.screenshot(path=str(OUT / "after-open.png"))
-        chooser.value.set_files(ROOT / "examples/demo.yaml")
+        chooser.value.set_files(ROOT / "tests/fixtures/editor.yaml")
         page.wait_for_timeout(500)
         page.screenshot(path=str(OUT / "imported.png"))
         y = download_yaml("demo.edited.yaml")
@@ -158,7 +158,7 @@ try:
         page.keyboard.press("Tab")
         drop(
             "controllers.yaml",
-            (ROOT / "examples/nico-netris/controllers.yaml").read_text(),
+            (ROOT / "tests/fixtures/controllers.yaml").read_text(),
         )
         page.screenshot(path=str(OUT / "unsaved.png"))
         click(505, 506)  # Keep editing.
@@ -180,14 +180,14 @@ try:
         assert json.loads(download_json("redone.json")) == edited
         drop(
             "controllers.yaml",
-            (ROOT / "examples/nico-netris/controllers.yaml").read_text(),
+            (ROOT / "tests/fixtures/controllers.yaml").read_text(),
         )
         saved = download_at(640, 506, "before-replace.yaml")
         assert b"name: browser-edited" in saved
         page.wait_for_timeout(500)
         controller = json.loads(download_json("controllers.json"))
         assert controller["name"] == "nico-netris-demo-controllers"
-        drop("nico-dpf.yaml", (ROOT / "examples/nico-netris/nico-dpf.yaml").read_text())
+        drop("nico-dpf.yaml", (ROOT / "tests/fixtures/large-topology.yaml").read_text())
         large = json.loads(download_json("nico-dpf.json"))
         assert len(large["nodes"]) > len(controller["nodes"])
         page.screenshot(path=str(OUT / "large-stack.png"))

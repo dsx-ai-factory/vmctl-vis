@@ -218,6 +218,11 @@ impl Graph {
         let mut hover: Option<(f32, Vec<String>)> = None;
         for (key, line) in &mut self.traffic_lines {
             if line.focus != self.focused
+                // A membership edit can hide a formerly shared bus. Never
+                // leave its afterglow floating where that bus used to be.
+                || (self.network_layout == NetworkLayout::Buses
+                    && self.focused.is_none()
+                    && scene.rect(&key.to).is_none())
                 || line
                     .resources
                     .iter()
@@ -272,6 +277,7 @@ impl Graph {
                                 Direction::Inbound => format!("{} → {}", line.network, line.vm),
                             },
                             format!("{} · {:.0} packets/s", byte_rate(line.bytes), line.packets),
+                            "Capture mapped to a declared NIC · no end-to-end route or delivery is inferred".into(),
                             if retired {
                                 "Removed attachment · recent traffic"
                             } else if line.bytes == 0. {

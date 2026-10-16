@@ -28,9 +28,13 @@ backend *args:
 editor *args:
     cargo run --release --bin vmctl-viz -- "$@"
 
-# Generate traffic across a running stack (stack path, --state-dir, --pps, etc.).
+# Generate traffic across a running stack (stack path, --pps, etc.).
 traffic *args:
     uv run scripts/traffic_show.py "$@"
+
+# Validate the tutorial, or pass --live to exercise it with vmctl's defaults.
+examples-check *args:
+    python3 examples/check.py "$@"
 
 # Install the browser target and current Trunk packaging tool.
 web-setup:

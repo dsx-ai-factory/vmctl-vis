@@ -40,11 +40,14 @@ impl App {
                 });
             }
             Panel::Activity => self.live.activity(ui, live_state),
-            Panel::Network => {
-                self.live
-                    .network
-                    .show(ui, &client, live_state.stack.as_ref(), live_state.fresh)
-            }
+            Panel::Network => self.live.network.show(
+                ui,
+                &client,
+                live_state.stack.as_ref(),
+                live_state.fresh,
+                &mut self.graph.traffic_color_mode,
+                &self.graph.vni_colors,
+            ),
             Panel::Terminals => {
                 self.live
                     .terminal

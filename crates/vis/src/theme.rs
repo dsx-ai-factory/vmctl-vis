@@ -92,21 +92,6 @@ impl Palette {
         }
     }
 
-    pub fn network(self, id: &str) -> Color32 {
-        let colors = [
-            self.green,
-            self.blue,
-            self.purple,
-            self.yellow,
-            self.orange,
-            self.aqua,
-        ];
-        let hash = id
-            .bytes()
-            .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
-        colors[hash % colors.len()]
-    }
-
     /// Spread neighboring network assignments around the hue wheel instead of
     /// cycling through the six UI accent colors. Alternate brightness as the
     /// palette grows so nearby hues remain easier to distinguish.
@@ -126,6 +111,44 @@ impl Palette {
             1.0,
         )
         .into()
+    }
+
+    /// Widely separated categorical colors for the first observed overlays.
+    /// Further candidates walk the RGB space; the shared allocator rejects
+    /// reused colors, low contrast, and neutral colors in both themes.
+    pub fn traffic_at(self, index: usize) -> Color32 {
+        let swatches = if self.canvas.r() < 128 {
+            [
+                0x56c8ff, 0xffaf45, 0xd995ff, 0x65d6a0, 0xff708b, 0xdbd75b, 0x84a7ff, 0xe8b389,
+            ]
+        } else {
+            [
+                0x006b9e, 0xa34f00, 0x8b35ac, 0x007c52, 0xb52949, 0x756900, 0x385fb3, 0x86512d,
+            ]
+        };
+        if let Some(&rgb) = swatches.get(index) {
+            return hex(rgb);
+        }
+        // An odd multiplier permutes the 24-bit space without short cycles.
+        let rgb = ((index - swatches.len()) as u32)
+            .wrapping_mul(0x9e_3779)
+            .wrapping_add(0x56_c8ff)
+            & 0xff_ffff;
+        let color = hex(rgb);
+        if self.canvas.r() < 128 {
+            color
+        } else {
+            Color32::from_rgb(
+                (u16::from(color.r()) * 3 / 5) as u8,
+                (u16::from(color.g()) * 3 / 5) as u8,
+                (u16::from(color.b()) * 3 / 5) as u8,
+            )
+        }
+    }
+
+    /// Neutral gray is reserved for packets without a VNI in VNI color mode.
+    pub fn untagged_traffic(self) -> Color32 {
+        Color32::from_gray(if self.canvas.r() < 128 { 160 } else { 100 })
     }
 
     fn visuals(self, theme: egui::Theme) -> egui::Visuals {

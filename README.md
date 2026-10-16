@@ -431,20 +431,40 @@ Opening a stack with these commands does not deploy VMs.
   with the referencing VM's name; remove that attachment first. **Undo/Redo**
   restore document changes. Ctrl+Z/Ctrl+Y work outside text inputs, which retain
   their own editing shortcuts.
-- The topology flows from VMs at the top, through attached resources, to network
-  bands at the bottom. Machines with shared networks are placed near one another.
-  Each NIC has its own track; a dot marks its attachment to a network band.
-  Exit points and routing lanes follow destination bands from top to bottom,
-  updating when bands move. NIC numbers retain their configuration order.
-  Native device uplinks also appear as network connections, labeled with their
-  binding and port. Network rename and deletion checks include these attachments.
-- Click a network's header or border to edit it and highlight its member VMs.
-  Double-click the header, or select **Focus network**, to arrange its members
-  inside a network rectangle. NIC labels beneath each VM preserve its connections
-  to other networks; click a label to inspect that network or double-click to
-  focus it. **All topology** restores the overview's layout and camera.
-- Drag cards or network headers, pan empty canvas, scroll to zoom, or use
-  **Fit/Layout**. Dragging only changes the drawing, never network membership.
+- Each network uses its attached VM with the largest total managed NIC count
+  (including repeated NICs and native-device uplinks) as its hub. Ties use node
+  ID order. Other members draw individual cables directly to that VM, with a
+  distinct color for every network, instead of a separate network band.
+  An ungrouped hub goes in the upstream tier only when it leads a network with
+  a member inside a rack group. Upstream hubs sit above the racks in descending
+  NIC-count order; leading a singleton network does not qualify. Other hubs
+  anchor the top of each rack. Rack groups follow power targets and device
+  bindings recursively in both directions, including every node sharing a
+  device. Each connected group gets a labeled box, including its network hubs;
+  standalone nodes remain unboxed. Hosts sit beside their DPUs, with BMCs directly
+  below their power targets and shared devices immediately below the pairs.
+  Compact cards and local spacing replace the former global role rows.
+  Boxes and their hubs prioritize descending NIC count from left to right,
+  keeping each rack intact even when its hubs have different NIC counts.
+  Groups stay together even when their network memberships differ. Other
+  resources sit near their owners, outside the rack boxes. Editing power targets
+  or device bindings recomputes the groups.
+  Egress remains at the bottom. Group proximity takes precedence over NIC
+  ordering within a group. Placement expresses ownership and proximity, not hop counts.
+  Port ordering follows neighboring nodes, and cables use separate tracks and
+  rounded elbows, with links between hubs above the rack tops. The hub has no self-cable;
+  networks with no member VMs remain as compact cards. Host links also connect
+  through the hub. This only changes the drawing, never the declared topology
+  or NIC numbering.
+- Click a cable to inspect its network; double-click it to focus that network.
+  Networks are also available in **Resources**, including networks with only one
+  member. **Focus network** arranges members inside a network rectangle. NIC
+  labels beneath each VM preserve its connections to other networks; click a
+  label to inspect that network or double-click to focus it. **All topology**
+  restores the overview's layout and camera. Hover a VM to see the networks it represents.
+- Drag cards, rack group headers, or network headers, pan empty canvas, scroll
+  to zoom, or use **Fit/Layout**. Dragging a rack header or member moves the whole
+  rack; racks containing network hubs stay anchored to the top row. Dragging only changes the drawing, never network membership.
   A focused network's header moves all its member cards together. **Layout**
   rearranges the current view. Resource kinds have different geometry, icons,
   and labels, as well as colors. Hover cards, NIC dots, and connection labels

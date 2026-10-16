@@ -107,6 +107,27 @@ impl Palette {
         colors[hash % colors.len()]
     }
 
+    /// Spread neighboring network assignments around the hue wheel instead of
+    /// cycling through the six UI accent colors. Alternate brightness as the
+    /// palette grows so nearby hues remain easier to distinguish.
+    pub fn network_at(self, index: usize) -> Color32 {
+        let hue = ((0.07 + index as f64 * 0.618_033_988_749_895) % 1.0) as f32;
+        let dark = self.canvas.r() < 128;
+        let alternate = (index / 12) % 2 == 1;
+        egui::ecolor::Hsva::new(
+            hue,
+            if dark { 0.65 } else { 0.85 },
+            match (dark, alternate) {
+                (true, false) => 0.95,
+                (true, true) => 0.78,
+                (false, false) => 0.66,
+                (false, true) => 0.50,
+            },
+            1.0,
+        )
+        .into()
+    }
+
     fn visuals(self, theme: egui::Theme) -> egui::Visuals {
         let mut visuals = theme.default_visuals();
         visuals.panel_fill = self.panel;

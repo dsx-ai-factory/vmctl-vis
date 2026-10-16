@@ -2,6 +2,35 @@ use crate::theme::{Palette, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
 use vmctl_viz_core::NodeKind;
 
+/// Small rounded elbows retain the orthogonal cable lanes without sharp joins.
+pub(super) fn rounded_cable(points: &[Pos2], radius: f32) -> Vec<Pos2> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut rounded = vec![points[0]];
+    for triple in points.windows(3) {
+        let [a, b, c] = [triple[0], triple[1], triple[2]];
+        let incoming = b - a;
+        let outgoing = c - b;
+        let r = radius
+            .min(incoming.length() / 2.0)
+            .min(outgoing.length() / 2.0);
+        if r < 0.1 || incoming.normalized().dot(outgoing.normalized()).abs() > 0.99 {
+            rounded.push(b);
+            continue;
+        }
+        let before = b - incoming.normalized() * r;
+        let after = b + outgoing.normalized() * r;
+        rounded.push(before);
+        for i in 1..=5 {
+            let t = i as f32 / 5.0;
+            rounded.push(before.lerp(b, t).lerp(b.lerp(after, t), t));
+        }
+    }
+    rounded.push(*points.last().unwrap());
+    rounded
+}
+
 pub(super) fn short_kind(k: NodeKind) -> &'static str {
     match k {
         NodeKind::Machine => "VM",
@@ -65,7 +94,7 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
             let inner = r.shrink2(vec2(9.0, 0.0) * z);
             p.rect(inner, 3.0, fill, stroke, StrokeKind::Inside);
             for i in 0..5 {
-                let y = r.top() + (14.0 + i as f32 * 18.0) * z;
+                let y = r.top() + 14.0 * z + i as f32 * (r.height() - 28.0 * z) / 4.0;
                 for (x, dx) in [(r.left(), 9.0), (r.right(), -9.0)] {
                     p.line_segment([pos2(x, y), pos2(x + dx * z, y)], stroke);
                 }

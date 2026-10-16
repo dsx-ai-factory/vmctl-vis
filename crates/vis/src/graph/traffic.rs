@@ -118,7 +118,7 @@ impl Graph {
                     continue;
                 };
                 if !seen.insert((&edge.id, direction))
-                    || !self.edge_visible(edge, t)
+                    || !self.scene_edge_visible(edge, t, scene)
                     || self.focused.as_ref().is_some_and(|id| id != &edge.to)
                 {
                     continue;
@@ -144,11 +144,15 @@ impl Graph {
                         path,
                         network: f.network.clone(),
                         vm: vm.into(),
-                        resources: [&edge.from, &edge.to]
-                            .into_iter()
-                            .filter_map(|id| t.node(id))
-                            .flat_map(|n| n.resources.clone())
-                            .collect(),
+                        resources: [
+                            edge.from.as_str(),
+                            edge.to.as_str(),
+                            scene.endpoint(&edge.to),
+                        ]
+                        .into_iter()
+                        .filter_map(|id| t.node(id))
+                        .flat_map(|n| n.resources.clone())
+                        .collect(),
                         focus: self.focused.clone(),
                         bytes: rate.bytes_per_second,
                         packets: rate.packets_per_second,
@@ -234,7 +238,10 @@ impl Graph {
             }
             let path = PulsePath::new(&points);
             line.travel(path.length, dt);
-            let color = traffic_color(colors, &line.network, key.vni);
+            let color = key.vni.map_or_else(
+                || scene.network_color(colors, &key.to),
+                |vni| traffic_color(colors, &line.network, Some(vni)),
+            );
             // The guide stays thin. Only the moving pulse changes size/load.
             p.add(egui::Shape::line(
                 points.clone(),
@@ -333,7 +340,7 @@ fn byte_rate(bytes: f64) -> String {
     format!("{bytes:.0} B/s")
 }
 
-fn segment_distance(point: Pos2, a: Pos2, b: Pos2) -> f32 {
+pub(super) fn segment_distance(point: Pos2, a: Pos2, b: Pos2) -> f32 {
     let delta = b - a;
     if delta.length_sq() < f32::EPSILON {
         return point.distance(a);

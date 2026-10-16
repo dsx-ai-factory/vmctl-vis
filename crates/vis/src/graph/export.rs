@@ -154,7 +154,11 @@ impl Graph {
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
         if graph.focused.is_none() {
-            for edge in t.edges.iter().filter(|e| graph.edge_visible(e, t)) {
+            for edge in t
+                .edges
+                .iter()
+                .filter(|e| graph.scene_edge_visible(e, t, &scene))
+            {
                 if let Some(path) = scene.attachment_path(t, edge) {
                     for point in path {
                         bounds.extend_with(point);
@@ -162,7 +166,7 @@ impl Graph {
                 }
                 if let Some(path) = scene.nic_path(edge) {
                     for point in path {
-                        bounds.extend_with(point);
+                        bounds.extend_with(*point);
                     }
                 }
             }
@@ -409,10 +413,17 @@ mod tests {
                 .descendants()
                 .filter(|n| n.has_tag_name("polyline"))
                 .count();
+            let scene = graph.scene(&t);
             let remaining = t
                 .edges
                 .iter()
-                .filter(|e| e.from != node && e.to != node)
+                .filter(|e| {
+                    e.from != node
+                        && e.to != node
+                        && scene.endpoint(&e.from) != node
+                        && scene.endpoint(&e.to) != node
+                        && (e.kind != crate::graph::EdgeKind::Nic || scene.nic_path(e).is_some())
+                })
                 .count();
             assert_eq!(paths, remaining);
             assert_eq!(labels(&hidden), labels(&original));

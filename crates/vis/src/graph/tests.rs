@@ -188,47 +188,54 @@ vms:
 }
 
 #[test]
-fn overview_places_each_resource_once_and_networks_below_cards() {
-    let t = demo();
-    let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
-    assert_eq!(scene.cards.len() + scene.bands.len(), t.nodes.len());
-    let bottom = scene
-        .cards
-        .values()
-        .map(Rect::bottom)
-        .fold(f32::NEG_INFINITY, f32::max);
-    assert!(scene.bands.values().all(|r| r.top() > bottom));
-    for (id, a) in &scene.cards {
-        assert!(!is_network(t.node(id).unwrap().kind));
-        for (other, b) in &scene.cards {
-            if id != other {
-                assert!(!a.intersects(*b));
+fn overview_routes_members_to_presidents_without_network_bands() {
+    for t in [
+        demo(),
+        grouped_topology(),
+        manifest::topology(
+            &Document::from_upload(
+                "nico.yaml",
+                include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+            )
+            .unwrap(),
+        ),
+    ] {
+        let mut g = Graph::default();
+        g.sync(&t);
+        let scene = g.scene(&t);
+        assert!(scene.bands.is_empty());
+        assert_eq!(scene.cards.len() + scene.presidents.len(), t.nodes.len());
+        for (id, a) in &scene.cards {
+            for (other, b) in &scene.cards {
+                if id != other {
+                    assert!(!a.intersects(*b));
+                }
             }
         }
-    }
-    for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
-        let points = scene.nic_path(e).unwrap();
-        assert!(scene.bands[&e.to].contains(points[3]));
-        assert!(points[3].y > points[0].y);
-        for pair in points.windows(2) {
-            assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
-        }
-        for (id, card) in &scene.cards {
-            if id != &e.from {
-                let drop = Rect::from_two_pos(points[2], points[3]).expand(0.1);
-                assert!(
-                    !card.intersects(drop),
-                    "NIC route crosses unrelated card {id}"
-                );
+        for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+            let president = &scene.presidents[&e.to];
+            if president == &e.from {
+                assert!(scene.nic_path(e).is_none(), "presidents have no self-cable");
+                continue;
+            }
+            let points = scene.nic_path(e).unwrap();
+            assert!(scene.cards[&e.from].contains(points[0]));
+            assert!(scene.cards[president].contains(*points.last().unwrap()));
+            for pair in points.windows(2) {
+                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                let segment = Rect::from_two_pos(pair[0], pair[1]).expand(0.1);
+                for (id, card) in &scene.cards {
+                    if id != &e.from && id != president {
+                        assert!(!card.intersects(segment), "{} crosses {id}", e.id);
+                    }
+                }
             }
         }
     }
 }
 
 #[test]
-fn additions_do_not_overlap_or_move_existing_nodes() {
+fn additions_keep_columns_and_reserve_space_for_cable_tracks() {
     let mut doc = vmctl_viz_core::demo().unwrap();
     let mut g = Graph::default();
     g.sync(&manifest::topology(&doc));
@@ -239,7 +246,8 @@ fn additions_do_not_overlap_or_move_existing_nodes() {
     let t = manifest::topology(&doc);
     g.sync(&t);
     for (id, p) in before {
-        assert_eq!(g.positions[&id], p);
+        assert_eq!(g.positions[&id].x, p.x);
+        assert!(g.positions[&id].y >= p.y);
     }
     let scene = g.scene(&t);
     for (id, a) in &scene.cards {
@@ -257,16 +265,17 @@ fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct()
     let mut g = Graph::default();
     g.sync(&t);
     let scene = g.scene(&t);
-    assert_eq!(scene.bands.len(), 3);
-    assert_eq!(scene.cards.len(), 4);
+    assert!(scene.bands.is_empty());
+    assert_eq!(scene.cards.len(), 5);
+    assert!(scene.cards.contains_key("network:empty"));
+    assert_eq!(scene.presidents["network:admin"], "vm:a");
     let paths: Vec<_> = t
         .edges
         .iter()
         .filter(|e| e.kind == EdgeKind::Nic && e.to == "network:admin" && e.from == "vm:a")
-        .map(|e| scene.nic_path(e).unwrap())
         .collect();
     assert_eq!(paths.len(), 2);
-    assert_ne!(paths[0][3], paths[1][3]);
+    assert!(paths.iter().all(|e| scene.nic_path(e).is_none()));
     g.focus("network:admin", &t);
     g.sync(&t);
     let scene = g.scene(&t);
@@ -303,18 +312,29 @@ fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct()
 
 #[test]
 fn auxiliary_connections_do_not_cross_unrelated_cards() {
-    let t = demo();
-    let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
-    for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
-        let path = scene.attachment_path(&t, e).unwrap();
-        for points in path.windows(2) {
-            assert!(points[0].x == points[1].x || points[0].y == points[1].y);
-            let segment = Rect::from_two_pos(points[0], points[1]).expand(0.1);
-            for (id, card) in &scene.cards {
-                if id != &e.from && id != &e.to {
-                    assert!(!segment.intersects(*card), "{} crosses {id}", e.id);
+    for t in [
+        demo(),
+        grouped_topology(),
+        manifest::topology(
+            &Document::from_upload(
+                "nico.yaml",
+                include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+            )
+            .unwrap(),
+        ),
+    ] {
+        let mut g = Graph::default();
+        g.sync(&t);
+        let scene = g.scene(&t);
+        for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
+            let path = scene.attachment_path(&t, e).unwrap();
+            for points in path.windows(2) {
+                assert!(points[0].x == points[1].x || points[0].y == points[1].y);
+                let segment = Rect::from_two_pos(points[0], points[1]).expand(0.1);
+                for (id, card) in &scene.cards {
+                    if id != scene.endpoint(&e.from) && id != scene.endpoint(&e.to) {
+                        assert!(!segment.intersects(*card), "{} crosses {id}", e.id);
+                    }
                 }
             }
         }
@@ -322,24 +342,33 @@ fn auxiliary_connections_do_not_cross_unrelated_cards() {
 }
 
 #[test]
-fn stacked_machines_do_not_share_nic_tracks() {
-    let t = demo();
-    let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
-    let nics: Vec<_> = t.edges.iter().filter(|e| e.kind == EdgeKind::Nic).collect();
-    for (i, a) in nics.iter().enumerate() {
-        for b in &nics[i + 1..] {
-            assert_ne!(
-                scene.nic_path(a).unwrap()[3].x,
-                scene.nic_path(b).unwrap()[3].x
-            );
-        }
-    }
+fn president_election_counts_all_nics_and_breaks_ties_by_id() {
+    let doc = Document::from_upload(
+        "election.yaml",
+        br#"
+version: '0.6'
+networks: {shared: {}, other: {}, third: {}, empty: {}}
+vms:
+  a: {image: base, nics: [{network: shared}, {network: other}]}
+  b: {image: base, nics: [{network: shared}, {network: shared}, {network: shared}]}
+  c: {image: base, nics: [{network: other}, {network: third}]}
+  outside: {image: base, nics: [{network: third}, {network: third}, {network: third}, {network: third}]}
+"#,
+    )
+    .unwrap();
+    let mut t = manifest::topology(&doc);
+    let elected = layout::presidents(&t);
+    assert_eq!(elected["network:shared"], "vm:b");
+    assert_eq!(elected["network:other"], "vm:a");
+    assert_eq!(elected["network:third"], "vm:outside");
+    assert!(!elected.contains_key("network:empty"));
+    t.nodes.reverse();
+    t.edges.reverse();
+    assert_eq!(layout::presidents(&t), elected);
 }
 
 #[test]
-fn dense_nic_fan_follows_destinations_without_crossing_itself() {
+fn singleton_networks_do_not_expand_the_diagram_or_change_the_document() {
     let mut config = schema::StackConfig::default();
     for i in 0..33 {
         config
@@ -349,7 +378,6 @@ fn dense_nic_fan_follows_destinations_without_crossing_itself() {
     config.vms.insert(
         "tor".into(),
         schema::VmConfig {
-            // Deliberately scramble declaration order relative to destination order.
             nics: Some(
                 (0..33)
                     .map(|i| schema::Nic {
@@ -367,77 +395,55 @@ fn dense_nic_fan_follows_destinations_without_crossing_itself() {
     let mut g = Graph::default();
     g.sync(&t);
     let scene = g.scene(&t);
-    let mut paths: Vec<_> = t.edges.iter().map(|e| scene.nic_path(e).unwrap()).collect();
-    paths.sort_by(|a, b| a[3].y.total_cmp(&b[3].y));
-    for pair in paths.windows(2) {
-        assert!(
-            pair[0][0].x < pair[1][0].x,
-            "exit points must follow destination order"
-        );
-        assert!(
-            pair[0][3].x < pair[1][3].x,
-            "lanes must follow destination order"
-        );
-    }
-    // The horizontal elbow of one link must not cross another link's vertical legs.
-    for (i, a) in paths.iter().enumerate() {
-        for (j, b) in paths.iter().enumerate() {
-            if i == j {
-                continue;
-            }
-            for leg in [[b[0], b[1]], [b[2], b[3]]] {
-                let crosses = leg[0].x > a[1].x
-                    && leg[0].x < a[2].x
-                    && a[1].y > leg[0].y.min(leg[1].y)
-                    && a[1].y < leg[0].y.max(leg[1].y);
-                assert!(!crosses, "links {i} and {j} cross within the fan");
-            }
-        }
-    }
+    assert_eq!(scene.cards.len(), 1);
+    assert_eq!(scene.presidents.len(), 33);
+    assert_eq!(scene.bounds().size(), layout::CARD_SIZE);
+    assert!(t.edges.iter().all(|e| scene.nic_path(e).is_none()));
     assert_eq!(doc.config, before);
     assert_eq!(t.edges[1].label, "NIC 1");
     assert_eq!(t.edges[1].to, "network:uplink-07");
 }
 
 #[test]
-fn column_nic_order_tracks_moved_destinations_and_keeps_parallel_links_distinct() {
-    let t = manifest::topology(&fixture());
+fn parallel_cables_keep_distinct_endpoints_and_follow_dragged_presidents() {
+    let mut doc = fixture();
+    doc.config
+        .vms
+        .get_mut("z")
+        .unwrap()
+        .nics
+        .as_mut()
+        .unwrap()
+        .push(schema::Nic {
+            network: "admin".into(),
+            ..Default::default()
+        });
+    let t = manifest::topology(&doc);
     let mut g = Graph::default();
     g.sync(&t);
-    // Multiple machines share a routing gutter, including two NICs on one network.
-    for (i, name) in ["a", "b", "z"].into_iter().enumerate() {
-        g.positions
-            .insert(format!("vm:{name}"), pos2(0.0, i as f32 * 170.0));
-    }
     let before = g.scene(&t);
-    let edge = t.edges.iter().find(|e| e.id == "nic:a:2").unwrap();
-    let old = before.nic_path(edge).unwrap();
-    let top = g.positions["network:admin"].y;
-    g.positions.get_mut("network:fabric").unwrap().y = top - 80.0;
-    let scene = g.scene(&t);
-    let moved = scene.nic_path(edge).unwrap();
-    assert!(moved[0].x < old[0].x);
-    assert!(moved[3].x < old[3].x);
-    let mut paths: Vec<_> = t.edges.iter().map(|e| scene.nic_path(e).unwrap()).collect();
-    paths.sort_by(|a, b| a[3].x.total_cmp(&b[3].x));
-    for pair in paths.windows(2) {
-        assert!(
-            pair[0][3].x < pair[1][3].x,
-            "parallel links need separate lanes"
-        );
-        assert!(
-            pair[0][3].y <= pair[1][3].y,
-            "lanes must follow moved destinations"
-        );
+    let edges: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Nic && e.from == "vm:z")
+        .collect();
+    assert_eq!(edges.len(), 2);
+    let first = before.nic_path(edges[0]).unwrap();
+    let second = before.nic_path(edges[1]).unwrap();
+    assert_ne!(first[0], second[0]);
+    assert_ne!(first.last(), second.last());
+    let delta = vec2(71.0, 39.0);
+    *g.positions.get_mut("vm:a").unwrap() += delta;
+    let after = g.scene(&t);
+    for edge in edges {
+        let moved = after.nic_path(edge).unwrap();
+        assert_ne!(moved, before.nic_path(edge).unwrap());
+        assert!(after.cards["vm:a"].contains(*moved.last().unwrap()));
     }
-    // Stable sorting preserves NIC order when destinations coincide.
-    let first = scene.nic_path(&t.edges[0]).unwrap();
-    let second = scene.nic_path(&t.edges[1]).unwrap();
-    assert!(first[0].x < second[0].x);
 }
 
 #[test]
-fn adding_resources_keeps_cards_above_existing_network_bands() {
+fn adding_resources_preserves_columns_and_keeps_cards_separate() {
     let mut doc = fixture();
     let mut g = Graph::default();
     g.sync(&manifest::topology(&doc));
@@ -452,10 +458,15 @@ fn adding_resources_keeps_cards_above_existing_network_bands() {
     g.sync(&t);
     let scene = g.scene(&t);
     for (id, p) in before {
-        assert_eq!(g.positions[&id], p);
+        assert_eq!(g.positions[&id].x, p.x);
+        assert!(g.positions[&id].y >= p.y);
     }
-    for card in scene.cards.values() {
-        assert!(scene.bands.values().all(|band| card.bottom() < band.top()));
+    for (id, card) in &scene.cards {
+        for (other, rect) in &scene.cards {
+            if id != other {
+                assert!(!card.intersects(*rect));
+            }
+        }
     }
 }
 
@@ -647,7 +658,7 @@ fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
 
     graph.select_resource(Some(&ResourceId::new(ResourceKind::Network, "admin")), &t);
     h.frame(&mut graph, &t, vec![]);
-    let bounds = graph.scene(&t).bands["network:admin"];
+    let bounds = graph.scene(&t).rect("network:admin").unwrap();
     assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
     assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
     assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
@@ -672,6 +683,7 @@ fn graph_clicks_resolve_sidebar_selection_even_when_reselecting_the_same_resourc
 fn network_headers_borders_and_member_cards_select_their_own_resource() {
     let t = demo();
     let mut g = Graph::default();
+    g.focus("network:admin", &t);
     let mut h = Harness::new();
     h.warm(&mut g, &t);
     let band = g.scene(&t).bands["network:admin"];
@@ -679,7 +691,7 @@ fn network_headers_borders_and_member_cards_select_their_own_resource() {
     h.click(&mut g, &t, header);
     assert_eq!(g.selected.as_deref(), Some("network:admin"));
     // The bus interior remains canvas; only its header and border select the group.
-    let interior = h.point(&g, pos2(band.right() - 25.0, band.top() + 15.0));
+    let interior = h.point(&g, pos2(band.right() - 25.0, band.top() + 80.0));
     h.click(&mut g, &t, interior);
     assert!(g.selected.is_none());
     let border = h.point(&g, pos2(band.center().x, band.bottom() - 1.0));
@@ -706,12 +718,13 @@ fn network_headers_borders_and_member_cards_select_their_own_resource() {
 fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
     let t = demo();
     let mut g = Graph::default();
+    g.focus("network:admin", &t);
     let mut h = Harness::new();
     h.warm(&mut g, &t);
     let band = g.scene(&t).bands["network:admin"];
     let point = h.point(&g, band.min + vec2(70.0, 25.0));
     let old_pan = g.pan;
-    let old = g.positions["network:admin"];
+    let old = g.focus_positions.clone();
     h.frame(
         &mut g,
         &t,
@@ -731,12 +744,719 @@ fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
         vec![Harness::button(point + vec2(0.0, 40.0), false)],
     );
     assert_eq!(g.pan, old_pan);
-    assert!(g.positions["network:admin"].y > old.y);
-    let point = h.point(
-        &g,
-        g.scene(&t).bands["network:fabric"].min + vec2(70.0, 25.0),
-    );
+    assert!(g.focus_positions.iter().all(|(id, p)| p.y > old[id].y));
+    let scene = g.scene(&t);
+    let port = scene
+        .ports
+        .iter()
+        .find(|p| p.network == "network:fabric")
+        .unwrap();
+    let point = h.point(&g, port.rect.center());
     h.click(&mut g, &t, point);
     h.click(&mut g, &t, point);
     assert_eq!(g.focused.as_deref(), Some("network:fabric"));
+}
+
+#[test]
+fn cables_select_networks_and_double_click_opens_focus() {
+    let t = manifest::topology(&fixture());
+    let mut g = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t);
+    let edge = t
+        .edges
+        .iter()
+        .find(|e| e.kind == EdgeKind::Nic && e.from == "vm:z")
+        .unwrap();
+    let path = scene.nic_path(edge).unwrap();
+    let segment = path
+        .windows(2)
+        .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
+        .unwrap();
+    let point = h.point(&g, segment[0].lerp(segment[1], 0.5));
+    h.click(&mut g, &t, point);
+    assert!(h.selection_clicked);
+    assert_eq!(g.selected.as_deref(), Some("network:admin"));
+    h.click(&mut g, &t, point);
+    assert_eq!(g.focused.as_deref(), Some("network:admin"));
+}
+
+#[test]
+fn elections_update_after_edits_and_hiding_a_president() {
+    let mut doc = fixture();
+    let mut g = Graph::default();
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    assert_eq!(g.scene(&t).presidents["network:admin"], "vm:a");
+    g.set_visible(&ResourceId::new(ResourceKind::Vm, "a"), false);
+    let visible = g.visible_topology(&t);
+    g.sync(&visible);
+    assert_eq!(g.scene(&visible).presidents["network:admin"], "vm:z");
+    g.set_visible(&ResourceId::new(ResourceKind::Vm, "a"), true);
+    doc.config.vms.get_mut("z").unwrap().nics = Some(vec![
+        schema::Nic {
+            network: "admin".into(),
+            ..Default::default()
+        };
+        4
+    ]);
+    let t = manifest::topology(&doc);
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.presidents["network:admin"], "vm:z");
+    assert!(scene.related(&t, Some("vm:z"), "vm:a"));
+    let edge = t
+        .edges
+        .iter()
+        .find(|e| e.from == "vm:a" && e.to == "network:admin")
+        .unwrap();
+    g.set_links_visible(&ResourceId::new(ResourceKind::Vm, "z"), false);
+    assert!(!g.scene_edge_visible(edge, &t, &scene));
+    assert_eq!(g.scene(&t).presidents["network:admin"], "vm:z");
+}
+
+#[test]
+fn native_uplinks_count_and_unrelated_hidden_networks_do_not_change_the_president() {
+    let doc = Document::from_upload(
+        "uplinks.yaml",
+        br#"
+version: '0.6'
+networks: {shared: {}, other: {}}
+devices:
+  switch: {image: device}
+vms:
+  a: {image: base, nics: [{network: shared}]}
+  b:
+    image: base
+    nics: [{network: shared}]
+    devices: {uplink: {source: switch, port: port0, network: other}}
+"#,
+    )
+    .unwrap();
+    let t = manifest::topology(&doc);
+    assert_eq!(layout::presidents(&t)["network:shared"], "vm:b");
+    let mut graph = Graph::default();
+    graph.set_visible(&ResourceId::new(ResourceKind::Network, "other"), false);
+    let visible = graph.visible_topology(&t);
+    assert_eq!(layout::presidents(&visible)["network:shared"], "vm:b");
+}
+
+#[test]
+fn every_network_has_a_distinct_color_in_both_themes_and_focus() {
+    let mut config = schema::StackConfig::default();
+    for i in 0..128 {
+        config
+            .networks
+            .insert(format!("network-{i}"), Default::default());
+    }
+    let mut t = manifest::topology(&Document::new(config, "/tmp".into()));
+    let overview = Scene::overview(&t, &BTreeMap::new());
+    let focus = Scene::focused(&t, "network:network-0", &BTreeMap::new());
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        let palette = Palette::for_theme(theme);
+        let mut seen = BTreeSet::new();
+        for network in &t.nodes {
+            let color = overview.network_color(palette, &network.id);
+            assert!(
+                seen.insert(color.to_array()),
+                "duplicate color for {}",
+                network.id
+            );
+            assert_eq!(focus.network_color(palette, &network.id), color);
+        }
+        t.nodes.reverse();
+        let reordered = Scene::overview(&t, &BTreeMap::new());
+        for network in &t.nodes {
+            assert_eq!(
+                overview.network_color(palette, &network.id),
+                reordered.network_color(palette, &network.id)
+            );
+        }
+    }
+}
+
+#[test]
+fn president_rank_is_a_hard_constraint_and_layout_is_idempotent() {
+    let t = demo();
+    let mut g = Graph::default();
+    g.sync(&t);
+    let elected = layout::presidents(&t);
+    let leaders: BTreeSet<_> = elected.values().collect();
+    let assert_rank = |g: &Graph| {
+        for (id, position) in &g.positions {
+            if leaders.contains(id) {
+                assert_eq!(position.y, 0.0);
+            } else {
+                assert!(position.y >= 0.0);
+            }
+        }
+    };
+    assert_rank(&g);
+    let initial = g.positions.clone();
+    g.sync(&t);
+    assert_eq!(g.positions, initial);
+    // Hubs remain at the rack top; other members may share that row.
+    for (id, position) in &mut g.positions {
+        position.y = if leaders.contains(id) { 800.0 } else { -100.0 };
+    }
+    g.sync(&t);
+    assert_rank(&g);
+    g.reset();
+    g.sync(&t);
+    assert_eq!(g.positions, initial);
+    g.focus("network:admin", &t);
+    g.sync(&t);
+    let leader_y = g.focus_positions[&elected["network:admin"]].y;
+    assert!(
+        g.focus_positions
+            .iter()
+            .all(|(id, p)| id == &elected["network:admin"] || p.y > leader_y)
+    );
+}
+
+#[test]
+fn cable_tracks_never_merge_horizontal_segments_of_different_nics() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "nico.yaml",
+            include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+        )
+        .unwrap(),
+    );
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    let paths: Vec<_> = t
+        .edges
+        .iter()
+        .filter_map(|e| scene.nic_path(e).map(|path| (e, path)))
+        .collect();
+    for (i, (a, path_a)) in paths.iter().enumerate() {
+        for (b, path_b) in &paths[i + 1..] {
+            for p in path_a.windows(2) {
+                for q in path_b.windows(2) {
+                    if p[0].y == p[1].y && q[0].y == q[1].y && p[0].y == q[0].y {
+                        let overlap = p[0].x.min(p[1].x).max(q[0].x.min(q[1].x))
+                            < p[0].x.max(p[1].x).min(q[0].x.max(q[1].x));
+                        assert!(!overlap, "{} and {} share a track", a.id, b.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn compact_groups_keep_egress_below_all_resources_after_edits() {
+    let mut doc = vmctl_viz_core::demo().unwrap();
+    let mut g = Graph::default();
+    for _ in 0..2 {
+        let t = manifest::topology(&doc);
+        g.sync(&t);
+        let scene = g.scene(&t);
+        for (id, a) in &scene.cards {
+            if t.node(id).unwrap().kind != NodeKind::Egress {
+                continue;
+            }
+            for (other, b) in &scene.cards {
+                if t.node(other).unwrap().kind != NodeKind::Egress {
+                    assert!(a.top() > b.bottom(), "{id} must be below {other}");
+                }
+            }
+        }
+        assert!(scene.tier_labels.is_empty());
+        let positions = g.positions.clone();
+        g.sync(&t);
+        assert_eq!(g.positions, positions);
+        doc.create(ResourceKind::Vm).unwrap();
+        doc.create(ResourceKind::Volume).unwrap();
+    }
+}
+
+fn grouped_topology() -> Topology {
+    manifest::topology(
+        &Document::from_upload(
+            "groups.yaml",
+            br#"
+version: '0.6'
+networks: {a: {}, b: {}}
+devices: {shared: {image: device}, separate: {image: device}}
+vms:
+  z-hub:
+    image: base
+    nics: [{network: a}, {network: a}, {network: a}, {network: a}]
+  a-hub:
+    image: base
+    nics: [{network: b}, {network: b}, {network: b}]
+  one:
+    image: base
+    nics: [{network: a}]
+    devices: {port: {source: shared, port: one}}
+  one-control:
+    image: base
+    nics: [{network: b}]
+    power_target: one
+  two:
+    image: base
+    nics: [{network: b}]
+    devices: {port: {source: shared, port: two}}
+  two-control:
+    image: base
+    nics: [{network: a}]
+    power_target: two
+  three:
+    image: base
+    nics: [{network: a}]
+    devices: {port: {source: separate, port: three}}
+    allow_egress: true
+  three-control:
+    image: base
+    nics: [{network: b}]
+    power_target: three
+"#,
+        )
+        .unwrap(),
+    )
+}
+
+#[test]
+fn power_pairs_and_shared_devices_override_different_network_affiliations() {
+    let mut t = grouped_topology();
+    let mut g = Graph::default();
+    g.sync(&t);
+    let positions = g.positions.clone();
+    for host in ["one", "two", "three"] {
+        let p = positions[&format!("vm:{host}")];
+        let controller = positions[&format!("vm:{host}-control")];
+        assert_eq!(p.x, controller.x);
+        assert!(p.y < controller.y);
+        let distance = p.distance(controller);
+        for device in t
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Device && e.from == format!("vm:{host}"))
+        {
+            assert!(
+                distance < p.distance(positions[&device.to]),
+                "power target must be closest"
+            );
+        }
+    }
+    let one = positions["vm:one"];
+    let two = positions["vm:two"];
+    assert_eq!(one.y, two.y);
+    assert_eq!((one.x - two.x).abs(), layout::COLUMN);
+    let shared = positions["device:shared"];
+    assert!(shared.x >= one.x.min(two.x) && shared.x <= one.x.max(two.x));
+    assert!(shared.y - one.y <= 2.0 * 170.0);
+    let scene = g.scene(&t);
+    for (id, a) in &scene.cards {
+        for (other, b) in &scene.cards {
+            if id != other {
+                assert!(!a.expand(12.0).intersects(*b), "{id} overlaps {other}");
+            }
+        }
+    }
+    // Layout identity cannot depend on manifest order or hash-map iteration.
+    t.nodes.reverse();
+    t.edges.reverse();
+    g.reset();
+    g.sync(&t);
+    assert_eq!(g.positions, positions);
+}
+
+#[test]
+fn top_row_uses_total_nic_count_and_keeps_order_after_drags_and_edits() {
+    let mut t = grouped_topology();
+    let mut g = Graph::default();
+    g.sync(&t);
+    // Repeated NICs outrank alphabetic IDs, as they do in the election.
+    assert!(g.positions["vm:z-hub"].x < g.positions["vm:a-hub"].x);
+    g.positions.get_mut("vm:z-hub").unwrap().x = 2000.0;
+    g.positions.get_mut("vm:z-hub").unwrap().y = 500.0;
+    g.sync(&t);
+    assert!(g.positions["vm:z-hub"].x < g.positions["vm:a-hub"].x);
+    assert!(g.positions["vm:z-hub"].y < 0.0);
+    t.nodes
+        .iter_mut()
+        .find(|n| n.id == "vm:a-hub")
+        .unwrap()
+        .fields
+        .iter_mut()
+        .find(|f| f.label == "Managed NICs")
+        .unwrap()
+        .value = "8".into();
+    g.sync(&t);
+    assert!(g.positions["vm:a-hub"].x < g.positions["vm:z-hub"].x);
+    let positions = g.positions.clone();
+    g.sync(&t);
+    assert_eq!(g.positions, positions);
+}
+
+#[test]
+fn groups_without_networks_and_power_cycles_remain_finite_and_separate() {
+    let mut t = grouped_topology();
+    t.nodes.retain(|n| !layout::is_network(n.kind));
+    t.edges.retain(|e| e.kind != EdgeKind::Nic);
+    let mut cycle = t
+        .edges
+        .iter()
+        .find(|e| e.kind == EdgeKind::Power)
+        .unwrap()
+        .clone();
+    cycle.id = "cycle".into();
+    std::mem::swap(&mut cycle.from, &mut cycle.to);
+    t.edges.push(cycle);
+    let mut g = Graph::default();
+    g.sync(&t);
+    assert_eq!(g.positions.len(), t.nodes.len());
+    let scene = g.scene(&t);
+    assert!(scene.bounds().is_finite());
+    for (id, a) in &scene.cards {
+        for (other, b) in &scene.cards {
+            if id != other {
+                assert!(!a.intersects(*b));
+            }
+        }
+    }
+}
+
+fn assert_rack_boxes(scene: &Scene) {
+    let mut seen = BTreeSet::new();
+    for group in &scene.groups {
+        assert!(scene.bounds().contains_rect(group.bounds));
+        for id in &group.members {
+            assert!(seen.insert(id), "{id} belongs to more than one group");
+            assert!(group.bounds.contains_rect(scene.cards[id]));
+        }
+        for (id, card) in &scene.cards {
+            if !group.members.contains(id) {
+                assert!(
+                    !group.bounds.intersects(*card),
+                    "{} encloses unrelated {id}",
+                    group.label
+                );
+            }
+        }
+    }
+    for (i, a) in scene.groups.iter().enumerate() {
+        for b in &scene.groups[i + 1..] {
+            assert!(
+                !a.bounds.intersects(b.bounds),
+                "{} overlaps {}",
+                a.label,
+                b.label
+            );
+        }
+    }
+}
+
+#[test]
+fn rack_boxes_enclose_only_complete_power_and_device_components() {
+    for t in [
+        demo(),
+        grouped_topology(),
+        manifest::topology(
+            &Document::from_upload(
+                "nico.yaml",
+                include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+            )
+            .unwrap(),
+        ),
+    ] {
+        let mut g = Graph::default();
+        g.sync(&t);
+        let scene = g.scene(&t);
+        assert_rack_boxes(&scene);
+        for edge in t
+            .edges
+            .iter()
+            .filter(|e| matches!(e.kind, EdgeKind::Power | EdgeKind::Device))
+        {
+            let group = scene
+                .groups
+                .iter()
+                .find(|group| group.members.contains(&edge.from))
+                .unwrap();
+            assert!(
+                group.members.contains(&edge.to),
+                "{} leaves its group",
+                edge.id
+            );
+        }
+    }
+}
+
+#[test]
+fn recursive_rack_groups_keep_multiple_hubs_inside_one_box_and_reflow_on_edits() {
+    let mut t = grouped_topology();
+    // A power chain joins a hub to a controller, whose target shares a device
+    // with another host/controller pair. A second hub joins via that device.
+    t.edges.push(Edge {
+        id: "chain".into(),
+        from: "vm:z-hub".into(),
+        to: "vm:one-control".into(),
+        kind: EdgeKind::Power,
+        label: "power target".into(),
+        fields: vec![],
+    });
+    t.edges.push(Edge {
+        id: "bridge".into(),
+        from: "vm:a-hub".into(),
+        to: "device:shared".into(),
+        kind: EdgeKind::Device,
+        label: "port".into(),
+        fields: vec![],
+    });
+    let mut cycle = t.edges.iter().find(|e| e.id == "chain").unwrap().clone();
+    cycle.id = "cycle".into();
+    std::mem::swap(&mut cycle.from, &mut cycle.to);
+    t.edges.push(cycle);
+    // An unrelated hub would sort between this rack's two hubs without the
+    // indivisible-group constraint.
+    let mut middle = t.node("vm:a-hub").unwrap().clone();
+    middle.id = "vm:0-middle".into();
+    middle.name = "middle".into();
+    t.nodes.push(middle);
+    let mut network = t.node("network:a").unwrap().clone();
+    network.id = "network:c".into();
+    network.name = "c".into();
+    t.nodes.push(network);
+    for i in 0..3 {
+        t.edges.push(Edge {
+            id: format!("middle-{i}"),
+            from: "vm:0-middle".into(),
+            to: "network:c".into(),
+            kind: EdgeKind::Nic,
+            label: format!("NIC {i}"),
+            fields: vec![],
+        });
+    }
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_rack_boxes(&scene);
+    assert!(g.positions["vm:a-hub"].x < g.positions["vm:0-middle"].x);
+    let rack = scene
+        .groups
+        .iter()
+        .find(|group| group.members.contains("vm:z-hub"))
+        .unwrap();
+    assert_eq!(
+        rack.members,
+        BTreeSet::from(
+            [
+                "vm:z-hub",
+                "vm:a-hub",
+                "vm:one",
+                "vm:one-control",
+                "vm:two",
+                "vm:two-control",
+                "device:shared"
+            ]
+            .map(str::to_owned)
+        )
+    );
+    for id in ["vm:z-hub", "vm:a-hub"] {
+        assert_eq!(g.positions[id].y, 0.0);
+    }
+    let before = g.positions.clone();
+    g.move_rack_group(rack, &scene, vec2(15.0, 100.0));
+    for id in &rack.members {
+        assert_eq!(g.positions[id], before[id] + vec2(15.0, 0.0));
+    }
+    assert_eq!(g.positions["vm:three"], before["vm:three"]);
+    g.sync(&t);
+    assert_rack_boxes(&g.scene(&t));
+    // Editing only relationships (no node count change) must split the box.
+    t.edges.retain(|e| e.id != "bridge");
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_rack_boxes(&scene);
+    assert!(
+        !scene
+            .groups
+            .iter()
+            .any(|group| group.members.contains("vm:a-hub"))
+    );
+    t.nodes.reverse();
+    t.edges.reverse();
+    let before = g.positions.clone();
+    g.reset();
+    g.sync(&t);
+    assert_eq!(g.positions, before);
+}
+
+#[test]
+fn dragging_rack_header_moves_its_members_without_panning() {
+    let t = demo();
+    let mut g = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t);
+    let group = &scene.groups[0];
+    let point = h.point(&g, group.bounds.min + vec2(60.0, 13.0));
+    let old = g.positions.clone();
+    let pan = g.pan;
+    h.frame(
+        &mut g,
+        &t,
+        vec![
+            egui::Event::PointerMoved(point),
+            Harness::button(point, true),
+        ],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(point + vec2(20.0, 30.0))],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![Harness::button(point + vec2(20.0, 30.0), false)],
+    );
+    assert_eq!(g.pan, pan);
+    for id in &group.members {
+        assert!(g.positions[id].x > old[id].x);
+        assert_eq!(g.positions[id].y, old[id].y);
+    }
+}
+
+#[test]
+fn nico_rack_groups_use_at_least_half_their_area_for_resources() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "nico.yaml",
+            include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+        )
+        .unwrap(),
+    );
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.groups.len(), 2);
+    assert_rack_boxes(&scene);
+    for group in &scene.groups {
+        let occupied: f32 = group.members.iter().map(|id| scene.cards[id].area()).sum();
+        assert!(
+            occupied / group.bounds.area() >= 0.5,
+            "{} has too much empty space",
+            group.label
+        );
+        assert!(group.bounds.height() < 420.0);
+    }
+    for index in [1, 2] {
+        let host = scene.cards[&format!("vm:nico-local-dpf-host-{index}")];
+        let dpu = scene.cards[&format!("vm:nico-local-dpf-dpu-{index}")];
+        assert_eq!(host.top(), dpu.top());
+        for name in ["host", "dpu"] {
+            let target = scene.cards[&format!("vm:nico-local-dpf-{name}-{index}")];
+            let bmc = scene.cards[&format!("vm:nico-local-dpf-{name}-bmc-{index}")];
+            assert_eq!(target.center().x, bmc.center().x);
+            assert!(bmc.top() - target.bottom() <= 44.0);
+        }
+    }
+}
+
+#[test]
+fn upstream_tier_uses_group_connectivity_instead_of_names_or_singleton_presidencies() {
+    let mut t = manifest::topology(
+        &Document::from_upload(
+            "nico.yaml",
+            include_bytes!("../../../../examples/nico-fabric/nico-dpf.yaml"),
+        )
+        .unwrap(),
+    );
+    let mapping: BTreeMap<_, _> = t
+        .nodes
+        .iter()
+        .map(|n| n.id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .enumerate()
+        .map(|(i, id)| (id, format!("node-{i:03}")))
+        .collect();
+    let tor = mapping["vm:nico-local-dpf-tor"].clone();
+    let service = mapping["vm:nico-local-dpf-nico"].clone();
+    for node in &mut t.nodes {
+        node.id = mapping[&node.id].clone();
+        node.name = node.id.clone();
+    }
+    for edge in &mut t.edges {
+        edge.from = mapping[&edge.from].clone();
+        edge.to = mapping[&edge.to].clone();
+    }
+    let presidents = layout::presidents(&t);
+    assert!(
+        presidents.values().any(|id| id == &service),
+        "singleton presidency remains valid"
+    );
+    assert_eq!(
+        layout::upstream_nodes(&t, &presidents),
+        BTreeSet::from([tor.clone()])
+    );
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    for group in &scene.groups {
+        assert!(scene.cards[&tor].bottom() < group.bounds.top());
+        assert!(!group.bounds.contains(scene.cards[&service].center()));
+    }
+    assert!(scene.cards[&service].top() > scene.cards[&tor].bottom());
+    assert_rack_boxes(&scene);
+}
+
+#[test]
+fn multiple_upstream_hubs_sort_by_nics_and_work_with_a_single_rack() {
+    let mut t = grouped_topology();
+    let keep = BTreeSet::from([
+        "vm:z-hub",
+        "vm:a-hub",
+        "vm:one",
+        "vm:one-control",
+        "device:shared",
+        "network:a",
+        "network:b",
+    ]);
+    t.nodes.retain(|n| keep.contains(n.id.as_str()));
+    t.edges
+        .retain(|e| keep.contains(e.from.as_str()) && keep.contains(e.to.as_str()));
+    let mut g = Graph::default();
+    g.sync(&t);
+    let scene = g.scene(&t);
+    assert_eq!(scene.groups.len(), 1);
+    assert_eq!(
+        g.upstream_nodes,
+        BTreeSet::from(["vm:a-hub".into(), "vm:z-hub".into()])
+    );
+    assert_eq!(g.positions["vm:z-hub"].y, g.positions["vm:a-hub"].y);
+    assert!(g.positions["vm:z-hub"].x < g.positions["vm:a-hub"].x);
+    assert!(scene.cards["vm:a-hub"].bottom() < scene.groups[0].bounds.top());
+    let positions = g.positions.clone();
+    t.nodes.reverse();
+    t.edges.reverse();
+    g.reset();
+    g.sync(&t);
+    assert_eq!(g.positions, positions);
+    // A network membership edit removes the only grouped member on network b.
+    // Its hub still leads a singleton network, but must leave the upstream tier.
+    t.edges
+        .retain(|e| !(e.kind == EdgeKind::Nic && e.from == "vm:one-control"));
+    g.sync(&t);
+    assert_eq!(g.upstream_nodes, BTreeSet::from(["vm:z-hub".into()]));
+    assert_eq!(g.positions["vm:a-hub"].y, 0.0);
+    assert!(g.positions["vm:z-hub"].y < g.positions["vm:a-hub"].y);
+    let scene = g.scene(&t);
+    assert_rack_boxes(&scene);
+    g.set_visible(&ResourceId::new(ResourceKind::Device, "shared"), false);
+    g.set_visible(&ResourceId::new(ResourceKind::Vm, "one-control"), false);
+    let visible = g.visible_topology(&t);
+    g.sync(&visible);
+    assert!(
+        g.upstream_nodes.is_empty(),
+        "no rack remains to justify an upstream tier"
+    );
+    assert_eq!(g.positions["vm:z-hub"].y, 0.0);
 }

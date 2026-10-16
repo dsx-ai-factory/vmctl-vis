@@ -1,4 +1,4 @@
-//! Arc-length motion and a continuous, tapered glow around every route corner.
+//! Small, solid swellings of the cable itself, moving by arc length.
 use super::*;
 
 pub(super) struct PulsePath {
@@ -56,16 +56,24 @@ fn smoothstep(value: f32) -> f32 {
     value * value * (3. - 2. * value)
 }
 
-pub(super) fn pulse_mesh(path: &PulsePath, line: &TrafficLine, color: Color32) -> egui::Mesh {
+pub(super) fn pulse_mesh(
+    path: &PulsePath,
+    line: &TrafficLine,
+    color: Color32,
+    zoom: f32,
+) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     if path.length <= f32::EPSILON || line.opacity <= 0. {
         return mesh;
     }
-    let length = line.pulse_length();
-    // Include the tail's exit in the cycle. Wrapping then happens entirely off
+    let width = line.screen_width(zoom);
+    let length = line.pulse_length(zoom);
+    // Include the bulge's exit in the cycle. Wrapping then happens entirely off
     // the path, so a pulse never teleports visibly back to the source.
     let span = path.length + length;
-    let density = line.pulse_density().min((span / (length * 1.8)).max(1.));
+    // Density follows observed traffic, up to eight nodules per stream.
+    // Leave room between nodules even on a short, zoomed-out cable.
+    let density = line.pulse_density().min((span / (length * 3.)).max(1.));
     for (slot, offset) in PULSE_OFFSETS.into_iter().enumerate() {
         // Fixed phase offsets keep existing pulses in place as density changes;
         // newly needed slots fade in rather than redistributing every pulse.
@@ -80,8 +88,8 @@ pub(super) fn pulse_mesh(path: &PulsePath, line: &TrafficLine, color: Color32) -
         if end <= start {
             continue;
         }
-        let mut samples: Vec<_> = (0..=12)
-            .map(|i| start + (end - start) * i as f32 / 12.)
+        let mut samples: Vec<_> = (0..=24)
+            .map(|i| start + (end - start) * i as f32 / 24.)
             .collect();
         // Include exact bends so no part of a pulse cuts across a route corner.
         samples.extend(
@@ -98,29 +106,31 @@ pub(super) fn pulse_mesh(path: &PulsePath, line: &TrafficLine, color: Color32) -
                 continue;
             };
             let position = ((*distance - tail) / length).clamp(0., 1.);
-            let brightness = position * position * smoothstep((1. - position) / 0.12);
-            let radius = line.pulse_width() / 2. * (0.25 + 0.75 * position.sqrt());
-            for (across, alpha) in [
-                (-2., 0.),
-                (-1., 0.12),
-                (-0.45, 0.8),
+            // A symmetric round belly with smooth shoulders back into the
+            // 1.4-point cable. Only a one-pixel antialias fringe surrounds it.
+            let x = (position * 2. - 1.).abs();
+            let profile = (1. - x * x).sqrt() * smoothstep((1. - x) / 0.25);
+            let radius = 0.7 + (width / 2. - 0.7) * profile;
+            let fade = smoothstep(position / 0.15) * smoothstep((1. - position) / 0.15);
+            for (offset, alpha) in [
+                (-radius - 0.5, 0.),
+                (-radius + 0.5, 1.),
                 (0., 1.),
-                (0.45, 0.8),
-                (1., 0.12),
-                (2., 0.),
+                (radius - 0.5, 1.),
+                (radius + 0.5, 0.),
             ] {
                 mesh.vertices.push(egui::epaint::Vertex {
-                    pos: point + normal * (across * radius),
+                    pos: point + normal * offset,
                     uv: egui::epaint::WHITE_UV,
-                    color: color.gamma_multiply(opacity * brightness * alpha),
+                    color: color.gamma_multiply(opacity * fade * alpha),
                 });
             }
         }
         for row in 0..samples.len().saturating_sub(1) as u32 {
-            for column in 0..6 {
-                let i = base + row * 7 + column;
-                mesh.add_triangle(i, i + 7, i + 1);
-                mesh.add_triangle(i + 1, i + 7, i + 8);
+            for column in 0..4 {
+                let i = base + row * 5 + column;
+                mesh.add_triangle(i, i + 5, i + 1);
+                mesh.add_triangle(i + 1, i + 5, i + 6);
             }
         }
     }

@@ -335,6 +335,75 @@ fn pulses_do_not_jump_when_throughput_changes_and_motion_is_frame_rate_independe
 }
 
 #[test]
+fn pulse_mesh_skips_offscreen_pulses_without_changing_visible_geometry() {
+    let path = PulsePath::new(&[pos2(0., 0.), pos2(300., 0.)]);
+    let line = TrafficLine {
+        opacity: 1.,
+        phase: 0.5,
+        ..Default::default()
+    };
+    let full = pulse_mesh(&path, &line, Color32::WHITE, 0.08, Rect::EVERYTHING);
+    assert!(full.is_valid() && !full.vertices.is_empty());
+    assert_eq!(full.vertices.len(), 125);
+    let far = Rect::from_min_size(pos2(250., -20.), vec2(40., 40.));
+    assert!(
+        pulse_mesh(&path, &line, Color32::WHITE, 0.08, far)
+            .vertices
+            .is_empty()
+    );
+    let touching = full.calc_bounds().expand(0.1);
+    let clipped = pulse_mesh(&path, &line, Color32::WHITE, 0.08, touching);
+    assert_eq!(clipped.vertices, full.vertices);
+    assert_eq!(clipped.indices, full.indices);
+}
+
+#[test]
+fn clipped_pulses_keep_every_visible_triangle_exactly() {
+    // Covers bends entering the viewport with both endpoints outside, the
+    // shoulder/fringe, both directions, zoom, density, and wraparound.
+    let points = [pos2(-20., 0.), pos2(0., 0.), pos2(0., 20.), pos2(30., 20.)];
+    for reversed in [false, true] {
+        let mut points = points.to_vec();
+        if reversed {
+            points.reverse();
+        }
+        let path = PulsePath::new(&points);
+        for zoom in [0.08, 0.25, 1., 3.] {
+            for phase in [0., 0.01, 0.25, 0.5, 0.75, 0.99] {
+                let line = TrafficLine {
+                    opacity: 0.8,
+                    strength: 0.7,
+                    phase,
+                    ..Default::default()
+                };
+                let full = pulse_mesh(&path, &line, Color32::LIGHT_BLUE, zoom, Rect::EVERYTHING);
+                for clip in [
+                    Rect::from_min_max(pos2(-2., -2.), pos2(2., 2.)),
+                    Rect::from_min_max(pos2(-4., 5.), pos2(-1., 15.)),
+                    Rect::from_min_max(pos2(-5., 15.), pos2(35., 25.)),
+                ] {
+                    let visible = |mesh: &egui::Mesh| -> Vec<_> {
+                        mesh.indices
+                            .chunks_exact(3)
+                            .map(|i| {
+                                [
+                                    mesh.vertices[i[0] as usize],
+                                    mesh.vertices[i[1] as usize],
+                                    mesh.vertices[i[2] as usize],
+                                ]
+                            })
+                            .filter(|v| clip.intersects(Rect::from_points(&v.map(|v| v.pos))))
+                            .collect()
+                    };
+                    let clipped = pulse_mesh(&path, &line, Color32::LIGHT_BLUE, zoom, clip);
+                    assert_eq!(visible(&clipped), visible(&full));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn nodule_is_local_centered_on_the_cable_and_invisible_at_wrap() {
     let path = PulsePath::new(&[pos2(0., 0.), pos2(300., 0.)]);
     let mut line = TrafficLine {
@@ -342,7 +411,7 @@ fn nodule_is_local_centered_on_the_cable_and_invisible_at_wrap() {
         phase: 0.5,
         ..Default::default()
     };
-    let mesh = pulse_mesh(&path, &line, Color32::WHITE, 1.);
+    let mesh = pulse_mesh(&path, &line, Color32::WHITE, 1., Rect::EVERYTHING);
     assert!(mesh.is_valid());
     let left = mesh
         .vertices
@@ -369,13 +438,13 @@ fn nodule_is_local_centered_on_the_cable_and_invisible_at_wrap() {
     assert!(mesh.vertices.iter().any(|v| v.color.a() == 255));
     line.phase = 0.;
     assert!(
-        pulse_mesh(&path, &line, Color32::WHITE, 1.)
+        pulse_mesh(&path, &line, Color32::WHITE, 1., Rect::EVERYTHING)
             .vertices
             .is_empty()
     );
     line.phase = 0.99999;
     assert!(
-        pulse_mesh(&path, &line, Color32::WHITE, 1.)
+        pulse_mesh(&path, &line, Color32::WHITE, 1., Rect::EVERYTHING)
             .vertices
             .iter()
             .all(|v| v.color.a() == 0)
@@ -401,6 +470,7 @@ fn pulse_motion_follows_corners_in_both_directions_and_ignores_zero_length_segme
         },
         Color32::WHITE,
         1.,
+        Rect::EVERYTHING,
     );
     assert!(mesh.is_valid());
     assert!(mesh.vertices.iter().all(|v| v.pos.is_finite()));

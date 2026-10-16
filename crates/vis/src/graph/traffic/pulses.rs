@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct PulsePath {
     points: Vec<Pos2>,
     distances: Vec<f32>,
+    bounds: Rect,
     pub length: f32,
 }
 
@@ -12,6 +13,7 @@ impl PulsePath {
         let mut path = Self {
             points: Vec::new(),
             distances: Vec::new(),
+            bounds: Rect::NOTHING,
             length: 0.,
         };
         for &point in points {
@@ -24,6 +26,7 @@ impl PulsePath {
             }
             path.points.push(point);
             path.distances.push(path.length);
+            path.bounds.extend_with(point);
         }
         path
     }
@@ -49,6 +52,20 @@ impl PulsePath {
             (distance - self.distances[start]) / (self.distances[end] - self.distances[start]);
         Some((self.points[start].lerp(self.points[end], fraction), normal))
     }
+
+    fn range_bounds(&self, start: f32, end: f32) -> Rect {
+        let Some((first, _)) = self.sample(start) else {
+            return Rect::NOTHING;
+        };
+        let mut bounds = Rect::from_two_pos(first, self.sample(end).unwrap().0);
+        // Endpoints alone miss a bend that enters the viewport and leaves again.
+        let first = self.distances.partition_point(|d| *d <= start);
+        let last = self.distances.partition_point(|d| *d < end);
+        for point in &self.points[first..last] {
+            bounds.extend_with(*point);
+        }
+        bounds
+    }
 }
 
 fn smoothstep(value: f32) -> f32 {
@@ -61,12 +78,16 @@ pub(super) fn pulse_mesh(
     line: &TrafficLine,
     color: Color32,
     zoom: f32,
+    clip: Rect,
 ) -> egui::Mesh {
     let mut mesh = egui::Mesh::default();
     if path.length <= f32::EPSILON || line.opacity <= 0. {
         return mesh;
     }
     let width = line.screen_width(zoom);
+    // Fitted cables normally lie entirely inside the canvas. Preserve that
+    // cheap path: only partially visible cables need per-pulse bounds checks.
+    let fully_visible = clip.contains_rect(path.bounds.expand(width + 1.));
     let length = line.pulse_length(zoom);
     // Include the bulge's exit in the cycle. Wrapping then happens entirely off
     // the path, so a pulse never teleports visibly back to the source.
@@ -86,6 +107,11 @@ pub(super) fn pulse_mesh(
         let start = tail.max(0.);
         let end = head.min(path.length);
         if end <= start {
+            continue;
+        }
+        // The join normal can extend to twice the radius. Include that and
+        // the antialias fringe so clipping never removes a visible shoulder.
+        if !fully_visible && !clip.intersects(path.range_bounds(start, end).expand(width + 1.)) {
             continue;
         }
         let mut samples: Vec<_> = (0..=24)

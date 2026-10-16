@@ -1,6 +1,27 @@
 # 3. Make draft, saved, applied, and observed state explicit
 
-Status: Open. Implementation focus: Trust and Developer loop.
+Status: Complete. Implementation focus: Trust and Developer loop.
+
+## Implementation
+
+The UI keeps this in the existing workspace: a drift indicator beside
+**Apply & restart**, resource labels, and model/runtime values in Properties.
+There is no separate Changes window. Apply & restart validates the current
+editor model, saves it to the connected host file, and restarts the stack.
+The existing confirmation identifies that file and the restart effect.
+
+The indicator checks the complete model against the host manifest and its
+last application. Runtime comparison covers resource presence and explicit
+CPU, memory, and network MTU values; other runtime properties and inherited
+defaults are not compared. Unknown or stale observations cannot establish a
+match. Exporting a copy never clears the independent drift indicator.
+Runtime-only resources are selectable and read-only in the tree and topology,
+without inferred connections. Invalid models and concurrent file edits are
+rejected before replacing the host file or stopping VMs. Failed operations
+remain visible in Activity.
+
+Verified with workspace tests, Clippy, the Wasm build, and the browser
+edit → drift → apply/restart → observation fixture.
 
 ## Finding
 
@@ -27,11 +48,11 @@ Distinguish “exported” from “applied.” Before Up, show the exact source 
 
 ## Completion criteria
 
-- [ ] Users can tell which configuration the graph depicts and which file an operation will use.
-- [ ] Resources present only at runtime are available in the resource tree and topology.
-- [ ] Missing and changed resources can be found without manually comparing YAML and inventory.
-- [ ] Export status is distinguishable from deployment status.
-- [ ] Pre-operation review identifies the source, known changes, and limits of impact prediction.
+- [x] Users can tell which configuration the graph depicts and which file an operation will use.
+- [x] Resources present only at runtime are available in the resource tree and topology.
+- [x] Missing and changed resources can be found without manually comparing YAML and inventory.
+- [x] Export status is distinguishable from deployment status.
+- [x] Pre-operation review identifies the source, known changes, and limits of impact prediction.
 
 ## Evidence
 

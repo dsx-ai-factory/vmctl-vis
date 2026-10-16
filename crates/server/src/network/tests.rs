@@ -58,6 +58,7 @@ fn discovers_every_stack_network_and_leaves_missing_coverage_explicit() {
         discovered: true,
         manifest_status: "current".into(),
         manifest_error: None,
+        revision: None,
         state: "running".into(),
         job: None,
         resources: vec![Resource {
@@ -66,6 +67,7 @@ fn discovers_every_stack_network_and_leaves_missing_coverage_explicit() {
             state: "present".into(),
             detail: String::new(),
             declared: true,
+            observed: Some(Default::default()),
         }],
     };
     let machines = serde_json::json!([

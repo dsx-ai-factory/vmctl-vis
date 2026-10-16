@@ -17,7 +17,6 @@ The findings are ordered by audit priority. The implementation sequence below gr
 | # | Finding | Status |
 | --- | --- | --- |
 | 2 | [Expose the evidence already collected](02-observation-evidence.md) | Open |
-| 3 | [Make draft, saved, applied, and observed state explicit](03-state-and-drift.md) | Open |
 | 4 | [Make selection preserve the investigation](04-selection-and-context.md) | Open |
 | 5 | [Add time as a first-class dimension](05-history-and-time.md) | Open |
 | 6 | [Turn traffic visualization into a diagnostic workflow](06-network-diagnostics.md) | Open |

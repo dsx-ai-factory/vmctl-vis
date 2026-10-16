@@ -1,6 +1,7 @@
 //! HTTP contract shared by the native launcher, browser, and host service.
 //! Observations deliberately do not modify the editable stack schema.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -18,6 +19,8 @@ pub struct Stack {
     pub discovered: bool,
     pub manifest_status: String,
     pub manifest_error: Option<String>,
+    #[serde(default)]
+    pub revision: Option<String>,
     pub state: String,
     pub resources: Vec<Resource>,
     pub job: Option<Job>,
@@ -30,6 +33,10 @@ pub struct Resource {
     pub state: String,
     pub detail: String,
     pub declared: bool,
+    /// Some confirms inventory presence, even when no comparable fields exist.
+    /// Only allowlisted display properties cross this boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed: Option<BTreeMap<String, String>>,
 }
 impl Resource {
     pub fn supports(&self, action: Action) -> bool {
@@ -68,6 +75,12 @@ impl Action {
 #[serde(deny_unknown_fields)]
 pub struct ActionRequest {
     pub action: Action,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyRequest {
+    pub yaml: String,
+    pub expected_revision: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

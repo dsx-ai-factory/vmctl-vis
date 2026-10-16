@@ -17,6 +17,7 @@ impl App {
         t: &mut Topology,
         live_state: &live::State,
     ) {
+        super::drift::augment_topology(t, &live_state.resources);
         let client = self.launcher.client();
         match panel {
             Panel::Resources => self.resources_panel(ui, t, live_state),
@@ -88,9 +89,17 @@ impl App {
             self.select(None, t);
         }
         ui.separator();
+        let mut ids = self.doc.resources();
+        ids.extend(
+            live_state
+                .resources
+                .iter()
+                .filter(|(_, live)| !live.in_draft)
+                .map(|(id, _)| id.clone()),
+        );
         if let Some(id) = resources::show(
             ui,
-            &self.doc.resources(),
+            &ids,
             self.selected.as_ref(),
             &mut self.sidebar_reveal,
             &mut self.graph,
@@ -123,6 +132,8 @@ impl App {
             self.graph.layout_control(ui);
         });
         ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Editor model").small().color(colors.muted))
+                .on_hover_text("Connections come from the draft. Runtime-only resources are read-only and have no inferred connections. Apply & restart saves this model to the connected host file.");
             ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
                     .hint_text("Highlight resources...")

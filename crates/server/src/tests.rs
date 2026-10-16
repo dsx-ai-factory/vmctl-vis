@@ -7,6 +7,192 @@ use std::os::unix::fs::PermissionsExt;
 use tower::ServiceExt;
 
 #[tokio::test]
+async fn apply_saves_the_current_model_and_restarts_using_the_original_host_path() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = Path::new(stack.path.as_deref().unwrap());
+    let mut config = document(path).unwrap().config;
+    config.vms.get_mut("app").unwrap().cpus = Some(4);
+    let yaml = vmctl_viz_core::document_yaml(&config).unwrap() + "\n# " + &"x".repeat(20_000);
+    let body = serde_json::json!({"yaml":yaml, "expected_revision":stack.revision});
+    let route = format!("/api/stacks/{}/apply", stack.id);
+    assert_eq!(
+        f.api("POST", &route, body.clone(), false).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let permissions = std::fs::metadata(path).unwrap().permissions().mode();
+    let (status, result) = f.api("POST", &route, body, true).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(document(path).unwrap().config, config);
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode(),
+        permissions
+    );
+    assert_eq!(f.finish().await.state, "succeeded");
+    let actions: Vec<Vec<String>> = std::fs::read_to_string(f.dir.path().join("actions"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        actions,
+        vec![
+            vec!["stack", "stop", "-f", path.to_str().unwrap()],
+            vec!["stack", "up", "-f", path.to_str().unwrap(), "--force"]
+        ]
+    );
+    f.service.observe().await;
+    assert_eq!(
+        f.service.stack(&id("lab")).await.unwrap().revision,
+        Some(vmctl_viz_core::comparison::revision(&config))
+    );
+}
+
+#[tokio::test]
+async fn apply_rejects_invalid_stale_renamed_or_busy_requests_without_writing_or_stopping() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = Path::new(stack.path.as_deref().unwrap());
+    let original = std::fs::read_to_string(path).unwrap();
+    let request = |yaml: String, revision: String| ApplyRequest {
+        yaml,
+        expected_revision: revision,
+    };
+    let revision = stack.revision.unwrap();
+    for draft in [
+        request("invalid: [".into(), revision.clone()),
+        request(
+            original.replace("name: lab", "name: other"),
+            revision.clone(),
+        ),
+        request(original.clone(), "outdated".into()),
+    ] {
+        assert!(
+            f.service
+                .start_with_draft(&stack.id, Action::Restart, Some(draft))
+                .await
+                .is_err()
+        );
+    }
+    let permit = f.service.acquire_action().unwrap();
+    assert!(
+        f.service
+            .start_with_draft(
+                &stack.id,
+                Action::Restart,
+                Some(request(original.clone(), revision.clone()))
+            )
+            .await
+            .is_err()
+    );
+    drop(permit);
+    std::fs::write(f.dir.path().join("invalid"), "").unwrap();
+    assert!(
+        f.service
+            .start_with_draft(
+                &stack.id,
+                Action::Restart,
+                Some(request(original.clone(), revision))
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    assert!(!f.dir.path().join("actions").exists());
+}
+
+#[tokio::test]
+async fn apply_preserves_external_edits_made_during_validation() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = PathBuf::from(stack.path.unwrap());
+    let original = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(f.dir.path().join("validation-delay"), "0.3").unwrap();
+    let service = f.service.clone();
+    let draft = ApplyRequest {
+        yaml: original.clone(),
+        expected_revision: stack.revision.unwrap(),
+    };
+    let task = tokio::spawn(async move {
+        service
+            .start_with_draft(&stack.id, Action::Restart, Some(draft))
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !f.dir.path().join("validation-started").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let external = original + "\n# external edit\n";
+    std::fs::write(&path, &external).unwrap();
+    assert!(task.await.unwrap().is_err());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), external);
+    assert!(!f.dir.path().join("actions").exists());
+}
+
+#[tokio::test]
+async fn applying_a_registered_but_undeployed_model_does_not_try_to_stop_missing_vms() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = Path::new(stack.path.as_deref().unwrap());
+    f.service.register(path).await.unwrap();
+    std::fs::write(f.dir.path().join("state"), "absent").unwrap();
+    f.service.observe().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    assert_eq!(stack.manifest_status, "not applied");
+    f.service
+        .start_with_draft(
+            &stack.id,
+            Action::Restart,
+            Some(ApplyRequest {
+                yaml: std::fs::read_to_string(path).unwrap(),
+                expected_revision: stack.revision.unwrap(),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.finish().await.state, "succeeded");
+    let actions = std::fs::read_to_string(f.dir.path().join("actions")).unwrap();
+    assert_eq!(actions.lines().count(), 1);
+    assert_eq!(
+        serde_json::from_str::<Vec<String>>(actions.trim()).unwrap()[1],
+        "up"
+    );
+}
+
+#[tokio::test]
+async fn failed_restart_keeps_the_saved_model_and_does_not_run_up_after_failed_stop() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = Path::new(stack.path.as_deref().unwrap());
+    let mut config = document(path).unwrap().config;
+    config.vms.get_mut("app").unwrap().cpus = Some(8);
+    std::fs::write(f.dir.path().join("fail"), "stop").unwrap();
+    f.service
+        .start_with_draft(
+            &stack.id,
+            Action::Restart,
+            Some(ApplyRequest {
+                yaml: vmctl_viz_core::document_yaml(&config).unwrap(),
+                expected_revision: stack.revision.unwrap(),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.finish().await.state, "failed");
+    assert_eq!(document(path).unwrap().config, config);
+    assert_eq!(
+        std::fs::read_to_string(f.dir.path().join("actions"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
     let f = Fixture::new().await;
     let route = format!("/api/stacks/{}/resources/actions", id("lab"));

@@ -9,13 +9,15 @@ use super::{
 use eframe::egui::{self, RichText};
 use std::{collections::BTreeMap, sync::mpsc::Receiver};
 use vmctl_viz_api::{Action, Resource, Stack};
-use vmctl_viz_core::{Document, ResourceId, ResourceKind};
+use vmctl_viz_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
 
 #[derive(Clone)]
 pub(super) struct LiveResource {
     pub resource: Resource,
     pub fresh: bool,
     pub enabled: bool,
+    pub in_draft: bool,
+    pub draft: BTreeMap<String, String>,
 }
 
 #[cfg(test)]
@@ -38,6 +40,7 @@ mod tests {
             state: state.into(),
             detail: String::new(),
             declared: true,
+            observed: Some(BTreeMap::new()),
         })
         .collect();
         let stack = Stack {
@@ -47,6 +50,7 @@ mod tests {
             discovered: true,
             manifest_status: "current".into(),
             manifest_error: None,
+            revision: None,
             state: "running".into(),
             resources,
             job: None,
@@ -120,15 +124,16 @@ impl State {
         }
     }
 }
-fn map_resources(
+pub(super) fn map_resources(
     doc: &Document,
     stack: &Stack,
     fresh: bool,
     enabled: bool,
 ) -> BTreeMap<ResourceId, LiveResource> {
-    doc.resources()
+    let mut mapped: BTreeMap<_, _> = doc
+        .resources()
         .into_iter()
-        .filter_map(|id| {
+        .map(|id| {
             let (kind, name) = match id.kind {
                 ResourceKind::Vm => ("VM", id.name.clone()),
                 ResourceKind::Device => ("Device", format!("{}/{}", stack.name, id.name)),
@@ -142,28 +147,74 @@ fn map_resources(
                 ),
                 ResourceKind::Image => ("Image", id.name.clone()),
             };
-            stack
+            let resource = stack
                 .resources
                 .iter()
                 .find(|r| r.kind == kind && r.name == name)
-                .map(|r| {
-                    (
-                        id,
-                        LiveResource {
-                            resource: r.clone(),
-                            fresh,
-                            enabled,
-                        },
-                    )
-                })
+                .cloned()
+                .unwrap_or_else(|| Resource {
+                    kind: kind.into(),
+                    name,
+                    state: "unknown".into(),
+                    detail: "Not in the host file; inventory presence has not been checked.".into(),
+                    declared: false,
+                    observed: None,
+                });
+            let draft = vmctl_viz_core::comparison::properties(doc, &id);
+            (
+                id,
+                LiveResource {
+                    resource,
+                    fresh,
+                    enabled,
+                    in_draft: true,
+                    draft,
+                },
+            )
         })
-        .collect()
+        .collect();
+    for resource in &stack.resources {
+        if resource.observed.is_none()
+            || mapped
+                .values()
+                .any(|r| r.resource.kind == resource.kind && r.resource.name == resource.name)
+        {
+            continue;
+        }
+        let kind = match resource.kind.as_str() {
+            "VM" => ResourceKind::Vm,
+            "Network" => ResourceKind::Network,
+            "Device" => ResourceKind::Device,
+            "Volume" => ResourceKind::Volume,
+            _ => continue,
+        };
+        // Keep runtime identity separate from local aliases, which can collide
+        // with a different network's actual name.
+        let mut name = resource.name.clone();
+        while mapped.contains_key(&ResourceId::new(kind, &name)) {
+            name.push_str(" (runtime)");
+        }
+        mapped.insert(
+            ResourceId::new(kind, name),
+            LiveResource {
+                resource: resource.clone(),
+                fresh,
+                enabled,
+                in_draft: false,
+                draft: BTreeMap::new(),
+            },
+        );
+    }
+    mapped
 }
 pub(super) fn state_color(colors: Palette, state: &str) -> egui::Color32 {
     match state {
         "running" | "present" | "ready" => colors.green,
         "failed" | "error" => colors.red,
-        "unknown" | "stale" | "partial" | "frozen" => colors.warning,
+        "unknown" | "stale" | "partial" | "frozen" | "missing" => colors.warning,
+        state if state.starts_with("changed") || state.starts_with("runtime only") => {
+            colors.warning
+        }
         _ => colors.muted,
     }
 }
@@ -196,7 +247,7 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
         for action in [Action::Up, Action::Down, Action::Restart] {
             let hint = match action {
                 Action::Down => "Stop this VM and preserve its disk, networks, and volumes.",
-                Action::Up => "Start this existing VM. Use stack Up to create missing VMs.",
+                Action::Up => "Start this existing VM. Use Apply & restart to create missing VMs.",
                 _ => "Stop and start this VM; preserve its disk.",
             };
             if ui
@@ -223,7 +274,7 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
             ui.close();
         }
         if live.resource.state == "absent" {
-            ui.label("Use stack Up to create this VM from the manifest.");
+            ui.label("Use Apply & restart to create this VM from the model.");
         }
     });
     response.on_hover_text("VM actions");
@@ -236,6 +287,8 @@ struct Operation {
     name: String,
     resource: Option<String>,
     action: Action,
+    draft: Option<StackConfig>,
+    revision: Option<String>,
 }
 #[derive(Default)]
 pub(super) struct EditorLive {
@@ -245,10 +298,13 @@ pub(super) struct EditorLive {
     confirm: Option<Operation>,
     pending: Option<Receiver<Reply>>,
     notice: String,
+    pending_saved: Option<StackConfig>,
+    model_cache: Option<StackConfig>,
+    pub model_revision: String,
     context: Option<(Client, String)>,
 }
 impl EditorLive {
-    pub fn tick(&mut self, ctx: &egui::Context, client: Client, doc: &Document) {
+    pub fn tick(&mut self, ctx: &egui::Context, client: Client, doc: &mut Document) {
         profiling::scope!("live.tick");
         let identity = format!("{}:{:?}", doc.name(), doc.source);
         if self
@@ -261,7 +317,12 @@ impl EditorLive {
             self.network.reset(ctx);
             self.confirm = None;
             self.pending = None;
+            self.pending_saved = None;
             self.notice.clear();
+        }
+        if self.model_cache.as_ref() != Some(&doc.config) {
+            self.model_revision = vmctl_viz_core::comparison::revision(&doc.config);
+            self.model_cache = Some(doc.config.clone());
         }
         self.context = Some((client, identity));
         self.terminal.tick(ctx);
@@ -269,8 +330,16 @@ impl EditorLive {
         if let Some(reply) = self.pending.as_ref().and_then(|r| r.try_recv().ok()) {
             self.pending = None;
             self.notice = match reply {
-                Ok(_) => "Operation accepted. Live state and output update below.".into(),
-                Err(error) => format!("Request failed: {error}"),
+                Ok(_) => {
+                    if let Some(config) = self.pending_saved.take() {
+                        doc.mark_exported(config);
+                    }
+                    "Operation accepted. Live state and output update below.".into()
+                }
+                Err(error) => {
+                    self.pending_saved = None;
+                    format!("Request failed: {error}")
+                }
             };
         }
     }
@@ -337,16 +406,13 @@ impl EditorLive {
         .ui(ui, |ui| {
             ui.set_min_width(200.0);
             ui.strong("Stack actions");
-            ui.label(RichText::new("Uses the saved host manifest").small());
-            if doc.dirty() {
-                ui.colored_label(Palette::of(ui).warning, "Draft changes are not deployed.");
-            }
+            ui.label(RichText::new("Operates on the connected stack").small());
             ui.separator();
-            for action in [Action::Stop, Action::Restart, Action::Down] {
+            for action in [Action::Stop, Action::Down] {
                 if action == Action::Down {
                     ui.separator();
                 }
-                self.action_button(ui, state, action, false);
+                self.action_button(ui, doc, state, action, false);
             }
         });
         response.widget_info(|| {
@@ -361,21 +427,33 @@ impl EditorLive {
             ],
             egui::Stroke::new(1.5, Palette::of(ui).text),
         ));
-        response.on_hover_text("More stack actions: Stop, Restart, Down");
-        self.action_button(ui, state, Action::Up, true);
+        response.on_hover_text("More stack actions: Stop, Down");
+        self.action_button(ui, doc, state, Action::Restart, true);
     }
 
-    fn action_button(&mut self, ui: &mut egui::Ui, state: &State, action: Action, primary: bool) {
+    fn action_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        doc: &Document,
+        state: &State,
+        action: Action,
+        primary: bool,
+    ) {
         let available = state.enabled
             && self.pending.is_none()
+            && (!primary || state.stack.as_ref().is_some_and(|s| s.revision.is_some()))
             && state.stack.as_ref().is_some_and(|s| {
                 s.manifest_error.is_none() || action == Action::Down && s.discovered
             });
         let colors = Palette::of(ui);
         let button = if primary {
-            egui::Button::new(RichText::new("▶ Up").strong().color(colors.on_accent))
-                .fill(colors.accent)
-                .min_size(egui::vec2(64.0, 28.0))
+            egui::Button::new(
+                RichText::new("Apply & restart")
+                    .strong()
+                    .color(colors.on_accent),
+            )
+            .fill(colors.accent)
+            .min_size(egui::vec2(64.0, 28.0))
         } else if action == Action::Down {
             egui::Button::new(RichText::new("Down…").color(colors.red))
         } else {
@@ -387,8 +465,10 @@ impl EditorLive {
             "The backend is stale or unavailable. Reconnect before running stack actions."
         } else if !state.enabled || self.pending.is_some() {
             "Wait for the current operation to finish."
+        } else if primary {
+            "Save the current editor model to the connected host file, then restart the stack with these changes."
         } else {
-            "Review this action before running it on the saved host manifest. Draft changes are not deployed."
+            "Review this action before running it on the connected stack."
         };
         if ui
             .add_enabled(available, button)
@@ -401,6 +481,8 @@ impl EditorLive {
                 name: stack.name.clone(),
                 resource: None,
                 action,
+                draft: primary.then(|| doc.config.clone()),
+                revision: stack.revision.clone(),
             });
             ui.close();
         }
@@ -422,6 +504,8 @@ impl EditorLive {
                     name: stack.name.clone(),
                     resource: Some(resource),
                     action,
+                    draft: None,
+                    revision: None,
                 })
             }
             ResourceCommand::Terminal(name) => {
@@ -432,6 +516,12 @@ impl EditorLive {
         }
     }
     pub fn activity(&mut self, ui: &mut egui::Ui, state: &State) {
+        if self.pending_saved.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Validating and saving model…");
+            });
+        }
         if !self.notice.is_empty() {
             ui.label(&self.notice);
         }
@@ -465,20 +555,32 @@ impl EditorLive {
         if let Some(operation) = self.confirm.clone() {
             egui::Modal::new(egui::Id::new("editor_live_action")).show(ctx, |ui| {
                 let target = operation.resource.as_deref().unwrap_or(&operation.name);
-                ui.heading(format!("{} {target}?", operation.action.label()));
-                ui.label(match (&operation.resource, operation.action) {
-                    (Some(_), Action::Down | Action::Stop) => "Stop this VM. Its disk, networks, and volumes are preserved.",
-                    (Some(_), Action::Up) => "Start this existing VM using its current configuration.",
-                    (Some(_), _) => "Stop and start this VM. Its disk is preserved.",
-                    (None, Action::Down) => "Delete this stack's VMs and their disks, and remove owned networks. Named volumes are retained.",
-                    (None, Action::Stop) => "Stop all VMs in this stack and preserve their disks.",
-                    (None, _) => "Prepare images automatically: reuse cached images, build declared recipes, and download missing images. Then apply the saved manifest on the backend host. Progress appears in Activity. Running VMs may be restarted.",
-                });
-                if dirty { ui.colored_label(Palette::of(ui).warning, "Your editor draft is not applied by this operation."); }
+                ui.set_max_width(600.0);
+                let label = if operation.draft.is_some() { "Apply & restart" } else { operation.action.label() };
+                ui.heading(format!("{label} {target}?"));
+                if operation.draft.is_some() {
+                    ui.label("Save the current editor model to:");
+                    ui.monospace(state.stack.as_ref().and_then(|s| s.path.as_deref()).unwrap_or("Host file unavailable"));
+                    ui.label("Then restart the stack with these changes. Running VMs will stop; their in-memory state will be lost. Disks and named volumes are preserved.");
+                    ui.label("vmctl determines resource changes during apply; the inventory comparison is not an execution plan.");
+                } else {
+                    ui.label(match (&operation.resource, operation.action) {
+                        (Some(_), Action::Down | Action::Stop) => "Stop this VM. Its disk, networks, and volumes are preserved.",
+                        (Some(_), Action::Up) => "Start this existing VM using its current configuration.",
+                        (Some(_), _) => "Stop and start this VM. Its disk is preserved.",
+                        (None, Action::Down) => "Delete this stack's VMs and their disks, and remove owned networks. Named volumes are retained.",
+                        _ => "Stop all VMs in this stack and preserve their disks.",
+                    });
+                    if dirty { ui.label("Editor changes are not applied by this operation."); }
+                }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm = None; }
-                    if ui.add_enabled(state.enabled && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(format!("{} {}", operation.action.label(), if operation.resource.is_some() { "VM" } else { "stack" }))).clicked() {
-                        let (route, body) = if let Some(name) = operation.resource {
+                    if ui.add_enabled(state.enabled && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} {}", operation.action.label(), if operation.resource.is_some() { "VM" } else { "stack" }) })).clicked() {
+                        let (route, body) = if let Some(config) = operation.draft {
+                            let yaml = vmctl_viz_core::document_yaml(&config).expect("typed model serializes");
+                            self.pending_saved = Some(config);
+                            (format!("/stacks/{}/apply", operation.stack), serde_json::json!({"yaml":yaml, "expected_revision":operation.revision}))
+                        } else if let Some(name) = operation.resource {
                             (format!("/stacks/{}/resources/actions", operation.stack), serde_json::json!({"name":name,"action":operation.action}))
                         } else { (format!("/stacks/{}/actions", operation.stack), serde_json::json!({"action":operation.action})) };
                         self.pending = Some(client.request(ctx, &route, Some(body)));

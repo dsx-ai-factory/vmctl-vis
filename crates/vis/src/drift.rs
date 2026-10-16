@@ -64,6 +64,9 @@ pub(super) fn compare(
 
 impl LiveResource {
     pub fn difference(&self) -> Difference {
+        if self.not_deployed {
+            return Difference::Unknown;
+        }
         compare(self.in_draft, &self.draft, &self.resource, self.fresh)
     }
     pub fn label(&self) -> String {
@@ -81,6 +84,12 @@ impl LiveResource {
             difference => difference.color(colors),
         }
     }
+}
+
+pub(super) fn not_deployed(stack: &Stack) -> bool {
+    // Absence is expected before deployment. A known deployment whose resources
+    // have disappeared must still report drift.
+    stack.manifest_status == "not applied" && stack.state == "not deployed"
 }
 
 pub(super) fn applied_status(stack: &Stack, fresh: bool) -> String {
@@ -129,6 +138,8 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
         })
     }) {
         "Apply failed"
+    } else if state.stack.as_ref().is_some_and(not_deployed) {
+        "Not deployed"
     } else if state.resources.values().any(|r| {
         matches!(
             r.difference(),
@@ -339,6 +350,68 @@ mod tests {
                     && !r.enabled)
         );
         assert!(applied_status(&stack, false).contains("unavailable"));
+    }
+
+    #[test]
+    fn undeployed_model_is_not_drift_but_missing_deployed_resources_are() {
+        let doc = Document::new(
+            from_yaml("version: '0.6'\nname: lab\nvms:\n  app:\n    image: test\n    cpus: 2\nvolumes:\n  data:\n    size: 1GiB\n").unwrap(),
+            "/host".into(),
+        );
+        let revision = vmctl_viz_core::comparison::revision(&doc.config);
+        let mut stack: Stack = serde_json::from_value(serde_json::json!({
+            "id":"lab", "name":"lab", "path":"/host/vm.yaml", "discovered":false,
+            "manifest_status":"not applied", "manifest_error":null,
+            "revision":revision, "state":"not deployed", "job":null,
+            "resources":[
+                {"kind":"VM", "name":"app", "state":"absent", "detail":"", "declared":true},
+                {"kind":"Volume", "name":"lab/data", "state":"absent", "detail":"", "declared":true}
+            ]
+        }))
+        .unwrap();
+        let state = |stack: &Stack, fresh| crate::live::State {
+            stack: Some(stack.clone()),
+            resources: map_resources(&doc, stack, fresh, fresh),
+            fresh,
+            enabled: fresh,
+        };
+        let undeployed = state(&stack, true);
+        assert_eq!(status(&undeployed, &revision), "Not deployed");
+        assert!(
+            undeployed
+                .resources
+                .values()
+                .all(|r| { r.difference() == Difference::Unknown && r.label() == "not deployed" })
+        );
+        let disconnected = state(&stack, false);
+        assert_eq!(status(&disconnected, &revision), "Not compared");
+        assert!(
+            disconnected
+                .resources
+                .values()
+                .all(|r| r.label() == "stale")
+        );
+
+        // Missing resources after an application are still a real discrepancy,
+        // even when all inventory is now empty.
+        stack.discovered = true;
+        stack.manifest_status = "current".into();
+        let deployed = state(&stack, true);
+        assert_eq!(status(&deployed, &revision), "Drift detected");
+        assert!(
+            deployed
+                .resources
+                .values()
+                .all(|r| { r.difference() == Difference::Missing && r.label() == "missing" })
+        );
+
+        // A partial deployment must not hide its missing resources either.
+        stack.discovered = false;
+        stack.manifest_status = "not applied".into();
+        stack.state = "partial".into();
+        stack.resources[0].state = "running".into();
+        stack.resources[0].observed = Some(BTreeMap::from([("CPUs".into(), "2".into())]));
+        assert_eq!(status(&state(&stack, true), &revision), "Drift detected");
     }
 
     #[test]

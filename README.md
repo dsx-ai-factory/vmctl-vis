@@ -86,6 +86,8 @@ The editor provides a single workspace for editing and operating a stack:
   Native manifests automatically match an existing deployment by name and
   source path. **File → Live connect** registers an unapplied saved host manifest.
 - The toolbar reports **Changes to apply**, **Drift detected**, or **No drift detected**.
+  Before deployment, it reports **Not deployed**; resources that do not exist yet are expected, not drift.
+  Resource cards show status only after deployment.
   It compares the complete model with the host manifest and vmctl's last-application
   status, plus runtime resource presence and explicit CPU, memory, and MTU values.
   Other runtime properties and inherited defaults are not compared; hover for scope.

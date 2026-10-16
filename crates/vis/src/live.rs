@@ -16,6 +16,7 @@ pub(super) struct LiveResource {
     pub resource: Resource,
     pub fresh: bool,
     pub enabled: bool,
+    pub not_deployed: bool,
     pub in_draft: bool,
     pub draft: BTreeMap<String, String>,
 }
@@ -79,10 +80,12 @@ mod tests {
 }
 impl LiveResource {
     pub fn state(&self) -> &str {
-        if self.fresh {
-            &self.resource.state
-        } else {
+        if !self.fresh {
             "stale"
+        } else if self.not_deployed && self.resource.state == "absent" {
+            "not deployed"
+        } else {
+            &self.resource.state
         }
     }
 }
@@ -130,6 +133,7 @@ pub(super) fn map_resources(
     fresh: bool,
     enabled: bool,
 ) -> BTreeMap<ResourceId, LiveResource> {
+    let not_deployed = crate::drift::not_deployed(stack);
     let mut mapped: BTreeMap<_, _> = doc
         .resources()
         .into_iter()
@@ -167,6 +171,7 @@ pub(super) fn map_resources(
                     resource,
                     fresh,
                     enabled,
+                    not_deployed,
                     in_draft: true,
                     draft,
                 },
@@ -200,6 +205,7 @@ pub(super) fn map_resources(
                 resource: resource.clone(),
                 fresh,
                 enabled,
+                not_deployed,
                 in_draft: false,
                 draft: BTreeMap::new(),
             },

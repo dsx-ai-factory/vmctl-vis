@@ -638,7 +638,11 @@ impl Graph {
                     "L2"
                 }
             );
-            let live = node.resources.iter().find_map(|id| self.live.get(id));
+            let live = node
+                .resources
+                .iter()
+                .find_map(|id| self.live.get(id))
+                .filter(|live| !live.not_deployed);
             let label = live
                 .map(|live| format!("{} · {count} VMs", live.label()))
                 .unwrap_or(label);
@@ -778,7 +782,10 @@ impl Graph {
                     | NodeKind::ExternalNetwork
                     | NodeKind::Image
             ) {
-                n.resources.iter().find_map(|id| self.live.get(id))
+                n.resources
+                    .iter()
+                    .find_map(|id| self.live.get(id))
+                    .filter(|live| !live.not_deployed)
             } else {
                 None
             };

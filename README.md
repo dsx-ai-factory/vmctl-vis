@@ -284,8 +284,14 @@ YAML and discovers its VMs, shared networks, and NIC MAC addresses using `vm`.
 Open **Network → Start capture**, then run:
 
 ```sh
-uv run scripts/traffic_show.py /path/to/stack.yaml --state-dir /path/to/vmctl/state
+just traffic /path/to/stack.yaml
 ```
+
+The recipe forwards all options to the script and uses `uv` to supply its
+dependencies. You can also run `uv run scripts/traffic_show.py` directly.
+It checks vmctl's selected catalog first. If the stack is absent, it uses
+`vm state list` to search the registered catalogs for that stack. Use
+`--state-dir /path/to/state` to override discovery or resolve multiple matches.
 
 It uses `vm shell` to run temporary Python agents in the declared guests. Six
 phases repeat for three minutes: shared-network fan-out, hub sweep, network chase,

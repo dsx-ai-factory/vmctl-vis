@@ -28,6 +28,10 @@ backend *args:
 editor *args:
     cargo run --release --bin vmctl-viz -- "$@"
 
+# Generate traffic across a running stack (stack path, --state-dir, --pps, etc.).
+traffic *args:
+    uv run scripts/traffic_show.py "$@"
+
 # Install the browser target and current Trunk packaging tool.
 web-setup:
     rustup target add wasm32-unknown-unknown

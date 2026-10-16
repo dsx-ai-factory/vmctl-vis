@@ -75,6 +75,17 @@ from **File → Open live stack**.
 - **Open live stack** reads the host file without changing it and requires a
   readable compatible manifest. vmctl's manifest status also identifies edits
   since the last Up.
+- Connected host YAML files are watched for external edits, including atomic
+  editor saves. A short debounce wakes backend observation; the next client
+  snapshot reloads a changed model into the graph, resource list, and properties.
+  Layout and surviving selections stay in place. Periodic reads remain a fallback
+  when filesystem notifications are unavailable.
+- If the editor has changes, **Reload host file** replaces them (Undo can restore
+  the draft), while **Keep editor changes** retains them for an explicit apply.
+  Exporting a copy does not waive this conflict check. Invalid or missing files
+  show an error and preserve the last model until the host file is repaired.
+  A file change never starts or restarts a stack. External vmctl operations are
+  observed independently; **Apply & restart** remains an explicit reviewed action.
 
 The editor provides a single workspace for editing and operating a stack:
 
@@ -232,6 +243,7 @@ just web-build
 python3 scripts/test_run_web.py      # supervisor signals and startup failures
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
 uv run scripts/check_state_drift.py  # edit, drift, apply/restart, and runtime-only resources
+uv run scripts/check_host_file.py    # external YAML saves, automatic reload, and draft conflicts
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
 uv run scripts/check_docking.py      # redocking, split shells, focus, maximize, and capture
 uv run scripts/check_terminal_lifecycle.py # exit cleanup, same-VM splits, close, and connection races

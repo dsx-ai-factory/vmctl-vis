@@ -380,6 +380,7 @@ mod tests {
             resources: map_resources(&doc, stack, fresh, fresh),
             fresh,
             enabled: fresh,
+            host_file_changed: false,
         };
         let undeployed = state(&stack, true);
         assert_eq!(status(&undeployed, &revision), "Not deployed");
@@ -436,6 +437,7 @@ mod tests {
             resources: BTreeMap::new(),
             fresh: true,
             enabled: true,
+            host_file_changed: false,
         };
         assert_eq!(status(&state, &saved), "No drift detected");
         assert!(!has_changes(&state, &saved));

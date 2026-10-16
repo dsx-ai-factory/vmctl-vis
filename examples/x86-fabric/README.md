@@ -65,8 +65,11 @@ With the stack running, open **Network → Start capture** in the UI. From the
 repository root, start the generic traffic show against this manifest:
 
 ```sh
-uv run scripts/traffic_show.py examples/x86-fabric/vm.yaml --state-dir "$vm_state"
+just traffic examples/x86-fabric/vm.yaml
 ```
+
+The script discovers the stack's vmctl catalog automatically. If this stack name
+exists in multiple catalogs, select one with `--state-dir "$vm_state"`.
 
 The script discovers all 18 VMs and 27 shared networks, then cycles through
 fan-out, hub sweeps, moving bursts, storage traffic, four VXLAN overlays, and an

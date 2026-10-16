@@ -440,7 +440,8 @@ interactive performance. Use `just web-dev` or `just run-dev` for unoptimized
 debugging builds; the browser renderer also performs synchronous WebGL error
 checks in debug mode. Direct Cargo runs still need `--release`. See
 [graph performance](docs/graph-performance.md) for profiling commands and the
-NICo/DPF pan/zoom investigation.
+NICo/DPF pan/zoom investigation, and [live traffic performance](docs/traffic-performance.md)
+for capture, flow-search, and traffic-animation profiling on a running stack.
 
 ## Just shortcuts
 

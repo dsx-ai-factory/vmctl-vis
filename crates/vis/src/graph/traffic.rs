@@ -92,6 +92,7 @@ fn ease(current: f32, target: f32, dt: f32) -> f32 {
 
 impl Graph {
     fn traffic_targets(&self, t: &Topology, scene: &Scene) -> BTreeMap<LinkKey, TrafficLine> {
+        profiling::scope!("graph.traffic_targets");
         // Sum flows per NIC, VNI, and direction. Request/response traffic must
         // never merge into a single stream with an invented direction.
         let mut attachments = BTreeMap::new();
@@ -176,6 +177,7 @@ impl Graph {
         scene: &Scene,
         view: View,
     ) {
+        profiling::scope!("graph.draw_traffic");
         let now = ui.input(|i| i.time);
         let dt = self
             .traffic_time
@@ -250,7 +252,13 @@ impl Graph {
             }
             // Use the cable's exact palette entry, including for VXLAN traffic.
             let color = scene.network_color(colors, &key.to);
-            p.add(egui::Shape::mesh(pulse_mesh(&path, line, color, view.zoom)));
+            p.add(egui::Shape::mesh(pulse_mesh(
+                &path,
+                line,
+                color,
+                view.zoom,
+                p.clip_rect(),
+            )));
             drawn = true;
             if let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
                 && p.clip_rect().contains(pointer)

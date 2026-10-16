@@ -13,10 +13,13 @@ use vmctl_viz_api::{NetworkCapture, NetworkEndpoint, NetworkFlow, NetworkSnapsho
 #[derive(Default)]
 pub(super) struct Network {
     capture: Option<(Client, String)>,
-    pending: Option<(Client, Request, Receiver<Reply>)>,
-    abandoned: Vec<(Client, Receiver<Reply>)>,
+    pending: Option<(Client, Request, Receiver<Reply<NetworkReply>>)>,
+    abandoned: Vec<(Client, Receiver<Reply<NetworkReply>>)>,
     snapshot: Option<NetworkSnapshot>,
     frozen: Option<NetworkSnapshot>,
+    revision: u64,
+    frozen_revision: u64,
+    log: FilteredLog,
     next_poll: f64,
     received: f64,
     error: String,
@@ -32,12 +35,72 @@ enum Request {
     Poll,
     Stop,
 }
-#[derive(Default)]
+enum NetworkReply {
+    Started(NetworkCapture),
+    Snapshot(NetworkSnapshot),
+    Stopped,
+}
+impl Request {
+    fn decode(self, bytes: &[u8]) -> Reply<NetworkReply> {
+        // Decode the large snapshot directly, on the fetch callback. Building
+        // a generic JSON tree and then consuming it on the UI thread doubled
+        // allocation and made each poll an expensive animation frame.
+        match self {
+            Self::Start => serde_json::from_slice(bytes).map(NetworkReply::Started),
+            Self::Poll => serde_json::from_slice(bytes).map(NetworkReply::Snapshot),
+            Self::Stop => {
+                serde_json::from_slice::<serde_json::Value>(bytes).map(|_| NetworkReply::Stopped)
+            }
+        }
+        .map_err(|e| e.to_string())
+    }
+}
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Filter {
     search: String,
     network: String,
     protocol: String,
     vni: String,
+}
+
+/// Indices into one immutable snapshot, in newest-first order. Animation frames
+/// reuse the result; capture, pause/resume, clearing, and filter edits select a
+/// different key. This never changes capture or the graph's current rates.
+#[derive(Default)]
+struct FilteredLog {
+    key: Option<(u64, Filter, u64)>,
+    rows: Vec<usize>,
+    retained: usize,
+}
+impl FilteredLog {
+    fn update(
+        &mut self,
+        snapshot: &NetworkSnapshot,
+        revision: u64,
+        filter: &Filter,
+        cleared: u64,
+    ) -> bool {
+        if self
+            .key
+            .as_ref()
+            .is_some_and(|(r, f, c)| *r == revision && f == filter && *c == cleared)
+        {
+            return false;
+        }
+        profiling::scope!("network.filter_log");
+        self.rows.clear();
+        self.retained = 0;
+        for (index, flow) in snapshot.flows.iter().enumerate().rev() {
+            if flow.id > cleared {
+                self.retained += 1;
+                if filter.matches(flow) {
+                    self.rows.push(index);
+                }
+            }
+        }
+        self.key = Some((revision, filter.clone(), cleared));
+        true
+    }
 }
 impl Filter {
     fn matches(&self, f: &NetworkFlow) -> bool {
@@ -102,9 +165,10 @@ impl Network {
         };
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
+        profiling::scope!("network.tick");
         self.abandoned.retain(|(client, rx)| match rx.try_recv() {
             Ok(Ok(value)) => {
-                if let Ok(session) = serde_json::from_value::<NetworkCapture>(value) {
+                if let NetworkReply::Started(session) = value {
                     client.request(
                         ctx,
                         &format!("/network/{}/close", session.id),
@@ -122,29 +186,26 @@ impl Network {
             .as_ref()
             .and_then(|(_, _, rx)| rx.try_recv().ok())
         {
-            let (client, kind, _) = self.pending.take().unwrap();
-            let result = reply.and_then(|value| match kind {
-                Request::Start => serde_json::from_value::<NetworkCapture>(value)
-                    .map(|s| {
-                        self.capture = Some((client, s.id));
-                        self.snapshot = None;
-                        self.traffic = Default::default();
-                        self.frozen = None;
-                        self.cleared = 0;
-                        self.selected = None;
-                        self.next_poll = 0.;
-                    })
-                    .map_err(|e| e.to_string()),
-                Request::Poll => serde_json::from_value::<NetworkSnapshot>(value)
-                    .map(|s| {
-                        self.traffic.observe(&s);
-                        self.snapshot = Some(s);
-                        self.received = time;
-                    })
-                    .map_err(|e| e.to_string()),
-                Request::Stop => {
+            let (client, _, _) = self.pending.take().unwrap();
+            let result = reply.map(|value| match value {
+                NetworkReply::Started(s) => {
+                    self.capture = Some((client, s.id));
+                    self.snapshot = None;
+                    self.log = Default::default();
+                    self.traffic = Default::default();
+                    self.frozen = None;
+                    self.cleared = 0;
+                    self.selected = None;
+                    self.next_poll = 0.;
+                }
+                NetworkReply::Snapshot(s) => {
+                    self.revision += 1;
+                    self.traffic.observe(&s);
+                    self.snapshot = Some(s);
+                    self.received = time;
+                }
+                NetworkReply::Stopped => {
                     self.capture = None;
-                    Ok(())
                 }
             });
             self.error = result.err().unwrap_or_default();
@@ -157,7 +218,9 @@ impl Network {
             self.pending = Some((
                 client.clone(),
                 Request::Poll,
-                client.request(ctx, &format!("/network/{id}"), None),
+                client.request_with(ctx, &format!("/network/{id}"), None, |bytes| {
+                    Request::Poll.decode(bytes)
+                }),
             ));
         }
         if self.capture.is_some() || self.pending.is_some() || !self.abandoned.is_empty() {
@@ -165,6 +228,7 @@ impl Network {
         }
     }
     pub fn traffic(&self, ctx: &egui::Context) -> Vec<TrafficRate> {
+        profiling::scope!("network.traffic");
         // Missing telemetry is never replayed as continuing traffic. The graph
         // owns its afterglow, so stopping capture or losing a poll fades softly.
         if self.capture.is_none()
@@ -181,6 +245,7 @@ impl Network {
             .collect()
     }
     pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, stack: Option<&Stack>, fresh: bool) {
+        profiling::scope!("network.show");
         let colors = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
             if let Some((client, id)) = &self.capture {
@@ -195,10 +260,11 @@ impl Network {
                     self.pending = Some((
                         client.clone(),
                         Request::Stop,
-                        client.request(
+                        client.request_with(
                             ui.ctx(),
                             &format!("/network/{id}/close"),
                             Some(serde_json::json!({})),
+                            |bytes| Request::Stop.decode(bytes),
                         ),
                     ));
                 }
@@ -212,10 +278,11 @@ impl Network {
                 self.pending = Some((
                     client.clone(),
                     Request::Start,
-                    client.request(
+                    client.request_with(
                         ui.ctx(),
                         &format!("/stacks/{}/network", stack.unwrap().id),
                         Some(serde_json::json!({})),
+                        |bytes| Request::Start.decode(bytes),
                     ),
                 ));
             }
@@ -238,6 +305,7 @@ impl Network {
                 .clicked()
             {
                 self.frozen = if paused { None } else { self.snapshot.clone() };
+                self.frozen_revision = self.revision;
             }
             if ui.small_button("Clear log").clicked() {
                 self.cleared = self
@@ -326,21 +394,22 @@ impl Network {
                 }
             });
         }
-        let flows: Vec<_> = snapshot
-            .flows
-            .iter()
-            .rev()
-            .filter(|f| f.id > self.cleared && self.filter.matches(f))
-            .collect();
+        self.log.update(
+            snapshot,
+            if self.frozen.is_some() {
+                self.frozen_revision
+            } else {
+                self.revision
+            },
+            &self.filter,
+            self.cleared,
+        );
+        let flows: Vec<_> = self.log.rows.iter().map(|&i| &snapshot.flows[i]).collect();
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!(
                 "{} matching / {} retained · newest first · 1s flow buckets",
                 flows.len(),
-                snapshot
-                    .flows
-                    .iter()
-                    .filter(|f| f.id > self.cleared)
-                    .count()
+                self.log.retained
             ));
             if snapshot.evicted_flows > 0 {
                 ui.weak(format!("{} older rows evicted", snapshot.evicted_flows));
@@ -571,6 +640,66 @@ mod tests {
             bytes: 320,
         }
     }
+    #[test]
+    fn filtered_log_reuses_frames_and_tracks_edits_clear_pause_and_resume() {
+        let mut live = NetworkSnapshot {
+            flows: vec![flow()],
+            ..Default::default()
+        };
+        live.flows.push(NetworkFlow {
+            id: 2,
+            protocol: "UDP".into(),
+            ..flow()
+        });
+        let frozen = live.clone();
+        let mut log = FilteredLog::default();
+        let mut filter = Filter::default();
+        assert!(log.update(&live, 1, &filter, 0));
+        assert_eq!(log.rows, [1, 0]);
+        assert_eq!(log.retained, 2);
+        assert!(!log.update(&live, 1, &filter, 0));
+        filter.search = "udp".into();
+        assert!(log.update(&live, 1, &filter, 0));
+        assert_eq!(log.rows, [1]);
+        live.flows.remove(0); // Eviction changes indices, and new data changes matches.
+        live.flows.push(NetworkFlow {
+            id: 3,
+            protocol: "UDP".into(),
+            ..flow()
+        });
+        assert!(!log.update(&frozen, 1, &filter, 0)); // Paused despite live revision 2.
+        assert!(log.update(&live, 2, &filter, 0)); // Resume uses current indices.
+        assert_eq!(log.rows, [1, 0]);
+        assert!(log.update(&live, 2, &filter, 2));
+        assert_eq!(log.rows, [1]);
+        assert_eq!(log.retained, 1);
+        filter.vni = "other".into();
+        assert!(log.update(&live, 2, &filter, 2));
+        assert!(log.rows.is_empty());
+    }
+
+    #[test]
+    fn capture_replies_decode_directly_and_reject_wrong_or_invalid_payloads() {
+        let snapshot = NetworkSnapshot {
+            flows: vec![flow()],
+            ..Default::default()
+        };
+        let bytes = serde_json::to_vec(&snapshot).unwrap();
+        let NetworkReply::Snapshot(decoded) = Request::Poll.decode(&bytes).unwrap() else {
+            panic!("expected snapshot")
+        };
+        assert_eq!(
+            serde_json::to_value(decoded).unwrap(),
+            serde_json::to_value(snapshot).unwrap()
+        );
+        assert!(Request::Poll.decode(b"not json").is_err());
+        assert!(Request::Poll.decode(br#"{"id":"capture"}"#).is_err());
+        assert!(matches!(
+            Request::Start.decode(br#"{"id":"capture"}"#),
+            Ok(NetworkReply::Started(_))
+        ));
+    }
+
     #[test]
     fn search_matches_inner_outer_vm_and_vni_and_combines_filters() {
         let f = flow();

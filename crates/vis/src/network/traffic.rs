@@ -18,6 +18,7 @@ pub(super) struct TrafficMeter {
 
 impl TrafficMeter {
     pub fn observe(&mut self, snapshot: &NetworkSnapshot) {
+        profiling::scope!("network.observe");
         let previous = self.observed_at;
         self.rates.clear();
         if previous.is_some_and(|time| time >= snapshot.observed_at_ms) {

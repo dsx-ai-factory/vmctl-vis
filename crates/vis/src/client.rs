@@ -1,6 +1,6 @@
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
-pub(super) type Reply = Result<serde_json::Value, String>;
+pub(super) type Reply<T = serde_json::Value> = Result<T, String>;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Client {
@@ -17,6 +17,18 @@ impl Client {
         route: &str,
         body: Option<serde_json::Value>,
     ) -> Receiver<Reply> {
+        self.request_with(ctx, route, body, |bytes| {
+            serde_json::from_slice(bytes).map_err(|e| e.to_string())
+        })
+    }
+
+    pub fn request_with<T: Send + 'static>(
+        &self,
+        ctx: &egui::Context,
+        route: &str,
+        body: Option<serde_json::Value>,
+        decode: impl FnOnce(&[u8]) -> Reply<T> + Send + 'static,
+    ) -> Receiver<Reply<T>> {
         let url = format!("{}/api{route}", self.endpoint.trim_end_matches('/'));
         let mut request = if let Some(body) = body {
             ehttp::Request::post_json(url, &body).expect("JSON value serializes")
@@ -29,7 +41,11 @@ impl Client {
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         ehttp::fetch(request, move |result| {
+            profiling::scope!("client.decode_json");
             let result = result.and_then(|response| {
+                if response.ok {
+                    return decode(&response.bytes);
+                }
                 let value: serde_json::Value =
                     serde_json::from_slice(&response.bytes).map_err(|_| {
                         format!(
@@ -37,14 +53,10 @@ impl Client {
                             response.status
                         )
                     })?;
-                if response.ok {
-                    Ok(value)
-                } else {
-                    Err(value["error"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("HTTP {}", response.status)))
-                }
+                Err(value["error"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("HTTP {}", response.status)))
             });
             let _ = tx.send(result);
             ctx.request_repaint();

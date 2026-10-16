@@ -37,6 +37,6 @@ Every visible connection should answer: what relationship is this, and what evid
 - [Network bus rendering](../../crates/vis/src/graph/buses.rs).
 - [Graph rendering and hub tooltips](../../crates/vis/src/graph.rs).
 - [Traffic mapping and rendering](../../crates/vis/src/graph/traffic.rs).
-- [Original fixture screenshot showing “Network hub for lan”](../../todo/evidence/health-hover.png).
+- [Original fixture screenshot showing “Network hub for lan”](../evidence/health-hover.png).
 
-[Back to audit index](../../todo/README.md)
+[Back to audit index](../README.md)

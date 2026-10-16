@@ -641,6 +641,8 @@ be inspected or removed by name in their original vmctl catalog.
   that spacing. Switching modes preserves selection, resource/link visibility,
   network colors, and captured traffic; network focus works identically in both.
   SVG/PNG exports use the selected mode. New documents start in the compact mode.
+- **Show depends on** in the topology toolbar toggles declared VM dependency
+  links. It is off by default. SVG/PNG exports follow this setting.
 - Click a cable to inspect its network; double-click it to focus that network.
   Networks are also available in **Resources**, including networks with only one
   member. **Focus network** arranges members inside a network rectangle. NIC

@@ -903,6 +903,27 @@ vms:
         assert_eq!(edge.kind, EdgeKind::Device);
         assert_eq!(line.path, scene.attachment_path(&t, edge).unwrap());
         assert_eq!(line.bytes, 500.);
+        // The same measured native binding now carries real plain TCP metadata.
+        // Its inferred VNI must color only this host edge, in either direction.
+        g.traffic[1].flow.protocol = "TCP".into();
+        g.traffic[1].related = Some(crate::network::RelatedVni {
+            vni: 3,
+            evidence_flow_id: 1,
+        });
+        for direction in [Direction::Inbound, Direction::Outbound] {
+            if direction == Direction::Outbound {
+                let flow = &mut g.traffic[1].flow;
+                std::mem::swap(&mut flow.source, &mut flow.destination);
+            }
+            let targets = g.traffic_targets(&t, &scene);
+            let (key, _) = targets.iter().find(|(k, _)| k.from == "vm:host").unwrap();
+            assert_eq!(key.direction, direction);
+            assert_eq!(key.vni, Some(3));
+            assert!(key.related);
+            assert_eq!(targets.len(), initial + 1);
+        }
+        let flow = &mut g.traffic[1].flow;
+        std::mem::swap(&mut flow.source, &mut flow.destination);
         g.traffic[1].flow.destination.binding = Some("nonexistent".into());
         assert_eq!(g.traffic_targets(&t, &scene).len(), initial);
     }

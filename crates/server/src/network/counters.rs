@@ -1,5 +1,5 @@
-//! Observe native host NICs through their guest counters, never infer delivery
-//! from a packet seen on a different device port.
+//! Discover native NIC bindings and provide counter fallback when guest packet
+//! observation is unavailable. Counters never imply a peer or VNI.
 use super::*;
 
 pub(super) fn targets(stack: &Stack, machines: &[serde_json::Value]) -> Vec<Target> {
@@ -36,7 +36,7 @@ pub(super) fn targets(stack: &Stack, machines: &[serde_json::Value]) -> Vec<Targ
                 bridge: format!("guest:{vm}/{binding}"),
                 namespace: None,
                 members: BTreeMap::new(),
-                counters: true,
+                guest: true,
                 attachment: Some(Attachment {
                     vm: vm.into(),
                     binding: Some(binding.into()),
@@ -178,6 +178,7 @@ pub(super) async fn collect(
     index: usize,
     output: Arc<StdMutex<Output>>,
     stop: CancellationToken,
+    packet_error: String,
 ) {
     let owner = target.attachment.as_ref().unwrap();
     let mut previous = None;
@@ -191,7 +192,9 @@ pub(super) async fn collect(
             match result {
                 Ok(current) => {
                     out.links[index].state = "capturing".into();
-                    out.links[index].detail = "Measured guest NIC counters · MAC matched to native binding · no packet/VNI attribution".into();
+                    out.links[index].detail = format!(
+                        "Measured guest NIC counters · no packet/VNI attribution · packet capture unavailable: {packet_error}"
+                    );
                     if let Some(previous) = previous {
                         ingest(&mut out, &target, index, current, previous, now_ms());
                     }
@@ -200,7 +203,9 @@ pub(super) async fn collect(
                 Err(e) => {
                     previous = None;
                     out.links[index].state = "unavailable".into();
-                    out.links[index].detail = format!("Native NIC counters unavailable: {e:#}");
+                    out.links[index].detail = format!(
+                        "Native NIC counters unavailable: {e:#} · packet capture unavailable: {packet_error}"
+                    );
                 }
             }
         }

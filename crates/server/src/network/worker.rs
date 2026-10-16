@@ -9,20 +9,20 @@ pub(crate) fn maybe_run() -> Option<Result<()>> {
     }
     Some((|| {
         ensure!(
-            args.len() == 4 && args[2] == "-i",
+            (args.len() == 4 || (args.len() == 5 && args[4] == "--attachment")) && args[2] == "-i",
             "invalid capture worker arguments"
         );
-        run(&args[3])
+        run(&args[3], args.len() == 5)
     })())
 }
 
 #[cfg(not(target_os = "linux"))]
-fn run(_interface: &str) -> Result<()> {
+fn run(_interface: &str, _attachment: bool) -> Result<()> {
     bail!("live bridge capture requires a Linux backend");
 }
 
 #[cfg(target_os = "linux")]
-fn run(interface: &str) -> Result<()> {
+fn run(interface: &str, attachment: bool) -> Result<()> {
     use nix::libc;
     use std::{
         ffi::CString,
@@ -115,19 +115,23 @@ fn run(interface: &str) -> Result<()> {
     out.write_all(&0xa1b2c3d4u32.to_le_bytes())?;
     out.write_all(&[2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0])?;
     out.write_all(&(SNAPLEN as u32).to_le_bytes())?;
-    out.write_all(&1u32.to_le_bytes())?; // LINKTYPE_ETHERNET
+    out.write_all(&(if attachment { 147u32 } else { 1u32 }).to_le_bytes())?; // LINKTYPE_ETHERNET
     out.flush()?;
     let mut frame = [0u8; SNAPLEN];
     loop {
         // MSG_TRUNC returns the original wire length even when only the fixed
         // metadata prefix fits. Never access beyond min(length, SNAPLEN).
         // SAFETY: frame is a writable buffer of exactly the given length.
+        let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
+        let mut address_len = std::mem::size_of_val(&address) as libc::socklen_t;
         let length = unsafe {
-            libc::recv(
+            libc::recvfrom(
                 socket.as_raw_fd(),
                 frame.as_mut_ptr().cast(),
                 frame.len(),
                 libc::MSG_TRUNC,
+                (&mut address as *mut libc::sockaddr_ll).cast(),
+                &mut address_len,
             )
         };
         if length < 0 {
@@ -142,10 +146,15 @@ fn run(interface: &str) -> Result<()> {
         for value in [
             time.as_secs() as u32,
             time.subsec_micros(),
-            captured as u32,
-            length as u32,
+            captured as u32 + u32::from(attachment),
+            length as u32 + u32::from(attachment),
         ] {
             out.write_all(&value.to_le_bytes())?;
+        }
+        if attachment {
+            // Outgoing on a host TAP means delivery toward its VM. Incoming
+            // means a frame emitted by that VM, regardless of Ethernet MAC.
+            out.write_all(&[u8::from(address.sll_pkttype == libc::PACKET_OUTGOING)])?;
         }
         out.write_all(&frame[..captured])?;
         out.flush()?;

@@ -25,6 +25,7 @@ vms:
 fn rate(bytes: f64, vni: Option<u32>) -> TrafficRate {
     let endpoint = |vm: &str| NetworkEndpoint {
         vm: Some(vm.into()),
+        binding: None,
         mac: String::new(),
         ip: None,
         port: None,
@@ -678,4 +679,62 @@ fn hover_uses_the_cable_segment_distance() {
     let points = [pos2(0., 0.), pos2(0., 10.), pos2(20., 10.)];
     assert_eq!(segment_distance(pos2(4., 5.), points[0], points[1]), 4.);
     assert_eq!(byte_rate(1024. * 1024.), "1.0 MiB/s");
+}
+
+#[test]
+fn native_bindings_animate_only_measured_ports_in_both_layouts() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "native.yaml",
+            br#"
+version: '0.6'
+name: native
+networks: {fabric: {}}
+devices: {mlx: {image: fixture}}
+vms:
+  tor: {image: fixture, nics: [{network: fabric}]}
+  dpu:
+    image: fixture
+    devices: {uplink: {source: mlx, port: dpu, network: fabric}}
+  host:
+    image: fixture
+    devices: {nic: {source: mlx, port: host}}
+"#,
+        )
+        .unwrap(),
+    );
+    for mode in [NetworkLayout::Buses, NetworkLayout::Compact] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t);
+        let mut uplink = rate(1000., Some(3));
+        uplink.flow.source.vm = None;
+        uplink.flow.destination.vm = Some("dpu".into());
+        uplink.flow.destination.binding = Some("uplink".into());
+        g.traffic = vec![uplink];
+        let scene = g.scene(&t);
+        let targets = g.traffic_targets(&t, &scene);
+        // Compact mode collapses the fabric into its representative DPU.
+        let initial = if mode == NetworkLayout::Buses { 2 } else { 1 };
+        assert_eq!(targets.len(), initial);
+        assert!(targets.keys().any(|k| k.edge == "binding:dpu:uplink"));
+        assert!(targets.keys().all(|k| k.from == "vm:dpu"));
+        let mut host = rate(500., None);
+        host.flow.network = "mlx".into();
+        host.flow.protocol = "NIC counters".into();
+        host.flow.source.vm = None;
+        host.flow.destination.vm = Some("host".into());
+        host.flow.destination.binding = Some("nic".into());
+        g.traffic.push(host);
+        let targets = g.traffic_targets(&t, &scene);
+        assert_eq!(targets.len(), initial + 1);
+        let (key, line) = targets.iter().find(|(k, _)| k.from == "vm:host").unwrap();
+        assert_eq!(key.direction, Direction::Inbound);
+        let edge = t.edges.iter().find(|e| e.id == key.edge).unwrap();
+        assert_eq!(edge.kind, EdgeKind::Device);
+        assert_eq!(line.path, scene.attachment_path(&t, edge).unwrap());
+        assert_eq!(line.bytes, 500.);
+        g.traffic[1].flow.destination.binding = Some("nonexistent".into());
+        assert_eq!(g.traffic_targets(&t, &scene).len(), initial);
+    }
 }

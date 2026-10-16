@@ -108,62 +108,84 @@ impl Graph {
                 .and_modify(|entry| *entry = None)
                 .or_insert(Some(edge));
         }
+        let mut bindings = BTreeMap::new();
+        for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
+            if let Some(vm) = t.node(&edge.from) {
+                let prefix = format!(
+                    "binding:{}:",
+                    edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
+                );
+                if let Some(binding) = edge.id.strip_prefix(&prefix) {
+                    bindings.insert((vm.name.as_str(), binding), edge);
+                }
+            }
+        }
         let mut targets: BTreeMap<LinkKey, TrafficLine> = BTreeMap::new();
         for rate in &self.traffic {
             let f = &rate.flow;
             let mut seen = BTreeSet::new();
-            for (direction, vm) in [
-                (Direction::Outbound, f.source.vm.as_deref()),
-                (Direction::Inbound, f.destination.vm.as_deref()),
+            for (direction, endpoint) in [
+                (Direction::Outbound, &f.source),
+                (Direction::Inbound, &f.destination),
             ] {
-                let Some(vm) = vm else {
+                let Some(vm) = endpoint.vm.as_deref() else {
                     continue;
                 };
-                let Some(Some(edge)) = attachments.get(&(vm, f.network.as_str())) else {
-                    continue;
-                };
-                if !seen.insert((&edge.id, direction))
-                    || !self.scene_edge_visible(edge, t, scene)
-                    || self.focused.as_ref().is_some_and(|id| id != &edge.to)
+                let mut edges = Vec::new();
+                if let Some(Some(edge)) = attachments.get(&(vm, f.network.as_str())) {
+                    edges.push(*edge);
+                }
+                if let Some(edge) = endpoint
+                    .binding
+                    .as_deref()
+                    .and_then(|binding| bindings.get(&(vm, binding)))
                 {
-                    continue;
+                    edges.push(*edge);
                 }
-                let key = LinkKey {
-                    edge: edge.id.clone(),
-                    from: edge.from.clone(),
-                    to: edge.to.clone(),
-                    vni: f.vni,
-                    direction,
-                };
-                if let Some(line) = targets.get_mut(&key) {
-                    line.bytes += rate.bytes_per_second;
-                    line.packets += rate.packets_per_second;
-                    continue;
+                for edge in edges {
+                    if !seen.insert((&edge.id, direction))
+                        || !self.scene_edge_visible(edge, t, scene)
+                        || self.focused.as_ref().is_some_and(|id| id != &edge.to)
+                    {
+                        continue;
+                    }
+                    let key = LinkKey {
+                        edge: edge.id.clone(),
+                        from: edge.from.clone(),
+                        to: edge.to.clone(),
+                        vni: f.vni,
+                        direction,
+                    };
+                    if let Some(line) = targets.get_mut(&key) {
+                        line.bytes += rate.bytes_per_second;
+                        line.packets += rate.packets_per_second;
+                        continue;
+                    }
+                    let Some(path) = traffic_path(t, edge, scene, self.focused.is_some()) else {
+                        continue;
+                    };
+                    targets.insert(
+                        key,
+                        TrafficLine {
+                            path,
+                            network: f.network.clone(),
+                            vm: vm.into(),
+                            resources: [
+                                edge.from.as_str(),
+                                edge.to.as_str(),
+                                scene.endpoint(&edge.to),
+                            ]
+                            .into_iter()
+                            .filter_map(|id| t.node(id))
+                            .flat_map(|n| n.resources.clone())
+                            .collect(),
+                            focus: self.focused.clone(),
+                            bytes: rate.bytes_per_second,
+                            packets: rate.packets_per_second,
+                            ..Default::default()
+                        },
+                    );
                 }
-                let Some(path) = traffic_path(edge, scene, self.focused.is_some()) else {
-                    continue;
-                };
-                targets.insert(
-                    key,
-                    TrafficLine {
-                        path,
-                        network: f.network.clone(),
-                        vm: vm.into(),
-                        resources: [
-                            edge.from.as_str(),
-                            edge.to.as_str(),
-                            scene.endpoint(&edge.to),
-                        ]
-                        .into_iter()
-                        .filter_map(|id| t.node(id))
-                        .flat_map(|n| n.resources.clone())
-                        .collect(),
-                        focus: self.focused.clone(),
-                        bytes: rate.bytes_per_second,
-                        packets: rate.packets_per_second,
-                        ..Default::default()
-                    },
-                );
             }
         }
         targets
@@ -196,7 +218,7 @@ impl Graph {
                 // retain their last world-space path, which still pans/zooms.
                 if line.focus == self.focused
                     && let Some(edge) = t.edges.iter().find(|e| same_edge(key, e))
-                    && let Some(path) = traffic_path(edge, scene, self.focused.is_some())
+                    && let Some(path) = traffic_path(t, edge, scene, self.focused.is_some())
                 {
                     line.path = path;
                 }
@@ -285,7 +307,7 @@ impl Graph {
                                 Direction::Inbound => format!("{} → {}", line.network, line.vm),
                             },
                             format!("{} · {:.0} packets/s", byte_rate(line.bytes), line.packets),
-                            "Capture mapped to a declared NIC · no end-to-end route or delivery is inferred".into(),
+                            "Measured attachment traffic · native host links use guest NIC counters · no end-to-end route is inferred".into(),
                             if retired {
                                 "Removed attachment · recent traffic"
                             } else if line.bytes == 0. {
@@ -328,7 +350,10 @@ fn same_edge(key: &LinkKey, edge: &Edge) -> bool {
     edge.id == key.edge && edge.from == key.from && edge.to == key.to
 }
 
-fn traffic_path(edge: &Edge, scene: &Scene, focused: bool) -> Option<Vec<Pos2>> {
+fn traffic_path(t: &Topology, edge: &Edge, scene: &Scene, focused: bool) -> Option<Vec<Pos2>> {
+    if edge.kind == EdgeKind::Device {
+        return scene.attachment_path(t, edge);
+    }
     if focused {
         let port = scene.ports.iter().find(|port| port.edge == edge.id)?;
         let band = scene.bands.get(&edge.to)?;

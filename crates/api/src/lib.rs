@@ -203,6 +203,9 @@ pub struct NetworkFlow {
 pub struct NetworkEndpoint {
     /// VM at the captured bridge's outer Ethernet endpoint, when identifiable.
     pub vm: Option<String>,
+    /// Native-device binding measured at this endpoint, when present.
+    #[serde(default)]
+    pub binding: Option<String>,
     pub mac: String,
     /// Inner IP/port for VXLAN; ordinary IP/port for unencapsulated packets.
     pub ip: Option<String>,

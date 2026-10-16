@@ -338,7 +338,7 @@ impl Network {
                     } else {
                         colors.warning
                     },
-                    format!("{label} · {capturing}/{} networks", s.links.len()),
+                    format!("{label} · {capturing}/{} interfaces", s.links.len()),
                 );
                 if ui
                     .selectable_label(self.show_links, "Coverage / VNIs")
@@ -347,7 +347,7 @@ impl Network {
                     self.show_links = !self.show_links;
                 }
             } else {
-                ui.weak("Entire stack · all networks · packet metadata");
+                ui.weak("Entire stack · attachment packets and native NIC counters");
             }
         });
         if !self.error.is_empty() {
@@ -622,12 +622,14 @@ mod tests {
             last_seen_ms: 0,
             source: NetworkEndpoint {
                 vm: Some("dpu-a".into()),
+                binding: None,
                 mac: "02:00:00:00:00:01".into(),
                 ip: Some("10.1.0.2".into()),
                 port: Some(40000),
             },
             destination: NetworkEndpoint {
                 vm: Some("dpu-b".into()),
+                binding: None,
                 mac: "02:00:00:00:00:02".into(),
                 ip: Some("10.1.0.3".into()),
                 port: Some(80),

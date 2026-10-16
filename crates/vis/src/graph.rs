@@ -23,9 +23,18 @@ enum NetworkLayout {
     Buses,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(super) enum TrafficColorMode {
+    #[default]
+    Network,
+    Vni,
+}
+
 #[derive(Clone)]
 pub struct Graph {
     network_layout: NetworkLayout,
+    pub(super) traffic_color_mode: TrafficColorMode,
+    pub(super) vni_colors: crate::network::VniColors,
     show_all_networks: bool,
     bus_offsets: BTreeMap<String, f32>,
     pub(super) traffic: Vec<crate::network::TrafficRate>,
@@ -52,6 +61,8 @@ impl Default for Graph {
     fn default() -> Self {
         Self {
             network_layout: NetworkLayout::default(),
+            traffic_color_mode: TrafficColorMode::default(),
+            vni_colors: Default::default(),
             show_all_networks: false,
             bus_offsets: BTreeMap::new(),
             traffic: Vec::new(),
@@ -77,6 +88,37 @@ impl Default for Graph {
 }
 
 impl Graph {
+    pub fn restore(storage: Option<&dyn eframe::Storage>) -> Self {
+        let mut graph = Self::default();
+        if storage
+            .and_then(|s| s.get_string("traffic_color_mode"))
+            .as_deref()
+            == Some("vni")
+        {
+            graph.traffic_color_mode = TrafficColorMode::Vni;
+        }
+        graph
+    }
+
+    pub fn save_preferences(&self, storage: &mut dyn eframe::Storage) {
+        storage.set_string(
+            "traffic_color_mode",
+            match self.traffic_color_mode {
+                TrafficColorMode::Network => "network",
+                TrafficColorMode::Vni => "vni",
+            }
+            .into(),
+        );
+    }
+
+    pub fn clear_document(&mut self) {
+        *self = Self {
+            traffic_color_mode: self.traffic_color_mode,
+            vni_colors: std::mem::take(&mut self.vni_colors),
+            ..Self::default()
+        };
+    }
+
     pub fn is_visible(&self, id: &ResourceId) -> bool {
         !self.hidden.contains(id)
     }

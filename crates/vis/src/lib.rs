@@ -102,7 +102,7 @@ impl App {
             yaml_export_open: false,
             doc,
             theme,
-            graph: Graph::default(),
+            graph: Graph::restore(cc.storage),
             selected: None,
             sidebar_reveal: None,
             rename: String::new(),
@@ -147,7 +147,7 @@ impl App {
             );
             doc.source = Some(path.clone());
             self.doc = doc;
-            self.graph = Graph::default();
+            self.graph.clear_document();
             self.selected = None;
             self.sidebar_reveal = None;
             self.filter.clear();
@@ -409,6 +409,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         theme::save(storage, self.theme);
+        self.graph.save_preferences(storage);
         self.workspace.save(storage);
     }
 
@@ -504,6 +505,9 @@ impl eframe::App for App {
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
         drift::augment_topology(&mut t, &self.graph.live);
+        self.graph
+            .vni_colors
+            .observe(self.live.network.observed_vnis());
         self.graph.traffic = self.live.network.traffic(ui.ctx());
         self.toolbar(ui, &mut t, &live_state);
         if !self.status.is_empty() || !t.diagnostics.is_empty() {

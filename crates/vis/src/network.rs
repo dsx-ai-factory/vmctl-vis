@@ -1,11 +1,14 @@
 //! Live capture controls and searchable stack-wide traffic. View filters never
 //! change what the backend captures, and Terminal can stay open during capture.
+mod colors;
 mod traffic;
 use super::{
     Palette,
     client::{Client, Reply},
+    graph::TrafficColorMode,
 };
-use eframe::egui::{self, Color32, RichText};
+pub(super) use colors::VniColors;
+use eframe::egui::{self, RichText};
 use std::{collections::BTreeSet, sync::mpsc::Receiver, time::Duration};
 pub(crate) use traffic::TrafficRate;
 use vmctl_viz_api::{NetworkCapture, NetworkEndpoint, NetworkFlow, NetworkSnapshot, Stack};
@@ -244,7 +247,24 @@ impl Network {
             .cloned()
             .collect()
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, client: &Client, stack: Option<&Stack>, fresh: bool) {
+    pub fn observed_vnis(&self) -> impl Iterator<Item = u32> + '_ {
+        self.snapshot.iter().flat_map(|s| {
+            s.flows
+                .iter()
+                .filter_map(|f| f.vni)
+                .chain(s.links.iter().flat_map(|l| l.vnis.iter().map(|v| v.vni)))
+        })
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        client: &Client,
+        stack: Option<&Stack>,
+        fresh: bool,
+        color_mode: &mut TrafficColorMode,
+        vni_colors: &VniColors,
+    ) {
         profiling::scope!("network.show");
         let colors = Palette::of(ui);
         ui.horizontal_wrapped(|ui| {
@@ -318,6 +338,8 @@ impl Network {
                 self.selected = None;
             }
             ui.separator();
+            traffic_color_control(ui, color_mode);
+            ui.separator();
             if let Some(s) = &self.snapshot {
                 let capturing = s.links.iter().filter(|l| l.state == "capturing").count();
                 let stale = ui.input(|i| i.time) - self.received > 3. || !self.error.is_empty();
@@ -332,22 +354,30 @@ impl Network {
                 } else {
                     "Live"
                 };
-                ui.colored_label(
-                    if label == "Live" {
-                        colors.green
-                    } else {
-                        colors.warning
+                ui.allocate_ui_with_layout(
+                    egui::vec2(260., ui.spacing().interact_size.y),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.colored_label(
+                            if label == "Live" {
+                                colors.green
+                            } else {
+                                colors.warning
+                            },
+                            format!("{label} · {capturing}/{} interfaces", s.links.len()),
+                        );
+                        if ui
+                            .selectable_label(self.show_links, "Coverage / VNIs")
+                            .clicked()
+                        {
+                            self.show_links = !self.show_links;
+                        }
                     },
-                    format!("{label} · {capturing}/{} interfaces", s.links.len()),
                 );
-                if ui
-                    .selectable_label(self.show_links, "Coverage / VNIs")
-                    .clicked()
-                {
-                    self.show_links = !self.show_links;
-                }
             } else {
-                ui.weak("Entire stack · attachment packets and native NIC counters");
+                ui.weak("Entire stack").on_hover_text(
+                    "Captures attachment packets and native NIC counters across the entire stack.",
+                );
             }
         });
         if !self.error.is_empty() {
@@ -387,7 +417,7 @@ impl Network {
                         if ui.selectable_label(self.filter.network == link.network, &link.network).clicked() { self.filter.network = link.network.clone(); }
                         ui.weak(format!("{} · {} packets · {} bytes", link.interface, link.packets, link.bytes));
                         for v in &link.vnis {
-                            if ui.add(egui::Button::new(RichText::new(format!("VNI {}", v.vni)).color(traffic_color(colors, &link.network, Some(v.vni))))).on_hover_text("Seen in the last 60 seconds; click to filter").clicked() { self.filter.vni = v.vni.to_string(); }
+                            if ui.add(egui::Button::new(RichText::new(format!("VNI {}", v.vni)).color(vni_colors.color(colors, v.vni)))).on_hover_text("Seen in the last 60 seconds; click to filter").clicked() { self.filter.vni = v.vni.to_string(); }
                         }
                     }).response.on_hover_text(format!("{}\n{} undecoded frames. VNI inventory: up to 256 recent VNIs per link.", link.detail, link.undecoded));
                     if link.state == "error" || link.state == "unavailable" { ui.label(RichText::new(&link.detail).small().color(colors.warning)); }
@@ -551,7 +581,10 @@ impl Network {
                             {
                                 let text = RichText::new(&value).monospace().size(12.).color(
                                     if column == 5 {
-                                        traffic_color(colors, &f.network, f.vni)
+                                        f.vni.map_or_else(
+                                            || colors.untagged_traffic(),
+                                            |vni| vni_colors.color(colors, vni),
+                                        )
                                     } else {
                                         colors.text
                                     },
@@ -604,11 +637,25 @@ fn endpoint(e: &NetworkEndpoint) -> String {
         address
     }
 }
-pub(super) fn traffic_color(p: Palette, network: &str, vni: Option<u32>) -> Color32 {
-    match vni {
-        Some(v) => p.network(&format!("vni:{v}")),
-        None => p.network(network),
-    }
+fn traffic_color_control(ui: &mut egui::Ui, color_mode: &mut TrafficColorMode) {
+    let colors = Palette::of(ui);
+    // Keep the label and both choices together when a docked panel narrows.
+    ui.allocate_ui_with_layout(egui::vec2(190., ui.spacing().interact_size.y + 6.),
+            egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.label("Pulse color");
+            egui::Frame::new()
+                .fill(colors.canvas)
+                .stroke(egui::Stroke::new(1., crate::theme::tint(colors.panel, colors.border, 0.5)))
+                .corner_radius(5)
+                .inner_margin(2)
+                .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                ui.selectable_value(color_mode, TrafficColorMode::Network, "Network")
+                    .on_hover_text("All traffic pulses match their network line's color.");
+                ui.selectable_value(color_mode, TrafficColorMode::Vni, "VNI")
+                    .on_hover_text("The same VNI uses the same pulse color across every network. Packets without a VNI are gray.");
+            });
+        });
 }
 
 #[cfg(test)]

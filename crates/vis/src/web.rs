@@ -187,7 +187,7 @@ impl App {
         self.status = format!("Opened {}", filename.display());
         self.status_error = false;
         self.doc = doc;
-        self.graph = Graph::default();
+        self.graph.clear_document();
         self.selected = None;
         self.sidebar_reveal = None;
         self.rename.clear();

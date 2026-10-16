@@ -200,6 +200,8 @@ impl Graph {
         view: View,
     ) {
         profiling::scope!("graph.draw_traffic");
+        self.vni_colors
+            .observe(self.traffic.iter().filter_map(|rate| rate.flow.vni));
         let now = ui.input(|i| i.time);
         let dt = self
             .traffic_time
@@ -272,8 +274,11 @@ impl Graph {
             {
                 continue;
             }
-            // Use the cable's exact palette entry, including for VXLAN traffic.
-            let color = scene.network_color(colors, &key.to);
+            let color = match (self.traffic_color_mode, key.vni) {
+                (TrafficColorMode::Vni, Some(vni)) => self.vni_colors.color(colors, vni),
+                (TrafficColorMode::Vni, None) => colors.untagged_traffic(),
+                _ => scene.network_color(colors, &key.to),
+            };
             p.add(egui::Shape::mesh(pulse_mesh(
                 &path,
                 line,
@@ -335,8 +340,12 @@ impl Graph {
             });
         }
         if drawn {
+            let color_key = match self.traffic_color_mode {
+                TrafficColorMode::Network => "network",
+                TrafficColorMode::Vni => "VNI · no VNI = gray",
+            };
             p.text(p.clip_rect().left_top() + vec2(12., 12.), Align2::LEFT_TOP,
-                "Observed traffic · pulses show direction and throughput · color = network · hover for rate / VNI",
+                format!("Observed traffic · pulses show direction and throughput · color = {color_key} · hover for rate / VNI"),
                 FontId::proportional(11.), colors.muted);
         }
         if !self.traffic_lines.is_empty() {

@@ -65,6 +65,141 @@ fn frame(ctx: &egui::Context, graph: &mut Graph, topology: &Topology, time: f64)
 }
 
 #[test]
+fn global_color_toggle_recolors_pulses_without_changing_motion_or_network_colors() {
+    let mut t = topology();
+    let other_nics: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Nic)
+        .map(|e| {
+            let mut edge = e.clone();
+            edge.id.push_str("-other");
+            edge.to = "network:other".into();
+            edge
+        })
+        .collect();
+    t.edges.extend(other_nics);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        for layout in [NetworkLayout::Compact, NetworkLayout::Buses] {
+            let ctx = egui::Context::default();
+            ctx.set_theme(theme);
+            let colors = Palette::for_theme(theme);
+            let mut graph = Graph::default();
+            graph.set_network_layout(layout);
+            let vnis = [None, Some(0), Some(0xff_ffff)]
+                .into_iter()
+                .chain((5001..=5012).map(Some));
+            for vni in vnis {
+                for network in ["fabric", "other"] {
+                    let mut flow = rate(RATE_CEILING, vni);
+                    flow.flow.network = network.into();
+                    graph.traffic.push(flow);
+                }
+            }
+            graph
+                .vni_colors
+                .observe(graph.traffic.iter().filter_map(|rate| rate.flow.vni));
+            let paint = |graph: &mut Graph, time| {
+                graph.sync(&t);
+                let scene = graph.scene(&t);
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600., 1000.))),
+                        time: Some(time),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let painter = ui.painter().with_clip_rect(Rect::EVERYTHING);
+                        graph.draw_traffic(
+                            ui,
+                            &painter,
+                            &t,
+                            &scene,
+                            View {
+                                zoom: 1.,
+                                center: pos2(400., 400.),
+                            },
+                        );
+                    },
+                );
+                output.textures_delta.clear();
+                output
+                    .shapes
+                    .into_iter()
+                    .filter_map(|shape| match shape.shape {
+                        egui::Shape::Mesh(mesh) => Some(mesh),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            paint(&mut graph, 0.);
+            let network_meshes = paint(&mut graph, 30.);
+            let scene = graph.scene(&t);
+            assert_eq!(network_meshes.len(), graph.traffic_lines.len());
+            assert!(!network_meshes.is_empty());
+            for (mesh, key) in network_meshes.iter().zip(graph.traffic_lines.keys()) {
+                assert!(
+                    mesh.vertices
+                        .iter()
+                        .any(|v| v.color == scene.network_color(colors, &key.to))
+                );
+            }
+            let phases: Vec<_> = graph
+                .traffic_lines
+                .values()
+                .map(|line| line.phase)
+                .collect();
+            graph.traffic_color_mode = TrafficColorMode::Vni;
+            let vni_meshes = paint(&mut graph, 30.);
+            assert_eq!(vni_meshes.len(), network_meshes.len());
+            let mut distinct_vnis = BTreeMap::new();
+            for ((mesh, original), key) in vni_meshes
+                .iter()
+                .zip(&network_meshes)
+                .zip(graph.traffic_lines.keys())
+            {
+                assert_eq!(mesh.indices, original.indices);
+                assert_eq!(
+                    mesh.vertices.iter().map(|v| v.pos).collect::<Vec<_>>(),
+                    original.vertices.iter().map(|v| v.pos).collect::<Vec<_>>()
+                );
+                let expected = key.vni.map_or_else(
+                    || colors.untagged_traffic(),
+                    |vni| {
+                        let color = graph.vni_colors.color(colors, vni);
+                        assert!(
+                            color.r() != color.g() || color.g() != color.b(),
+                            "VNI {vni} must not use gray"
+                        );
+                        distinct_vnis.insert(vni, color.to_array());
+                        color
+                    },
+                );
+                assert!(mesh.vertices.iter().any(|v| v.color == expected));
+            }
+            assert_eq!(
+                distinct_vnis.values().collect::<BTreeSet<_>>().len(),
+                distinct_vnis.len()
+            );
+            assert_eq!(
+                phases,
+                graph
+                    .traffic_lines
+                    .values()
+                    .map(|line| line.phase)
+                    .collect::<Vec<_>>()
+            );
+            graph.traffic_color_mode = TrafficColorMode::Network;
+            assert_eq!(paint(&mut graph, 30.), network_meshes);
+            graph.traffic_color_mode = TrafficColorMode::Vni;
+            graph.clear_document();
+            assert_eq!(graph.traffic_color_mode, TrafficColorMode::Vni);
+            assert!(graph.traffic.is_empty());
+        }
+    }
+}
+
+#[test]
 fn buses_animate_both_observed_endpoints_with_direction_vni_and_visibility() {
     let t = topology();
     let mut graph = Graph::default();

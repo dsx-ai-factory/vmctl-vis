@@ -286,9 +286,16 @@ request and response traffic light up their graph connections.
   per second on a shared logarithmic scale; hover for directional bytes/s and
   packets/s. Animation speed conveys activity, not measured latency. Incoming
   and outgoing traffic stay separate, including simultaneous requests and
-  responses. Every pulse matches its network line's color, including VXLAN;
-  hover or filter by VNI to distinguish overlays. Pulses follow route corners
-  and stay readable at every zoom. Activity
+  responses. The global **Pulse color** control beside the capture controls in
+  the Network panel switches between **Network** (the default) and **VNI** in
+  one click. Network matches pulses to their network lines, including VXLAN.
+  VNI assigns each observed VNI its own color across all networks, matching
+  its traffic-panel labels. Assignments stay stable when filtering or when new
+  VNIs arrive; colors are checked for duplicates in both themes. Packets without
+  a VNI are gray in VNI mode, and gray is reserved for these packets. Switching
+  colors preserves pulse positions and capture, and the mode is remembered
+  across stacks and sessions. Hover or filter by VNI for details. Pulses follow
+  route corners and stay readable at every zoom. Activity
   eases in over about two seconds and drains over about six seconds after traffic
   stops, capture closes, or telemetry goes stale, without resetting pulse
   positions. Removed attachments drain along their last path. Selecting a resource

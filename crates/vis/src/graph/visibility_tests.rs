@@ -185,7 +185,10 @@ vms:
         "/tmp".into(),
     );
     let t = manifest::topology(&doc);
-    let mut graph = Graph::default();
+    let mut graph = Graph {
+        show_dependencies: true,
+        ..Graph::default()
+    };
     graph.sync(&t);
     graph.positions.get_mut("vm:router").unwrap().x += 123.0;
     graph.fit = false;

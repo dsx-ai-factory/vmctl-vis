@@ -36,6 +36,7 @@ pub struct Graph {
     pub(super) traffic_color_mode: TrafficColorMode,
     pub(super) vni_colors: crate::network::VniColors,
     show_all_networks: bool,
+    show_dependencies: bool,
     bus_offsets: BTreeMap<String, f32>,
     pub(super) traffic: Vec<crate::network::TrafficRate>,
     traffic_lines: BTreeMap<traffic::LinkKey, traffic::TrafficLine>,
@@ -64,6 +65,7 @@ impl Default for Graph {
             traffic_color_mode: TrafficColorMode::default(),
             vni_colors: Default::default(),
             show_all_networks: false,
+            show_dependencies: false,
             bus_offsets: BTreeMap::new(),
             traffic: Vec::new(),
             traffic_lines: BTreeMap::new(),
@@ -346,6 +348,8 @@ impl Graph {
                 .on_hover_text("By default, show networks shared by at least two VMs. Show all adds single-VM networks beside their VM and empty networks as bars. All networks remain available in Resources and network focus.");
             self.set_show_all_networks(show_all);
         }
+        ui.checkbox(&mut self.show_dependencies, "Show depends on")
+            .on_hover_text("Show declared VM dependency links.");
     }
 
     fn set_show_all_networks(&mut self, show_all: bool) {
@@ -959,9 +963,10 @@ impl Graph {
     }
 
     fn edge_visible(&self, edge: &Edge, t: &Topology) -> bool {
-        [&edge.from, &edge.to]
-            .iter()
-            .all(|id| t.node(id).is_some_and(|node| self.node_links_visible(node)))
+        (self.show_dependencies || edge.kind != EdgeKind::Dependency)
+            && [&edge.from, &edge.to]
+                .iter()
+                .all(|id| t.node(id).is_some_and(|node| self.node_links_visible(node)))
     }
 
     fn scene_edge_visible(&self, edge: &Edge, t: &Topology, scene: &Scene) -> bool {

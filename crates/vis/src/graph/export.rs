@@ -222,7 +222,10 @@ mod tests {
     #[test]
     fn bus_exports_respect_network_filter_and_connection_visibility() {
         let t = demo();
-        let mut graph = Graph::default();
+        let mut graph = Graph {
+            show_dependencies: true,
+            ..Graph::default()
+        };
         graph.sync(&t);
         let compact = graph.svg(&t, Options::default()).unwrap();
         graph.set_network_layout(crate::graph::NetworkLayout::Buses);
@@ -384,7 +387,10 @@ mod tests {
             .into_iter()
             .filter(|id| id.kind == vmctl_viz_core::ResourceKind::Network)
             .collect();
-        let mut graph = Graph::default();
+        let mut graph = Graph {
+            show_dependencies: true,
+            ..Graph::default()
+        };
         graph.sync(&t);
         let positions = graph.positions.clone();
         let visible = graph.svg(&t, Options::default()).unwrap();
@@ -442,7 +448,10 @@ mod tests {
     #[test]
     fn resource_connection_toggles_affect_exports_without_removing_nodes() {
         let t = demo();
-        let mut graph = Graph::default();
+        let mut graph = Graph {
+            show_dependencies: true,
+            ..Graph::default()
+        };
         graph.sync(&t);
         let positions = graph.positions.clone();
         let original = graph.svg(&t, Options::default()).unwrap();

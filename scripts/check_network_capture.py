@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 if "--inside" not in sys.argv:
-    subprocess.run(["unshare", "--user", "--map-root-user", "--net", "--", sys.executable, __file__, "--inside"], check=True)
+    subprocess.run(["unshare", "--user", "--map-root-user", "--net", "--", sys.executable, __file__, "--inside", *sys.argv[1:]], check=True)
     sys.exit(0)
 
 def run(*args):
@@ -62,7 +62,7 @@ try:
         (fixture / "manifest").write_text(str(manifest))
         for file in ("state", "worker-state"): (fixture / file).write_text("running")
         def machine(number):
-            return {"nics": [{"network_name": "lan", "network_id": "n1", "mac": f"02:00:00:00:00:0{number}"}], "runtime": {"nics": [{"network_id": "n1", "namespace_pid": os.getpid()}]}}
+            return {"nics": [{"network_name": "lan", "network_id": "n1", "mac": "" if "--attachments" in sys.argv else f"02:00:00:00:00:0{number}"}], "runtime": {"nics": [{"network_id": "n1", "namespace_pid": os.getpid(), **({"tap": f"port{number}"} if "--attachments" in sys.argv else {})}]}}
         (fixture / "capture-metadata.json").write_text(json.dumps({"app": machine(1), "worker": machine(2)}))
         server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(vm)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         processes.append(server)
@@ -97,8 +97,13 @@ try:
             if plain and overlay: break
             assert time.monotonic() < deadline, snapshot
             time.sleep(.1)
-        assert plain[0]["source"]["vm"] == "app", plain
-        assert plain[0]["destination"]["vm"] == "worker", plain
+        assert any(f["source"]["vm"] == "app" for f in plain), plain
+        assert any(f["destination"]["vm"] == "worker" for f in plain), plain
+        if "--attachments" in sys.argv:
+            assert all((f["source"]["vm"] is None) != (f["destination"]["vm"] is None) for f in flows), flows
+            assert {l["interface"] for l in snapshot["links"]} == {"port1", "port2"}
+            assert any(f["source"]["vm"] == "app" for f in overlay), overlay
+            assert any(f["destination"]["vm"] == "worker" for f in overlay), overlay
         assert overlay[0]["source"]["ip"] == "172.16.0.1", overlay
         assert overlay[0]["outer_source"] == "10.0.0.1", overlay
         api(route + "/close", {})

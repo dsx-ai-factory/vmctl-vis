@@ -1,10 +1,12 @@
 use super::*;
 
-fn target() -> Target {
+pub(super) fn target() -> Target {
     Target {
         network: "lan".into(),
         bridge: "br-lan".into(),
         namespace: Some(std::process::id()),
+        attachment: None,
+        counters: false,
         members: BTreeMap::from([
             ("02:00:00:00:00:01".into(), Some("app".into())),
             ("02:00:00:00:00:02".into(), Some("worker".into())),
@@ -84,6 +86,36 @@ fn discovers_every_stack_network_and_leaves_missing_coverage_explicit() {
     assert_eq!(ts[1].namespace, Some(123));
     assert_eq!(ts[2].namespace, None);
     assert_eq!(Output::new(&ts).links[2].state, "unavailable");
+    let mut machines = machines;
+    machines[0]["nics"][0]["mac"] = serde_json::json!("");
+    machines[0]["nics"][0]["native_device"] = serde_json::json!("uplink");
+    machines[0]["runtime"]["nics"][0]["tap"] = serde_json::json!("tap-app");
+    let ts = targets(&stack, machines.as_array().unwrap(), table).unwrap();
+    let tap = ts.iter().find(|t| t.bridge == "tap-app").unwrap();
+    assert_eq!(tap.attachment.as_ref().unwrap().vm, "app");
+    assert_eq!(
+        tap.attachment.as_ref().unwrap().binding.as_deref(),
+        Some("uplink")
+    );
+    machines[0]["nics"][0]["slot"] = serde_json::json!(16);
+    machines[0]["runtime"]["nics"][0]["slot"] = serde_json::json!(16);
+    let mut nic = machines[0]["nics"][0].clone();
+    nic["slot"] = serde_json::json!(17);
+    machines[0]["nics"].as_array_mut().unwrap().push(nic);
+    let mut runtime = machines[0]["runtime"]["nics"][0].clone();
+    runtime["slot"] = serde_json::json!(17);
+    runtime["tap"] = serde_json::json!("tap-second");
+    machines[0]["runtime"]["nics"]
+        .as_array_mut()
+        .unwrap()
+        .push(runtime);
+    let ts = targets(&stack, machines.as_array().unwrap(), table).unwrap();
+    let lan: Vec<_> = ts
+        .iter()
+        .filter(|t| t.network == "lan")
+        .map(|t| t.bridge.as_str())
+        .collect();
+    assert_eq!(lan, vec!["tap-app", "tap-second"]);
 }
 #[tokio::test]
 async fn reads_pcap_and_rejects_non_ethernet_or_oversized_records() {
@@ -200,4 +232,25 @@ async fn capture_reconfigures_when_members_or_namespaces_change() {
     }
     drop(capture);
     service.shutdown().await.unwrap();
+}
+
+#[test]
+fn tap_direction_owns_endpoint_even_when_mac_is_missing_or_rewritten() {
+    let mut t = target();
+    t.members.clear();
+    t.attachment = Some(Attachment {
+        vm: "dpu".into(),
+        binding: Some("uplink".into()),
+        mac: String::new(),
+        generation: "one".into(),
+    });
+    let mut out = Output::new(&[t.clone()]);
+    out.ingest_observation(0, &t, &frame(), 80, 1100, Some(false));
+    out.ingest_observation(0, &t, &frame(), 80, 1200, Some(true));
+    assert_eq!(out.flows.len(), 2);
+    assert_eq!(out.flows[0].source.vm.as_deref(), Some("dpu"));
+    assert_eq!(out.flows[0].source.binding.as_deref(), Some("uplink"));
+    assert!(out.flows[0].destination.vm.is_none());
+    assert_eq!(out.flows[1].destination.vm.as_deref(), Some("dpu"));
+    assert!(out.flows[1].source.vm.is_none());
 }

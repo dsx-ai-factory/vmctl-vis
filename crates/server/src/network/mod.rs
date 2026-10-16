@@ -1,4 +1,5 @@
 //! Stack-wide bridge capture, with bounded metadata and explicit coverage.
+mod counters;
 mod packet;
 pub(crate) mod worker;
 use super::*;
@@ -12,12 +13,21 @@ const IDLE_SECONDS: u64 = 60;
 const SNAPLEN: usize = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+struct Attachment {
+    vm: String,
+    binding: Option<String>,
+    mac: String,
+    generation: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Target {
     network: String,
     bridge: String,
     namespace: Option<u32>,
     // Only unique MAC identities are used to attribute bridge endpoints.
     members: BTreeMap<String, Option<String>>,
+    attachment: Option<Attachment>,
+    counters: bool,
 }
 #[derive(Default)]
 pub(super) struct Captures(Mutex<BTreeMap<String, Capture>>);
@@ -48,7 +58,11 @@ impl Capture {
             let mut output = self.output.lock().unwrap();
             let mut links = Output::new(&targets).links;
             for link in &mut links {
-                if let Some(old) = output.links.iter().find(|old| old.network == link.network) {
+                if let Some(old) = output
+                    .links
+                    .iter()
+                    .find(|old| old.network == link.network && old.interface == link.interface)
+                {
                     link.packets = old.packets;
                     link.bytes = old.bytes;
                     link.undecoded = old.undecoded;
@@ -62,7 +76,7 @@ impl Capture {
             .iter()
             .cloned()
             .enumerate()
-            .filter(|(_, t)| t.namespace.is_some())
+            .filter(|(_, t)| t.namespace.is_some() || t.counters)
             .map(|(i, t)| {
                 service.tasks.spawn(collect(
                     service.config.clone(),
@@ -146,13 +160,13 @@ impl Output {
                 .map(|t| NetworkLink {
                     network: t.network.clone(),
                     interface: t.bridge.clone(),
-                    state: if t.namespace.is_some() {
+                    state: if t.namespace.is_some() || t.counters {
                         "starting"
                     } else {
                         "unavailable"
                     }
                     .into(),
-                    detail: if t.namespace.is_some() {
+                    detail: if t.namespace.is_some() || t.counters {
                         "Opening bridge capture"
                     } else {
                         "Waiting for a running VM to expose this network's namespace"
@@ -169,7 +183,19 @@ impl Output {
             evicted: 0,
         }
     }
+    #[cfg(test)]
     fn ingest(&mut self, index: usize, target: &Target, data: &[u8], length: u32, time: u64) {
+        self.ingest_observation(index, target, data, length, time, None);
+    }
+    fn ingest_observation(
+        &mut self,
+        index: usize,
+        target: &Target,
+        data: &[u8],
+        length: u32,
+        time: u64,
+        inbound: Option<bool>,
+    ) {
         let link = &mut self.links[index];
         link.packets += 1;
         link.bytes += u64::from(length);
@@ -193,13 +219,27 @@ impl Output {
             }
         }
         let endpoint = |mac: String, ip: Option<String>, port| NetworkEndpoint {
-            vm: target.members.get(&mac).cloned().flatten(),
+            vm: if target.attachment.is_none() {
+                target.members.get(&mac).cloned().flatten()
+            } else {
+                None
+            },
+            binding: None,
             mac,
             ip,
             port,
         };
-        let source = endpoint(p.source_mac, p.source, p.source_port);
-        let destination = endpoint(p.destination_mac, p.destination, p.destination_port);
+        let mut source = endpoint(p.source_mac, p.source, p.source_port);
+        let mut destination = endpoint(p.destination_mac, p.destination, p.destination_port);
+        if let (Some(owner), Some(inbound)) = (&target.attachment, inbound) {
+            let observed = if inbound {
+                &mut destination
+            } else {
+                &mut source
+            };
+            observed.vm = Some(owner.vm.clone());
+            observed.binding = owner.binding.clone();
+        }
         // Keep the lookup bounded to the current second; each row is an actual
         // observed directional flow, not a fabricated packet animation event.
         if let Some(flow) = self
@@ -296,7 +336,10 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
             network,
             namespace: None,
             members: BTreeMap::new(),
+            attachment: None,
+            counters: false,
         };
+        let mut attachments = Vec::new();
         for m in machines.iter().filter(|m| m["state"] == "running") {
             for nic in m["nics"]
                 .as_array()
@@ -313,11 +356,16 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
                         *value = None;
                     }
                 }
-                let runtime = m["runtime"]["nics"]
+                let mut runtimes = m["runtime"]["nics"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .find(|n| n["network_id"].is_string() && n["network_id"] == nic["network_id"]);
+                    .filter(|n| {
+                        n["network_id"].is_string()
+                            && n["network_id"] == nic["network_id"]
+                            && (nic["slot"].is_null() || n["slot"] == nic["slot"])
+                    });
+                let runtime = runtimes.next().filter(|_| runtimes.next().is_none());
                 if let Some(runtime) = runtime {
                     let pid = runtime["namespace_pid"]
                         .as_u64()
@@ -325,6 +373,24 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
                         .or_else(|| m["runtime"]["namespace_pid"].as_u64());
                     if let Some(pid) = pid.and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 0) {
                         target.namespace = Some(pid);
+                        if let (Some(tap), Some(vm)) = (
+                            runtime["tap"].as_str().filter(|s| !s.is_empty()),
+                            m["name"].as_str(),
+                        ) {
+                            attachments.push((
+                                tap.to_owned(),
+                                pid,
+                                Attachment {
+                                    vm: vm.into(),
+                                    binding: nic["native_device"].as_str().map(str::to_owned),
+                                    mac: nic["mac"].as_str().unwrap_or_default().into(),
+                                    generation: m["runtime"]["generation"]
+                                        .as_str()
+                                        .unwrap_or_default()
+                                        .into(),
+                                },
+                            ));
+                        }
                     }
                 }
             }
@@ -332,8 +398,20 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
         if target.bridge.is_empty() {
             target.namespace = None;
         }
-        result.push(target);
+        if attachments.is_empty() {
+            result.push(target);
+        } else {
+            for (tap, pid, owner) in attachments {
+                let mut t = target.clone();
+                t.bridge = tap;
+                t.namespace = Some(pid);
+                t.attachment = Some(owner);
+                result.push(t);
+            }
+        }
     }
+    result.extend(counters::targets(stack, machines));
+    ensure!(result.len() <= 256, "stack exceeds 256 capture attachments");
     Ok(result)
 }
 
@@ -358,8 +436,11 @@ fn command(config: &Config, target: &Target) -> Result<Command> {
         c.args(["--net", "--"]).arg(&executable);
         c
     };
-    c.args(["--capture-network-worker", "-i", &target.bridge])
-        .env("LC_ALL", "C")
+    c.args(["--capture-network-worker", "-i", &target.bridge]);
+    if target.attachment.is_some() {
+        c.arg("--attachment");
+    }
+    c.env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -395,15 +476,16 @@ async fn records(
             u32::from_be_bytes(a)
         }
     };
+    let attachment_format = word(&header[20..24]) == 147;
     ensure!(
-        word(&header[20..24]) == 1,
+        word(&header[20..24]) == 1 || (attachment_format && target.attachment.is_some()),
         "capture interface must provide Ethernet frames"
     );
     {
         let mut output = output.lock().unwrap();
         output.links[index].state = "capturing".into();
         output.links[index].detail =
-            "Bridge metadata · payloads discarded · capture loss is not measured live".into();
+            "Attachment observations · both ends counted separately · payloads discarded · capture loss not measured".into();
     }
     loop {
         let mut record = [0; 16];
@@ -418,18 +500,25 @@ async fn records(
         let size = word(&record[8..12]) as usize;
         let length = word(&record[12..16]);
         ensure!(
-            size <= SNAPLEN && size <= length as usize,
+            size <= SNAPLEN + usize::from(attachment_format) && size <= length as usize,
             "invalid pcap frame length"
         );
-        let mut frame = [0; SNAPLEN];
+        let mut frame = [0; SNAPLEN + 1];
         reader.read_exact(&mut frame[..size]).await?;
-        output.lock().unwrap().ingest(
+        let (offset, inbound) = if attachment_format {
+            ensure!(size > 0 && frame[0] <= 1, "invalid attachment direction");
+            (1, Some(frame[0] == 1))
+        } else {
+            (0, None)
+        };
+        output.lock().unwrap().ingest_observation(
             index,
             target,
-            &frame[..size],
-            length,
+            &frame[offset..size],
+            length - offset as u32,
             u64::from(word(&record[..4])) * 1000
                 + u64::from(word(&record[4..8])) / if nanos { 1_000_000 } else { 1000 },
+            inbound,
         );
     }
 }
@@ -440,6 +529,10 @@ async fn collect(
     output: Arc<StdMutex<Output>>,
     stop: CancellationToken,
 ) {
+    if target.counters {
+        counters::collect(config, target, index, output, stop).await;
+        return;
+    }
     let result: Result<()> = async {
         ensure!(!stop.is_cancelled(), "Capture stopped");
         let mut child = command(&config, &target)?.spawn().context(

@@ -249,6 +249,21 @@ while you use **Terminal**, select nodes, hide the panel, or filter the table.
 Run a server in one VM and `curl` its network address from another VM to see
 request and response traffic light up their graph connections.
 
+- Capture observes each runtime TAP independently and attributes its direction
+  to the attached VM, including native-device interfaces with empty or guest-changed
+  MACs. A packet crossing two observed attachments appears twice: once at each
+  endpoint. Coverage counters are per attachment, not deduplicated network totals.
+- Native Ethernet bindings without a runtime TAP are observed using read-only
+  `vm shell` guest NIC counters while capture is active. The guest interface must
+  uniquely match the binding's configured MAC. Missing SSH access, `ip`, or a
+  matching interface appears as unavailable coverage. Counter resets establish
+  a new baseline. These rows are labeled **NIC counters** and have no VNI or
+  peer identity; VNI/IP filters exclude them.
+- Native-device edges animate only their measured binding. DPU uplinks use TAP
+  packet observations; host-to-device links use guest counters. No traffic is
+  propagated through an unobserved internal device path or attributed to another
+  device port merely because it shares the same device.
+
 - The table shows directional, one-second flow summaries: time in UTC, network,
   source/destination, protocol, VNI, packets, and bytes. **Search** matches all
   space-separated terms across VM names, MACs, inner/outer IPs, ports, protocol,

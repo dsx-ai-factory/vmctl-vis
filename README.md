@@ -146,9 +146,9 @@ come from the backend user's existing `vm login` configuration. A name such as
 `library/ubuntu-26.04-amd64` needs that registry setting if it is not already
 cached; it is not a built-in public download location. Missing registry settings,
 authentication failures, and build failures appear in Activity and stop Up
-before it applies the stack. Builds and downloads use the same state directory
-and manifest working directory as the final Up command. No custom state directory
-is required when the default catalog is the intended destination.
+before it applies the stack. Builds and downloads use the same manifest working
+directory as the final Up command. All commands use vmctl's normal configuration
+and default catalog.
 
 The service binds to loopback, requires a bearer token on every API endpoint,
 and permits only explicit browser origins (the two localhost Trunk origins by
@@ -156,12 +156,11 @@ default). For another machine, run it there and forward port 8787 over SSH.
 This is a single-user prototype, not a public multi-tenant service. HTTP remote
 access from an HTTPS UI also needs an appropriate HTTPS proxy.
 
-The stack library is stored at `$XDG_STATE_HOME/vmctl-viz/stacks.json` (default
-`~/.local/state/vmctl-viz/stacks.json`). The standalone service accepts
-`--registry`, `--vm-bin`, `--vm-state-dir`, repeatable `--stack`, and `--listen`.
-Pass `--vm-state-dir /path/to/state` to the backend (or native CLI) when the
-deployment uses a nondefault vmctl catalog. Every read and action uses that
-same absolute state directory, including commands run beside a manifest.
+Opened manifests are registered for the current session. Deployed stacks are
+discovered through `vm stack list`; vmctl-viz keeps no separate stack registry
+or VM state directory. Old `~/.local/state/vmctl-viz/stacks.json` files are ignored
+and can be deleted. The standalone service accepts `--vm-bin`, repeatable
+`--stack`, and `--listen`.
 Desktop can use an already running service with `--backend URL --backend-token TOKEN`.
 Closing desktop stops its embedded backend. If an operation is active, the
 close dialog offers **Wait and close**, **Interrupt and close**, or **Keep editing**.
@@ -306,9 +305,8 @@ just traffic /path/to/stack.yaml
 
 The recipe forwards all options to the script and uses `uv` to supply its
 dependencies. You can also run `uv run scripts/traffic_show.py` directly.
-It checks vmctl's selected catalog first. If the stack is absent, it uses
-`vm state list` to search the registered catalogs for that stack. Use
-`--state-dir /path/to/state` to override discovery or resolve multiple matches.
+It uses vmctl's current catalog, just like the launcher and ordinary `vm`
+commands. Bring the stack Up there before generating traffic.
 
 It uses `vm shell` to run temporary Python agents in the declared guests. Six
 phases repeat for three minutes: shared-network fan-out, hub sweep, network chase,
@@ -338,7 +336,8 @@ for heavier traffic.
 
 ## Editor
 
-A runnable two-VM example is available in [examples/launcher-toy](examples/launcher-toy/README.md).
+Start with the [numbered vmctl and networking tutorial](examples/README.md).
+The bundled `--demo` opens its two-machine [first LAN](examples/01-first-lan/README.md).
 
 ```sh
 cargo run -- --demo
@@ -440,40 +439,33 @@ just web /path/to/stack.yaml # browser app + backend
 These targets build automatically. `just run` forwards extra arguments to the
 desktop app; `just web` forwards them to the backend.
 
-Open the large bundled NICo/DPF topology with either command:
+The [tutorial course](examples/README.md) contains ten independent labs, from
+an isolated VM through a working office application. Prepare the shared image
+once, then run a lesson and open its manifest:
 
 ```sh
-just run examples/nico-fabric/nico-dpf.yaml          # desktop editor
-just web examples/nico-fabric/nico-dpf.yaml          # browser app + backend
+examples/prepare.sh --bootstrap
+examples/01-first-lan/run.sh
+just run examples/01-first-lan/vm.yaml
+# Or launch the browser app and backend:
+just web examples/01-first-lan/vm.yaml
 ```
 
-For the browser, open the printed Launcher URL, then select the manifest from
-**File → Open live stack**.
-Use `examples/demo.yaml` for the synthetic example or
-`examples/nico-fabric/controllers.yaml` for the smaller four-VM controller and
-switch example. Additional desktop flags work the same way, for example
-`just run examples/demo.yaml --quit-after 5`.
+The UI joins the deployed stack. Start capture and follow the lesson's traffic
+and fault exercises. For 01–03, `run.sh` performs guest configuration explicitly;
+if starting through UI Up, run the adjacent `configure.sh` afterward. Lessons
+04–09 use derived images with first-boot configuration. `--demo` loads the
+first-LAN manifest for editing without starting VMs.
 
-The large example is bundled in
-[`examples/nico-fabric/nico-dpf.yaml`](examples/nico-fabric/nico-dpf.yaml), copied
-from `examples/nico-local/vm.yaml` at vmctl's fabric branch commit `976cb198`.
-Viewing it requires no neighboring checkout. Build and firmware paths are
-preserved from upstream; vmctl validation and YAML export require those assets.
-Opening a stack with these commands does not deploy VMs.
+The [remaining curriculum](examples/ROADMAP.md) specifies lessons 10–27,
+including VLANs, BGP, VXLAN/EVPN, multi-host labs, PXE, devices, and infrastructure
+platforms. [Validation notes](examples/VALIDATION.md) distinguish tested behavior
+from host requirements. Run `just examples-check` for static validation or pass
+`--live` for the complete boot/verify/cleanup workflow.
 
-For a large example that runs on an x86 Linux host with KVM, use
-[`examples/x86-fabric/vm.yaml`](examples/x86-fabric/vm.yaml): 18 Ubuntu VMs,
-27 networks, and 6 persistent volumes. It uses the local
-`library/ubuntu-26.04-amd64` image. Pass the state directory containing that image
-to the UI, then click **Up**:
-
-```sh
-just run examples/x86-fabric/vm.yaml --vm-state-dir /path/to/your/vmctl/state
-```
-
-See its [README](examples/x86-fabric/README.md) for resource requirements, browser
-launch instructions, and cleanup. Its controller, switch, and storage names are
-topology roles; guests boot ordinary Ubuntu without those services installed.
+The previous topology-only examples now have dedicated regression fixtures under
+[`tests/fixtures`](tests/fixtures/README.md). Existing deployed stacks can still
+be inspected or removed by name in their original vmctl catalog.
 
 ## Editor workflow
 
@@ -510,7 +502,7 @@ topology roles; guests boot ordinary Ubuntu without those services installed.
   with the referencing VM's name; remove that attachment first. **Undo/Redo**
   restore document changes. Ctrl+Z/Ctrl+Y work outside text inputs, which retain
   their own editing shortcuts.
-- Each network uses its attached VM with the largest total managed NIC count
+- **Compact networks** is the default rendering mode. Each network uses its attached VM with the largest total managed NIC count
   (including repeated NICs and native-device uplinks) as its hub. Ties use node
   ID order. Other members draw individual cables directly to that VM, with a
   distinct color for every network, instead of a separate network band.
@@ -528,19 +520,34 @@ topology roles; guests boot ordinary Ubuntu without those services installed.
   Groups stay together even when their network memberships differ. Other
   resources sit near their owners, outside the rack boxes. Editing power targets
   or device bindings recomputes the groups.
-  Egress remains at the bottom. Group proximity takes precedence over NIC
+  Egress remains below the other resource cards. Group proximity takes precedence over NIC
   ordering within a group. Placement expresses ownership and proximity, not hop counts.
   Port ordering follows neighboring nodes, and cables use separate tracks and
   rounded elbows, with links between hubs above the rack tops. The hub has no self-cable;
   networks with no member VMs remain as compact cards. Host links also connect
   through the hub. This only changes the drawing, never the declared topology
-  or NIC numbering.
+  or NIC numbering. These hubs are layout anchors selected by a heuristic;
+  they do not establish that a VM forwards traffic or provides the network.
+- Choose **Network buses** in the topology toolbar to draw networks shared by
+  two or more VMs as distinct bars below all resources. **Show all networks**
+  also reveals single-VM networks as normal cards beside their VM, and empty
+  networks as bars. Membership counts distinct VMs, including when a VM has
+  multiple NICs on the same network. External networks follow the same rules.
+  Cards become bars when a second VM attaches; single-VM cards move with their
+  VM or rack. Every visible NIC connects to its declared network, with no VM
+  standing in for the network. Card positions, rack groups, upstream tiers, and drag
+  constraints stay the same as in the compact view. Bars follow cards downward
+  and stay separate; drag a bar down to add spacing before it. **Layout** resets
+  that spacing. Switching modes preserves selection, resource/link visibility,
+  network colors, and captured traffic; network focus works identically in both.
+  SVG/PNG exports use the selected mode. New documents start in the compact mode.
 - Click a cable to inspect its network; double-click it to focus that network.
   Networks are also available in **Resources**, including networks with only one
   member. **Focus network** arranges members inside a network rectangle. NIC
   labels beneath each VM preserve its connections to other networks; click a
   label to inspect that network or double-click to focus it. **All topology**
-  restores the overview's layout and camera. Hover a VM to see the networks it represents.
+  restores the overview's layout and camera. Hover cables for their relationship
+  type and manifest evidence; compact-mode anchor tooltips explain the heuristic.
 - Drag cards, rack group headers, or network headers, pan empty canvas, scroll
   to zoom, or use **Fit/Layout**. Dragging a rack header or member moves the whole
   rack; racks containing network hubs stay anchored to the top row. Dragging only changes the drawing, never network membership.
@@ -574,8 +581,8 @@ so a newer field cannot silently disappear on export.
 | Resource | Visual | Meaning |
 | --- | --- | --- |
 | VM | Server card with a rack icon | Declared machine, without invented runtime values |
-| Network | Selectable band; enclosing rectangle in network focus | Owned L2 network; aliases use actual network identity |
-| External network | Double-outline band or rectangle | Declared external network or undeclared reference |
+| Network | Layout anchor in compact mode; shared bottom bar in bus mode (Show all adds single-VM cards and empty bars); enclosing rectangle in network focus | Owned L2 network; aliases use actual network identity |
+| External network | Layout anchor in compact mode; double-outline bar or focus rectangle | Declared external network or undeclared reference |
 | Device | Chip with pins | Native device declaration; edges identify binding/port |
 | Volume | Cylinder | Persistent volume with read/write attachment edges |
 | Image | Stacked sheets | Format 0.1 top-level image build |
@@ -584,6 +591,9 @@ so a newer field cannot silently disappear on export.
 | Missing reference | Red warning card | Incomplete draft reference to fix before export |
 
 NIC slots follow list order. Dependency and power-control edges have arrowheads.
+Static connections describe manifest relationships. Animated pulses describe
+captured traffic mapped to declared NIC attachments; direction and throughput
+do not establish an end-to-end route, successful delivery, or propagation latency.
 The overview draws each VM once, including VMs attached to several networks.
 Network focus shows only the selected network's member VMs and their NICs;
 other resources remain accessible in the resource list. Empty networks remain

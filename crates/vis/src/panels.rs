@@ -120,6 +120,7 @@ impl App {
             {
                 self.diagram_open = true;
             }
+            self.graph.layout_control(ui);
         });
         ui.horizontal_wrapped(|ui| {
             ui.add(

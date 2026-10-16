@@ -1,0 +1,58 @@
+# Run prerequisites and exercises are in the adjacent README.md.
+version: '0.6'
+name: tutorial-04
+networks:
+  tutorial-04-lan: {}
+vms:
+  tutorial-04-west:
+    image:
+      tag: tutorial-04/appliance:latest
+      build:
+        path: image
+        args:
+          service_label: Office
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-04-lan
+      mac: 02:00:04:00:01:01
+      ip: 10.104.0.10/24
+    env:
+      ROLE:
+        value: west
+      MESSAGE:
+        value: Hello from the west office
+      MAC1:
+        value: 02:00:04:00:01:01
+      ADDRESS1:
+        value: 10.104.0.10/24
+    wait_ready: true
+    ready_timeout: 3m
+  tutorial-04-east:
+    image:
+      tag: tutorial-04/appliance:latest
+      build:
+        path: image
+        args:
+          service_label: Office
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-04-lan
+      mac: 02:00:04:00:02:01
+      ip: 10.104.0.20/24
+    env:
+      ROLE:
+        value: east
+      MESSAGE:
+        value: Hello from the east office
+      MAC1:
+        value: 02:00:04:00:02:01
+      ADDRESS1:
+        value: 10.104.0.20/24
+    wait_ready: true
+    ready_timeout: 3m

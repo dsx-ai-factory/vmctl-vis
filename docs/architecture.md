@@ -14,8 +14,8 @@ crates/cli (native) -> starts crates/server + crates/vis
 ```
 
 The UI has no dependency on the server. The server owns Axum, Tokio process
-execution, the on-disk library, and observation. Both native and browser use
-the same HTTP client and API contract. Only the native composition root links
+execution, session manifest registration, and observation. Native and browser
+use the same HTTP client and API contract. Only the native composition root links
 both UI and backend; the WebAssembly dependency tree excludes the backend.
 
 The editor joins observations to the loaded manifest using both stack name and
@@ -31,7 +31,7 @@ meaning. Resource operations share the stack mutation semaphore and activity
 output. Only VM rows expose a lifecycle menu; other resources show status alone.
 
 Terminal sessions live in the server crate (`portable-pty`) and launch only
-`vm shell <resolved VM ID>` in the selected state directory. The CLI owns SSH
+`vm shell <resolved VM ID>` using vmctl's normal defaults. The CLI owns SSH
 credentials and vsock transport. Authenticated HTTP endpoints create sessions,
 read output by byte offset, send ordered input/resize messages, and close them.
 Buffers are bounded; stale cursors report truncation; sessions expire after ten
@@ -77,8 +77,9 @@ use argument vectors, no host shell, null stdin, deadlines, and kill-on-drop
 whitelist display fields so resolved guest environment values do not enter the API.
 
 The local API requires bearer authentication and explicit CORS origins. Static
-assets can be served from the same process. The library stores manifest paths
-atomically; jobs are session-only. See the README for commands and prototype limits.
+assets can be served from the same process. Registered manifest paths and jobs
+are session-only; deployed stacks persist in vmctl's own catalog. See the README
+for commands and prototype limits.
 
 The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable

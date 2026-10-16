@@ -1,7 +1,6 @@
 """Discovery and planner checks; no vmctl, guests, or root access needed."""
 import copy
 import json
-from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -75,63 +74,43 @@ class TrafficPlanTest(unittest.TestCase):
                     plan(nodes, self.manifest)
 
 
-class StateDiscoveryTest(unittest.TestCase):
+class InventoryTest(unittest.TestCase):
     def setUp(self):
         reader = patch("traffic_show.subprocess.check_output")
         self.read = reader.start()
         self.addCleanup(reader.stop)
         self.nodes = [machine("a", ["shared"]), machine("b", ["shared"])]
         self.data = json.dumps(dict(machines=self.nodes))
-        self.empty = json.dumps(dict(machines=[]))
-        self.registry = ("ID     NAME  DEFAULT  PATH\n"
-                         "one    old            /tmp/old\n"
-                         "two    lab   *        /tmp/lab with spaces\n")
 
-    def test_selected_catalog_is_used_without_registry_lookup(self):
+    def test_default_catalog_is_used(self):
         self.read.return_value = self.data
-        cli, nodes = resolve_inventory("vm", None, "unrelated-name")
-        self.assertEqual(cli, ["vm"])
+        cli, nodes = resolve_inventory("/tmp/vm tool", "unrelated-name")
+        self.assertEqual(cli, ["/tmp/vm tool"])
         self.assertEqual(nodes, self.nodes)
-        self.assertEqual(self.read.call_count, 1)
-
-    def test_explicit_catalog_is_never_overridden_even_when_empty(self):
-        self.read.return_value = self.empty
-        cli, nodes = resolve_inventory("/tmp/vm tool", Path("/tmp/chosen"), "unrelated-name")
-        self.assertEqual(cli, ["/tmp/vm tool", "--state-dir", "/tmp/chosen"])
-        self.assertEqual(nodes, [])
         self.assertEqual(self.read.call_args.args[0], cli + ["ps", "--format", "json"])
         self.assertEqual(self.read.call_count, 1)
 
-    def test_discovers_catalog_with_spaces_and_keeps_stopped_nodes(self):
+    def test_missing_stack_does_not_search_other_catalogs(self):
+        self.read.return_value = json.dumps(dict(machines=[]))
+        with self.assertRaisesRegex(ValueError, "current catalog.*Bring it Up"):
+            resolve_inventory("vm", "unrelated-name")
+        self.assertEqual(self.read.call_count, 1)
+
+    def test_stopped_nodes_are_preserved(self):
         self.nodes[0]["state"] = "stopped"
-        data = json.dumps(dict(machines=self.nodes))
-        self.read.side_effect = [self.empty, self.registry, self.empty, data]
-        cli, nodes = resolve_inventory("vm", None, "unrelated-name")
-        self.assertEqual(cli, ["vm", "--state-dir", "/tmp/lab with spaces"])
+        self.read.return_value = json.dumps(dict(machines=self.nodes))
+        _, nodes = resolve_inventory("vm", "unrelated-name")
         self.assertEqual(nodes, self.nodes)
-        self.assertEqual(self.read.call_args_list[1].args[0], ["vm", "state", "list"])
-        self.assertEqual(self.read.call_args.args[0], cli + ["ps", "--format", "json"])
-
-    def test_multiple_matches_require_explicit_selection(self):
-        self.read.side_effect = [self.empty, self.registry, self.data, self.data]
-        with self.assertRaisesRegex(ValueError, "multiple catalogs.*--state-dir"):
-            resolve_inventory("vm", None, "unrelated-name")
 
     def test_same_vm_names_in_other_stack_are_not_a_match(self):
-        self.read.side_effect = [self.empty, self.registry, self.data, self.data]
+        self.read.return_value = self.data
         with self.assertRaisesRegex(ValueError, "not found"):
-            resolve_inventory("vm", None, "another-stack")
+            resolve_inventory("vm", "another-stack")
 
-    def test_unreadable_catalog_is_reported_instead_of_silently_choosing(self):
-        error = subprocess.CalledProcessError(1, ["vm"], output="catalog unavailable")
-        self.read.side_effect = [self.empty, self.registry, self.data, error]
+    def test_unreadable_catalog_is_reported(self):
+        self.read.side_effect = subprocess.CalledProcessError(1, ["vm"], output="catalog unavailable")
         with self.assertRaisesRegex(RuntimeError, "catalog unavailable"):
-            resolve_inventory("vm", None, "unrelated-name")
-
-    def test_unrecognized_registry_output_is_not_guessed(self):
-        self.read.side_effect = [self.empty, "unexpected output\n"]
-        with self.assertRaisesRegex(RuntimeError, "--state-dir"):
-            resolve_inventory("vm", None, "unrelated-name")
+            resolve_inventory("vm", "unrelated-name")
 
 
 if __name__ == "__main__":

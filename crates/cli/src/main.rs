@@ -28,9 +28,6 @@ struct Args {
     /// vm executable used for validation and the local launcher service
     #[arg(long, default_value = "vm")]
     vm_bin: PathBuf,
-    /// vmctl catalog used by the embedded launcher backend.
-    #[arg(long, conflicts_with = "backend")]
-    vm_state_dir: Option<PathBuf>,
     /// Validation deadline, in seconds
     #[arg(long,default_value_t=20,value_parser=clap::value_parser!(u64).range(1..=300))]
     timeout: u64,
@@ -142,9 +139,7 @@ fn run(args: Args) -> Result<()> {
         } else {
             let backend = vmctl_viz_server::Embedded::start(vmctl_viz_server::Config {
                 vm_bin: args.vm_bin.clone(),
-                vm_state_dir: args.vm_state_dir,
                 stacks: doc.source.iter().cloned().collect(),
-                registry: Some(vmctl_viz_server::default_registry()),
                 ..Default::default()
             })?;
             let service = backend.service();

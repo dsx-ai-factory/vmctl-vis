@@ -1,6 +1,6 @@
 # Developer functionality and observability audit
 
-Audit date: 2026-10-16. All findings are open recommendations; this directory does not record implementation work.
+Audit date: 2026-10-16. Remaining findings are open recommendations; completed todos are removed from this index.
 
 ## Assessment
 
@@ -16,7 +16,6 @@ The findings are ordered by audit priority. The implementation sequence below gr
 
 | # | Finding | Status |
 | --- | --- | --- |
-| 1 | [Make the topology's visual claims trustworthy](01-trustworthy-topology.md) | Open |
 | 2 | [Expose the evidence already collected](02-observation-evidence.md) | Open |
 | 3 | [Make draft, saved, applied, and observed state explicit](03-state-and-drift.md) | Open |
 | 4 | [Make selection preserve the investigation](04-selection-and-context.md) | Open |

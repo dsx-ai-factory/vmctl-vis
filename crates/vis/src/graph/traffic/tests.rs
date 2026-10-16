@@ -64,6 +64,167 @@ fn frame(ctx: &egui::Context, graph: &mut Graph, topology: &Topology, time: f64)
 }
 
 #[test]
+fn buses_animate_both_observed_endpoints_with_direction_vni_and_visibility() {
+    let t = topology();
+    let mut graph = Graph::default();
+    graph.set_network_layout(NetworkLayout::Buses);
+    graph.sync(&t);
+    let request = rate(1000., Some(42));
+    let mut response = rate(2000., Some(42));
+    std::mem::swap(&mut response.flow.source, &mut response.flow.destination);
+    graph.traffic = vec![request, response, rate(500., Some(43))];
+    let scene = graph.scene(&t);
+    let targets = graph.traffic_targets(&t, &scene);
+    assert_eq!(targets.len(), 6);
+    for (key, line) in targets {
+        let edge = t.edges.iter().find(|e| e.id == key.edge).unwrap();
+        assert_eq!(line.path, scene.nic_path(edge).unwrap());
+        assert!(scene.cards[&key.from].contains(line.path[0]));
+        assert!(scene.bands[&key.to].contains(*line.path.last().unwrap()));
+        assert_eq!(
+            line.bytes,
+            if key.vni == Some(43) {
+                500.
+            } else if (key.from == "vm:a") == (key.direction == Direction::Outbound) {
+                1000.
+            } else {
+                2000.
+            }
+        );
+    }
+    graph.set_links_visible(
+        &ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "a"),
+        false,
+    );
+    let targets = graph.traffic_targets(&t, &scene);
+    assert_eq!(targets.len(), 3);
+    assert!(targets.keys().all(|key| key.from == "vm:b"));
+    graph.set_links_visible(
+        &ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+        false,
+    );
+    assert!(graph.traffic_targets(&t, &scene).is_empty());
+}
+
+#[test]
+fn bus_filter_preserves_capture_and_never_leaves_hidden_network_afterglows() {
+    let shared = topology();
+    let mut single = shared.clone();
+    single
+        .edges
+        .retain(|e| e.from != "vm:b" || e.kind != EdgeKind::Nic);
+    let ctx = egui::Context::default();
+    let paint = |graph: &mut Graph, t: &Topology, time| {
+        graph.sync(t);
+        let scene = graph.scene(t);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                let painter = ui.painter().clone();
+                graph.draw_traffic(
+                    ui,
+                    &painter,
+                    t,
+                    &scene,
+                    View {
+                        zoom: 1.,
+                        center: Pos2::ZERO,
+                    },
+                );
+            },
+        );
+        output.textures_delta.clear();
+        output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+            .count()
+    };
+    let mut graph = Graph::default();
+    graph.set_network_layout(NetworkLayout::Buses);
+    let mut observed = rate(1000., Some(42));
+    observed.flow.destination.vm = None;
+    graph.traffic = vec![observed];
+    assert_eq!(paint(&mut graph, &single, 0.), 0);
+    assert!(graph.traffic_lines.is_empty());
+    graph.set_show_all_networks(true);
+    paint(&mut graph, &single, 1.);
+    assert_eq!(paint(&mut graph, &single, 2.), 1);
+    let (key, line) = graph.traffic_lines.iter().next().unwrap();
+    assert_eq!(key.from, "vm:a");
+    assert_eq!(key.vni, Some(42));
+    assert_eq!(key.direction, Direction::Outbound);
+    assert!(graph.scene(&single).cards["network:fabric"].contains(*line.path.last().unwrap()));
+    graph.set_show_all_networks(false);
+    assert_eq!(paint(&mut graph, &single, 3.), 0);
+    assert!(graph.traffic_lines.is_empty());
+    assert_eq!(graph.traffic[0].bytes_per_second, 1000.);
+    // Filtered networks still show their traffic when explicitly focused.
+    graph.focus("network:fabric", &single);
+    paint(&mut graph, &single, 4.);
+    assert_eq!(paint(&mut graph, &single, 5.), 1);
+    graph.overview();
+    paint(&mut graph, &shared, 6.);
+    assert_eq!(paint(&mut graph, &shared, 7.), 1);
+    let line = graph.traffic_lines.values().next().unwrap();
+    assert!(graph.scene(&shared).bands["network:fabric"].contains(*line.path.last().unwrap()));
+    // Removing the second member hides the bus immediately, even as the old
+    // observed stream fades internally. No dangling pulse should be painted.
+    assert_eq!(paint(&mut graph, &single, 7.1), 0);
+    assert!(graph.traffic_lines.values().any(|l| l.opacity > 0.));
+    graph.set_show_all_networks(true);
+    paint(&mut graph, &single, 8.);
+    assert_eq!(paint(&mut graph, &single, 9.), 1);
+    graph.set_links_visible(
+        &ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+        false,
+    );
+    assert_eq!(paint(&mut graph, &single, 9.1), 0);
+}
+
+#[test]
+fn switching_network_modes_replaces_old_routes_but_preserves_capture_rates() {
+    let t = topology();
+    let ctx = egui::Context::default();
+    let mut graph = Graph {
+        traffic: vec![rate(1000., Some(42))],
+        ..Default::default()
+    };
+    frame(&ctx, &mut graph, &t, 0.);
+    frame(&ctx, &mut graph, &t, 2.);
+    assert_eq!(graph.traffic_lines.len(), 1);
+    graph.set_network_layout(NetworkLayout::Buses);
+    frame(&ctx, &mut graph, &t, 2.1);
+    assert_eq!(graph.traffic_lines.len(), 2);
+    let scene = graph.scene(&t);
+    assert!(
+        graph
+            .traffic_lines
+            .values()
+            .all(|line| scene.bands["network:fabric"].contains(*line.path.last().unwrap()))
+    );
+    graph.focus("network:fabric", &t);
+    frame(&ctx, &mut graph, &t, 2.2);
+    assert!(
+        graph
+            .traffic_lines
+            .values()
+            .all(|line| line.path.len() == 2)
+    );
+    graph.overview();
+    frame(&ctx, &mut graph, &t, 2.3);
+    assert_eq!(graph.traffic_lines.len(), 2);
+    graph.set_network_layout(NetworkLayout::Compact);
+    frame(&ctx, &mut graph, &t, 2.4);
+    assert_eq!(graph.traffic_lines.len(), 1);
+    assert_eq!(graph.traffic[0].bytes_per_second, 1000.);
+}
+
+#[test]
 fn rate_controls_pulse_size_speed_and_density_while_fades_are_continuous() {
     let mut light = TrafficLine::default();
     let mut heavy = TrafficLine::default();
@@ -248,177 +409,198 @@ fn pulse_motion_follows_corners_in_both_directions_and_ignores_zero_length_segme
 
 #[test]
 fn ambiguous_nics_and_unknown_endpoints_are_never_invented() {
-    let mut t = topology();
-    let mut duplicate = t
-        .edges
-        .iter()
-        .find(|e| e.from == "vm:a" && e.kind == EdgeKind::Nic)
-        .unwrap()
-        .clone();
-    duplicate.id.push_str("-duplicate");
-    t.edges.push(duplicate);
-    let mut graph = Graph::default();
-    graph.sync(&t);
-    graph.traffic = vec![rate(1000., None)];
-    let targets = graph.traffic_targets(&t, &graph.scene(&t));
-    assert_eq!(targets.len(), 1);
-    assert_eq!(targets.keys().next().unwrap().from, "vm:b");
-    graph.traffic[0].flow.destination.vm = None;
-    assert!(graph.traffic_targets(&t, &graph.scene(&t)).is_empty());
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut t = topology();
+        let mut duplicate = t
+            .edges
+            .iter()
+            .find(|e| e.from == "vm:a" && e.kind == EdgeKind::Nic)
+            .unwrap()
+            .clone();
+        duplicate.id.push_str("-duplicate");
+        t.edges.push(duplicate);
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        graph.sync(&t);
+        graph.traffic = vec![rate(1000., None)];
+        let targets = graph.traffic_targets(&t, &graph.scene(&t));
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets.keys().next().unwrap().from, "vm:b");
+        graph.traffic[0].flow.destination.vm = None;
+        assert!(graph.traffic_targets(&t, &graph.scene(&t)).is_empty());
+    }
 }
 
 #[test]
 fn removed_connections_drain_without_moving_old_traffic_to_new_network() {
-    let mut t = topology();
-    let ctx = egui::Context::default();
-    let mut graph = Graph::default();
-    graph.traffic = vec![rate(1_000_000., Some(42))];
-    frame(&ctx, &mut graph, &t, 0.);
-    assert!(graph.traffic_lines.values().all(|l| l.opacity == 0.));
-    frame(&ctx, &mut graph, &t, 2.);
-    let (key, old) = graph
-        .traffic_lines
-        .iter()
-        .find(|(k, _)| k.from == "vm:b")
-        .unwrap();
-    let (key, old) = (key.clone(), old.clone());
-    let edge = t.edges.iter_mut().find(|e| e.id == key.edge).unwrap();
-    edge.to = "network:other".into();
-    frame(&ctx, &mut graph, &t, 2.1);
-    let faded = &graph.traffic_lines[&key];
-    assert_eq!(faded.path, old.path);
-    assert!(faded.opacity > old.opacity * 0.9 && faded.opacity < old.opacity);
-    assert_eq!(faded.bytes, 0.);
-    assert!(graph.traffic_lines.keys().all(|k| k.to != "network:other"));
-    graph.traffic.clear();
-    frame(&ctx, &mut graph, &t, 12.);
-    assert!(graph.traffic_lines.is_empty());
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut t = topology();
+        let ctx = egui::Context::default();
+        let mut graph = Graph {
+            traffic: vec![rate(1_000_000., Some(42))],
+            ..Graph::default()
+        };
+        graph.set_network_layout(mode);
+        frame(&ctx, &mut graph, &t, 0.);
+        assert!(graph.traffic_lines.values().all(|l| l.opacity == 0.));
+        frame(&ctx, &mut graph, &t, 2.);
+        let (key, old) = graph
+            .traffic_lines
+            .iter()
+            .find(|(k, _)| k.from == "vm:b")
+            .unwrap();
+        let (key, old) = (key.clone(), old.clone());
+        let edge = t.edges.iter_mut().find(|e| e.id == key.edge).unwrap();
+        edge.to = "network:other".into();
+        frame(&ctx, &mut graph, &t, 2.1);
+        let faded = &graph.traffic_lines[&key];
+        assert_eq!(faded.path, old.path);
+        assert!(faded.opacity > old.opacity * 0.9 && faded.opacity < old.opacity);
+        assert_eq!(faded.bytes, 0.);
+        assert!(graph.traffic_lines.keys().all(|k| k.to != "network:other"));
+        graph.traffic.clear();
+        frame(&ctx, &mut graph, &t, 12.);
+        assert!(graph.traffic_lines.is_empty());
+    }
 }
 
 #[test]
 fn focus_and_visibility_respect_declared_links() {
-    let t = topology();
-    let mut graph = Graph::default();
-    graph.traffic = vec![rate(1000., None)];
-    graph.focus("network:fabric", &t);
-    graph.sync(&t);
-    let targets = graph.traffic_targets(&t, &graph.scene(&t));
-    assert_eq!(targets.len(), 2);
-    assert!(targets.values().all(|line| line.path.len() == 2));
-    graph.set_links_visible(
-        &ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "a"),
-        false,
-    );
-    assert_eq!(graph.traffic_targets(&t, &graph.scene(&t)).len(), 1);
-    graph.focus("network:other", &t);
-    graph.sync(&t);
-    assert!(graph.traffic_targets(&t, &graph.scene(&t)).is_empty());
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let t = topology();
+        let mut graph = Graph {
+            traffic: vec![rate(1000., None)],
+            ..Graph::default()
+        };
+        graph.set_network_layout(mode);
+        graph.focus("network:fabric", &t);
+        graph.sync(&t);
+        let targets = graph.traffic_targets(&t, &graph.scene(&t));
+        assert_eq!(targets.len(), 2);
+        assert!(targets.values().all(|line| line.path.len() == 2));
+        graph.set_links_visible(
+            &ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "a"),
+            false,
+        );
+        assert_eq!(graph.traffic_targets(&t, &graph.scene(&t)).len(), 1);
+        graph.focus("network:other", &t);
+        graph.sync(&t);
+        assert!(graph.traffic_targets(&t, &graph.scene(&t)).is_empty());
+    }
 }
 
 #[test]
 fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
-    let mut t = manifest::topology(
-        &Document::from_upload(
-            "selection.yaml",
-            br#"
-version: '0.6'
-name: selection
-networks:
-  fabric: {}
-  other: {}
-vms:
-  a: {image: fixture, nics: [{network: fabric}]}
-  b: {image: fixture, nics: [{network: fabric}]}
-  c: {image: fixture, nics: [{network: fabric}]}
-  d: {image: fixture, nics: [{network: other}]}
-  e: {image: fixture, nics: [{network: other}]}
-  isolated: {image: fixture}
-"#,
-        )
-        .unwrap(),
-    );
-    let ctx = egui::Context::default();
-    // Render just the traffic layer so each submitted mesh is one stream.
-    let paint = |graph: &mut Graph, t: &Topology, time| {
-        graph.sync(t);
-        let scene = graph.scene(t);
-        let mut output = ctx.run_ui(
-            egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
-                time: Some(time),
-                ..Default::default()
-            },
-            |ui| {
-                let painter = ui.painter().clone();
-                graph.draw_traffic(
-                    ui,
-                    &painter,
-                    t,
-                    &scene,
-                    View {
-                        zoom: 1.,
-                        center: Pos2::ZERO,
-                    },
-                );
-            },
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut t = manifest::topology(
+            &Document::from_upload(
+                "selection.yaml",
+                br#"
+    version: '0.6'
+    name: selection
+    networks:
+      fabric: {}
+      other: {}
+    vms:
+      a: {image: fixture, nics: [{network: fabric}]}
+      b: {image: fixture, nics: [{network: fabric}]}
+      c: {image: fixture, nics: [{network: fabric}]}
+      d: {image: fixture, nics: [{network: other}]}
+      e: {image: fixture, nics: [{network: other}]}
+      isolated: {image: fixture}
+    "#,
+            )
+            .unwrap(),
         );
-        output.textures_delta.clear();
-        output
-            .shapes
-            .iter()
-            .filter(|s| matches!(s.shape, egui::Shape::Mesh(_)))
-            .count()
-    };
-    let mut graph = Graph::default();
-    for (vm, network) in [
-        ("a", "fabric"),
-        ("b", "fabric"),
-        ("c", "fabric"),
-        ("d", "other"),
-        ("e", "other"),
-    ] {
-        let mut traffic = rate(1_000_000., None);
-        traffic.flow.network = network.into();
-        traffic.flow.source.vm = Some(vm.into());
-        traffic.flow.destination = traffic.flow.source.clone();
-        graph.traffic.push(traffic);
+        let ctx = egui::Context::default();
+        // Render just the traffic layer so each submitted mesh is one stream.
+        let paint = |graph: &mut Graph, t: &Topology, time| {
+            graph.sync(t);
+            let scene = graph.scene(t);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200., 900.))),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| {
+                    let painter = ui.painter().clone();
+                    graph.draw_traffic(
+                        ui,
+                        &painter,
+                        t,
+                        &scene,
+                        View {
+                            zoom: 1.,
+                            center: Pos2::ZERO,
+                        },
+                    );
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+                .count()
+        };
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        let (total, fabric, other) = if mode == NetworkLayout::Buses {
+            (10, 6, 4)
+        } else {
+            (6, 4, 2)
+        };
+        for (vm, network) in [
+            ("a", "fabric"),
+            ("b", "fabric"),
+            ("c", "fabric"),
+            ("d", "other"),
+            ("e", "other"),
+        ] {
+            let mut traffic = rate(1_000_000., None);
+            traffic.flow.network = network.into();
+            traffic.flow.source.vm = Some(vm.into());
+            traffic.flow.destination = traffic.flow.source.clone();
+            graph.traffic.push(traffic);
+        }
+        paint(&mut graph, &t, 0.);
+        assert_eq!(paint(&mut graph, &t, 2.), total);
+        let representative = graph.scene(&t).endpoint("network:fabric").to_owned();
+        let member = ["vm:a", "vm:b", "vm:c"]
+            .into_iter()
+            .find(|id| *id != representative)
+            .unwrap();
+        let previous = graph.traffic_lines.clone();
+        for (selected, count) in [
+            (Some(member), 2),
+            (Some(representative.as_str()), fabric),
+            (Some("network:fabric"), fabric),
+            (Some("network:other"), other),
+            (Some("vm:isolated"), 0),
+            (None, total),
+        ] {
+            graph.selected = selected.map(str::to_owned);
+            assert_eq!(paint(&mut graph, &t, 2.1), count, "selection: {selected:?}");
+            assert_eq!(graph.traffic_lines.len(), total);
+        }
+        // Selection only changes rendering: hidden streams still advance.
+        for (key, line) in &graph.traffic_lines {
+            assert_eq!(line.bytes, previous[key].bytes);
+            assert_ne!(line.phase, previous[key].phase);
+        }
+        graph.traffic.clear();
+        graph.selected = Some(member.into());
+        assert_eq!(paint(&mut graph, &t, 2.2), 2);
+        assert!(
+            graph
+                .traffic_lines
+                .values()
+                .all(|line| line.bytes == 0. && line.opacity > 0.)
+        );
+        t.edges.retain(|edge| edge.from != member);
+        assert_eq!(paint(&mut graph, &t, 2.3), 0);
     }
-    paint(&mut graph, &t, 0.);
-    assert_eq!(paint(&mut graph, &t, 2.), 6);
-    let representative = graph.scene(&t).endpoint("network:fabric").to_owned();
-    let member = ["vm:a", "vm:b", "vm:c"]
-        .into_iter()
-        .find(|id| *id != representative)
-        .unwrap();
-    let previous = graph.traffic_lines.clone();
-    for (selected, count) in [
-        (Some(member), 2),
-        (Some(representative.as_str()), 4),
-        (Some("network:fabric"), 4),
-        (Some("network:other"), 2),
-        (Some("vm:isolated"), 0),
-        (None, 6),
-    ] {
-        graph.selected = selected.map(str::to_owned);
-        assert_eq!(paint(&mut graph, &t, 2.1), count, "selection: {selected:?}");
-        assert_eq!(graph.traffic_lines.len(), 6);
-    }
-    // Selection only changes rendering: hidden streams still advance.
-    for (key, line) in &graph.traffic_lines {
-        assert_eq!(line.bytes, previous[key].bytes);
-        assert_ne!(line.phase, previous[key].phase);
-    }
-    graph.traffic.clear();
-    graph.selected = Some(member.into());
-    assert_eq!(paint(&mut graph, &t, 2.2), 2);
-    assert!(
-        graph
-            .traffic_lines
-            .values()
-            .all(|line| line.bytes == 0. && line.opacity > 0.)
-    );
-    t.edges.retain(|edge| edge.from != member);
-    assert_eq!(paint(&mut graph, &t, 2.3), 0);
 }
 
 #[test]

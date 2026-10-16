@@ -1,3 +1,4 @@
+mod buses;
 pub mod export;
 mod layout;
 mod paint;
@@ -15,8 +16,18 @@ use layout::{Scene, is_network};
 use std::collections::{BTreeMap, BTreeSet};
 use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+enum NetworkLayout {
+    #[default]
+    Compact,
+    Buses,
+}
+
 #[derive(Clone)]
 pub struct Graph {
+    network_layout: NetworkLayout,
+    show_all_networks: bool,
+    bus_offsets: BTreeMap<String, f32>,
     pub(super) traffic: Vec<crate::network::TrafficRate>,
     traffic_lines: BTreeMap<traffic::LinkKey, traffic::TrafficLine>,
     traffic_time: Option<f64>,
@@ -40,6 +51,9 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
+            network_layout: NetworkLayout::default(),
+            show_all_networks: false,
+            bus_offsets: BTreeMap::new(),
             traffic: Vec::new(),
             traffic_lines: BTreeMap::new(),
             traffic_time: None,
@@ -138,6 +152,9 @@ impl Graph {
 
     pub fn remap(&mut self, old: &str, new: &str) {
         if old != new {
+            if let Some(offset) = self.bus_offsets.remove(old) {
+                self.bus_offsets.insert(new.into(), offset);
+            }
             for positions in [&mut self.positions, &mut self.focus_positions] {
                 if let Some(p) = positions.remove(old) {
                     positions.insert(new.into(), p);
@@ -155,6 +172,7 @@ impl Graph {
             self.focus_positions.clear();
         } else {
             self.positions.clear();
+            self.bus_offsets.clear();
         }
         self.fit = true;
     }
@@ -266,8 +284,52 @@ impl Graph {
         }
     }
 
+    pub fn layout_control(&mut self, ui: &mut egui::Ui) {
+        let mut layout = self.network_layout;
+        egui::ComboBox::from_id_salt("network-layout")
+            .selected_text(match layout {
+                NetworkLayout::Compact => "Compact networks",
+                NetworkLayout::Buses => "Network buses",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut layout, NetworkLayout::Compact, "Compact networks");
+                ui.selectable_value(&mut layout, NetworkLayout::Buses, "Network buses");
+            })
+            .response
+            .on_hover_text("Network rendering · keeps card placement and rack groups. Network focus shows the same member detail in either mode.");
+        self.set_network_layout(layout);
+        if layout == NetworkLayout::Buses && self.focused.is_none() {
+            let mut show_all = self.show_all_networks;
+            ui.checkbox(&mut show_all, "Show all networks")
+                .on_hover_text("By default, show networks shared by at least two VMs. Show all adds single-VM networks beside their VM and empty networks as bars. All networks remain available in Resources and network focus.");
+            self.set_show_all_networks(show_all);
+        }
+    }
+
+    fn set_show_all_networks(&mut self, show_all: bool) {
+        if self.show_all_networks != show_all {
+            self.show_all_networks = show_all;
+            self.traffic_lines.clear();
+            self.overview_camera = None;
+            self.fit = true;
+        }
+    }
+
+    fn set_network_layout(&mut self, layout: NetworkLayout) {
+        if self.network_layout != layout {
+            self.network_layout = layout;
+            // Captured rates remain available. Discard old route afterglows so
+            // no pulse can imply a connection belonging to the other mode.
+            self.traffic_lines.clear();
+            self.overview_camera = None;
+            self.fit = true;
+        }
+    }
+
     fn sync(&mut self, t: &Topology) {
         profiling::scope!("graph.sync");
+        self.bus_offsets
+            .retain(|id, _| t.node(id).is_some_and(|n| is_network(n.kind)));
         let memberships: Vec<_> = layout::rack_memberships(t)
             .into_iter()
             .filter(|members| members.len() > 1)
@@ -305,7 +367,15 @@ impl Graph {
         if let Some(id) = &self.focused {
             Scene::focused(t, id, &self.focus_positions)
         } else {
-            Scene::overview(t, &self.positions)
+            match self.network_layout {
+                NetworkLayout::Compact => Scene::overview(t, &self.positions),
+                NetworkLayout::Buses => Scene::buses(
+                    t,
+                    &self.positions,
+                    &self.bus_offsets,
+                    self.show_all_networks,
+                ),
+            }
         }
     }
 
@@ -314,6 +384,9 @@ impl Graph {
             for p in self.focus_positions.values_mut() {
                 *p += delta;
             }
+        } else if self.network_layout == NetworkLayout::Buses {
+            let offset = self.bus_offsets.entry(id.into()).or_default();
+            *offset = (*offset + delta.y).max(0.0);
         } else if let Some(p) = self.positions.get_mut(id) {
             p.y += delta.y;
         }
@@ -335,8 +408,8 @@ impl Graph {
 
     fn move_rack_group(&mut self, group: &layout::RackGroup, scene: &Scene, mut delta: Vec2) {
         if scene
-            .presidents
-            .values()
+            .layout_anchors
+            .iter()
             .any(|id| group.members.contains(id))
         {
             delta.y = 0.0;
@@ -397,7 +470,7 @@ impl Graph {
             let r = view.rect(group.bounds);
             let header = Rect::from_min_size(r.min, vec2(r.width(), 26.0 * view.zoom));
             let hit = ui.interact(
-                header,
+                header.intersect(rect),
                 ui.id().with((&group.label, "rack-group")),
                 Sense::click_and_drag(),
             );
@@ -465,13 +538,13 @@ impl Graph {
             let focused = self.focused.as_deref() == Some(id);
             let header = network_header(r, focused, view.zoom);
             let mut hit = ui.interact(
-                header,
+                (if focused { header } else { r }).intersect(rect),
                 ui.id().with((id, "header")),
                 Sense::click_and_drag(),
             );
             for (i, edge) in borders(r).into_iter().enumerate() {
                 hit = hit.union(ui.interact(
-                    edge,
+                    edge.intersect(rect),
                     ui.id().with((id, "border", i)),
                     Sense::click_and_drag(),
                 ));
@@ -500,20 +573,26 @@ impl Graph {
                 (dim && !active) || (self.selected.is_some() && !active && !related),
             );
             let accent = scene.network_color(colors, id);
-            painter.rect(
+            painter.rect_filled(
                 r,
                 6.0,
                 tint(colors.canvas, accent, if active { 0.07 } else { 0.025 }),
-                Stroke::new(
-                    if active { 2.0 } else { 1.0 },
-                    accent.gamma_multiply(if active || related { 1.0 } else { 0.7 }),
-                ),
-                StrokeKind::Inside,
             );
             painter.rect_filled(
                 header,
                 5.0,
                 tint(colors.canvas, accent, if active { 0.10 } else { 0.05 }),
+            );
+            // Outline after both fills so the label panel cannot cover the
+            // bus's left, top, and bottom borders.
+            painter.rect_stroke(
+                r,
+                6.0,
+                Stroke::new(
+                    if active { 2.0 } else { 1.0 },
+                    accent.gamma_multiply(if active || related { 1.0 } else { 0.7 }),
+                ),
+                StrokeKind::Inside,
             );
             if node.kind == NodeKind::ExternalNetwork {
                 painter.rect_stroke(
@@ -523,11 +602,20 @@ impl Graph {
                     StrokeKind::Inside,
                 );
             }
+            let show_details = header.height() >= 28.0;
             view.text(
                 &painter,
                 header.shrink(4.0),
-                header.left_top() + vec2(12.0, 10.0) * view.zoom,
-                Align2::LEFT_TOP,
+                if show_details {
+                    header.left_top() + vec2(12.0, 10.0) * view.zoom
+                } else {
+                    header.left_center() + vec2(12.0, 0.0) * view.zoom
+                },
+                if show_details {
+                    Align2::LEFT_TOP
+                } else {
+                    Align2::LEFT_CENTER
+                },
                 ellipsize(
                     t.short_name(&node.name),
                     header.width() - 24.0 * view.zoom,
@@ -554,16 +642,18 @@ impl Graph {
             let label = live
                 .map(|live| format!("{} · {count} VMs", live.state()))
                 .unwrap_or(label);
-            view.text(
-                &painter,
-                header.shrink(4.0),
-                header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
-                Align2::LEFT_BOTTOM,
-                label,
-                FontId::monospace((9.0 * view.zoom).max(7.0)),
-                live.map(|live| crate::live::state_color(colors, live.state()))
-                    .unwrap_or(colors.muted),
-            );
+            if show_details {
+                view.text(
+                    &painter,
+                    header.shrink(4.0),
+                    header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
+                    Align2::LEFT_BOTTOM,
+                    label,
+                    FontId::monospace((9.0 * view.zoom).max(7.0)),
+                    live.map(|live| crate::live::state_color(colors, live.state()))
+                        .unwrap_or(colors.muted),
+                );
+            }
             if !focused && self.node_links_visible(node) {
                 painter.line_segment(
                     [
@@ -591,6 +681,7 @@ impl Graph {
                     ui.label(&live.resource.detail);
                 }
                 ui.label(format!("{count} member VMs · {nics} NIC attachments"));
+                ui.label("Declared shared L2 segment · cables show manifest attachments");
                 for e in t
                     .edges
                     .iter()
@@ -600,7 +691,11 @@ impl Graph {
                         ui.label(format!("Host link: {}", n.name));
                     }
                 }
-                ui.label("Click to edit · double-click to focus · drag to arrange");
+                ui.label(if focused {
+                    "Click to edit · double-click to focus · drag to arrange"
+                } else {
+                    "Click to edit · double-click to focus · drag down to add spacing"
+                });
             });
         }
         if let Some((network, focus)) = self.draw_edges(ui, &painter, t, &scene, view) {
@@ -614,7 +709,7 @@ impl Graph {
         for (id, bounds) in &scene.cards {
             let n = t.node(id).unwrap();
             let r = view.rect(*bounds);
-            let hit = ui.interact(r, ui.id().with(id), Sense::click_and_drag());
+            let hit = ui.interact(r.intersect(rect), ui.id().with(id), Sense::click_and_drag());
             if hit.clicked() || hit.drag_started() {
                 selection_clicked = true;
                 self.selected = Some(id.clone());
@@ -624,7 +719,12 @@ impl Graph {
             }
             if hit.dragged() {
                 let delta = ui.input(|i| i.pointer.delta()) / view.zoom;
-                if let Some(group) = scene.groups.iter().find(|group| group.members.contains(id)) {
+                let target = scene.network_owners.get(id).unwrap_or(id);
+                if let Some(group) = scene
+                    .groups
+                    .iter()
+                    .find(|group| group.members.contains(target))
+                {
                     self.move_rack_group(group, &scene, delta);
                 } else {
                     let positions = if self.focused.is_some() {
@@ -632,7 +732,7 @@ impl Graph {
                     } else {
                         &mut self.positions
                     };
-                    *positions.get_mut(id).unwrap() += delta;
+                    *positions.get_mut(target).unwrap() += delta;
                 }
             }
             if !painter.clip_rect().intersects(r.expand(6.0)) {
@@ -645,7 +745,11 @@ impl Graph {
                 &painter,
                 (dim && !active) || (self.selected.is_some() && !active && !related),
             );
-            let accent = colors.node(n.kind);
+            let accent = if is_network(n.kind) {
+                scene.network_color(colors, id)
+            } else {
+                colors.node(n.kind)
+            };
             if related {
                 painter.rect_stroke(
                     r.expand(4.0),
@@ -701,9 +805,22 @@ impl Graph {
             );
             hit.on_hover_ui(|ui| {
                 node_tooltip(ui, n);
+                if let Some(owner) = scene.network_owners.get(id) {
+                    ui.label(format!(
+                        "Declared network · one member VM: {}",
+                        t.node(owner).unwrap().name
+                    ));
+                    ui.label("Click to inspect · double-click to focus · drag to move with its VM");
+                }
                 for (network, president) in &scene.presidents {
                     if president == id {
-                        ui.label(format!("Network hub for {}", t.node(network).unwrap().name));
+                        ui.label(format!(
+                            "Layout anchor for {} (NIC-count heuristic)",
+                            t.node(network).unwrap().name
+                        ));
+                        ui.label(
+                            "Shared membership does not establish forwarding through this VM.",
+                        );
                     }
                 }
                 if let Some(live) = live {
@@ -722,7 +839,11 @@ impl Graph {
             let r = view.rect(port.rect);
             let c = scene.network_color(colors, &port.network);
             let local = self.focused.as_ref() == Some(&port.network);
-            let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
+            let hit = ui.interact(
+                r.intersect(rect),
+                ui.id().with((&port.edge, "port")),
+                Sense::click(),
+            );
             if hit.clicked() {
                 selection_clicked = true;
                 self.selected = Some(port.network.clone());
@@ -868,7 +989,7 @@ impl Graph {
         let active = |e: &vmctl_viz_core::Edge| scene.edge_active(e, self.selected.as_deref());
         let pointer = ui
             .input(|i| i.pointer.hover_pos())
-            .filter(|p| ui.clip_rect().contains(*p));
+            .filter(|point| p.clip_rect().contains(*point));
         let mut hovered: Option<(f32, &Edge, egui::Response)> = None;
         let mut selection = None;
         nics.sort_by_key(|e| active(e));
@@ -904,7 +1025,9 @@ impl Graph {
             // clicks that move onto a cable and press in the same frame.
             for (index, pair) in points.windows(2).enumerate() {
                 let hit = ui.interact(
-                    Rect::from_two_pos(pair[0], pair[1]).expand(6.0),
+                    Rect::from_two_pos(pair[0], pair[1])
+                        .expand(6.0)
+                        .intersect(p.clip_rect()),
                     ui.id().with((&e.id, "cable", index)),
                     Sense::click(),
                 );
@@ -930,7 +1053,8 @@ impl Graph {
             hit.on_hover_ui(|ui| {
                 edge_tooltip(ui, edge, t);
                 if let Some(president) = scene.presidents.get(&edge.to).and_then(|id| t.node(id)) {
-                    ui.label(format!("Network hub: {}", president.name));
+                    ui.label(format!("Layout anchor: {} (NIC-count heuristic)", president.name));
+                    ui.label("This cable represents shared membership, not an observed route through the anchor.");
                 }
                 ui.label("Click to inspect network · double-click to focus");
             });
@@ -1053,6 +1177,16 @@ fn node_tooltip(ui: &mut egui::Ui, n: &vmctl_viz_core::Node) {
 }
 fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_viz_core::Edge, t: &Topology) {
     ui.strong(&e.label);
+    ui.label(match e.kind {
+        EdgeKind::Nic => "Declared NIC attachment · manifest network reference",
+        EdgeKind::Link => "Declared host link · manifest network configuration",
+        EdgeKind::Egress => "Declared egress · manifest network configuration",
+        EdgeKind::Power => "Declared power target · manifest VM configuration",
+        EdgeKind::Dependency => "Declared dependency · manifest VM configuration",
+        EdgeKind::Device => "Declared device binding · manifest VM configuration",
+        EdgeKind::Volume => "Declared volume attachment · manifest VM configuration",
+        EdgeKind::Image => "Declared image reference · manifest VM configuration",
+    });
     ui.label(format!(
         "{} → {}",
         t.node(&e.from).map(|n| n.name.as_str()).unwrap_or(&e.from),
@@ -1075,8 +1209,12 @@ fn edge_label(
     let rect = Rect::from_center_size(at, galley.size() + vec2(6.0, 4.0));
     p.rect_filled(rect, 3.0, colors.canvas);
     p.galley(rect.min + vec2(3.0, 2.0), galley, c);
-    ui.interact(rect, ui.id().with((&e.id, "label")), Sense::hover())
-        .on_hover_ui(|ui| edge_tooltip(ui, e, t));
+    ui.interact(
+        rect.intersect(p.clip_rect()),
+        ui.id().with((&e.id, "label")),
+        Sense::hover(),
+    )
+    .on_hover_ui(|ui| edge_tooltip(ui, e, t));
 }
 fn draw_grid(p: &egui::Painter, r: Rect, v: View) {
     let colors = Palette::for_theme(p.ctx().theme());

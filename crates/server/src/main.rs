@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use clap::Parser;
 use std::{net::SocketAddr, path::PathBuf};
-use vmctl_viz_server::{Config, Service, ShutdownSignals, default_registry};
+use vmctl_viz_server::{Config, Service, ShutdownSignals};
 
 #[derive(Parser)]
 #[command(about = "Local vmctl launcher backend and optional browser host")]
@@ -15,17 +15,12 @@ struct Args {
     /// Override the capture worker for controlled integration tests.
     #[arg(long, hide = true)]
     capture_bin: Option<PathBuf>,
-    /// Use this vmctl catalog for both discovery and stack operations.
-    #[arg(long)]
-    vm_state_dir: Option<PathBuf>,
     /// Register an additional manifest on this host (repeatable).
     #[arg(long)]
     stack: Vec<PathBuf>,
     /// Serve a Trunk build from this directory.
     #[arg(long)]
     dist: Option<PathBuf>,
-    #[arg(long)]
-    registry: Option<PathBuf>,
     /// Extra browser origin allowed to access the token-protected API.
     #[arg(long)]
     allow_origin: Vec<String>,
@@ -51,10 +46,8 @@ async fn run(args: Args) -> Result<()> {
     let mut config = Config {
         vm_bin: args.vm_bin,
         capture_bin: args.capture_bin,
-        vm_state_dir: args.vm_state_dir,
         stacks: args.input.into_iter().chain(args.stack).collect(),
         dist: args.dist,
-        registry: Some(args.registry.unwrap_or_else(default_registry)),
         ..Config::default()
     };
     config.origins.extend(args.allow_origin);
@@ -86,13 +79,13 @@ mod tests {
             vec![
                 "server",
                 "/fixture/path with spaces.yaml",
-                "--vm-state-dir",
-                "/state",
+                "--vm-bin",
+                "/bin/vm",
             ],
             vec![
                 "server",
-                "--vm-state-dir",
-                "/state",
+                "--vm-bin",
+                "/bin/vm",
                 "/fixture/path with spaces.yaml",
             ],
         ] {
@@ -101,7 +94,7 @@ mod tests {
                 args.input,
                 Some(PathBuf::from("/fixture/path with spaces.yaml"))
             );
-            assert_eq!(args.vm_state_dir, Some(PathBuf::from("/state")));
+            assert_eq!(args.vm_bin, PathBuf::from("/bin/vm"));
             assert!(args.stack.is_empty());
         }
     }
@@ -123,9 +116,9 @@ mod tests {
 
     #[test]
     fn stack_path_is_optional_and_does_not_consume_option_values() {
-        let args = Args::try_parse_from(["server", "--registry", "/registry.json"]).unwrap();
+        let args = Args::try_parse_from(["server", "--vm-bin", "/bin/vm"]).unwrap();
         assert!(args.input.is_none());
         assert!(args.stack.is_empty());
-        assert_eq!(args.registry, Some(PathBuf::from("/registry.json")));
+        assert_eq!(args.vm_bin, PathBuf::from("/bin/vm"));
     }
 }

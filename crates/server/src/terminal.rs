@@ -4,7 +4,7 @@ use axum::extract::Query;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     collections::VecDeque,
-    io::Read,
+    io::{Read, Write},
     sync::{
         Mutex as StdMutex,
         atomic::{AtomicU64, Ordering},
@@ -128,10 +128,6 @@ fn spawn(config: &Config, vm: &str, dimensions: TerminalSize) -> Result<Session>
     let mut reader = pair.master.try_clone_reader()?;
     let writer = pair.master.take_writer()?;
     let mut command = CommandBuilder::new(&config.vm_bin);
-    if let Some(path) = &config.vm_state_dir {
-        command.arg("--state-dir");
-        command.arg(path);
-    }
     command.args(["shell", vm]);
     command.env("TERM", "xterm-256color");
     let child = pair

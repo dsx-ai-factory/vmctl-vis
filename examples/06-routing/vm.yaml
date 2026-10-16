@@ -1,0 +1,88 @@
+# Run prerequisites and exercises are in the adjacent README.md.
+version: '0.6'
+name: tutorial-06
+networks:
+  tutorial-06-office: {}
+  tutorial-06-servers: {}
+vms:
+  tutorial-06-router:
+    image:
+      tag: tutorial-06/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-06-office
+      mac: 02:00:06:00:01:01
+      ip: 10.106.1.1/24
+    - network: tutorial-06-servers
+      mac: 02:00:06:00:01:02
+      ip: 10.106.2.1/24
+    env:
+      ROLE:
+        value: router
+      MAC1:
+        value: 02:00:06:00:01:01
+      ADDRESS1:
+        value: 10.106.1.1/24
+      MAC2:
+        value: 02:00:06:00:01:02
+      ADDRESS2:
+        value: 10.106.2.1/24
+    wait_ready: true
+    ready_timeout: 3m
+  tutorial-06-client:
+    image:
+      tag: tutorial-06/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-06-office
+      mac: 02:00:06:00:02:01
+      ip: 10.106.1.10/24
+    env:
+      ROLE:
+        value: client
+      GATEWAY:
+        value: 10.106.1.1
+      MAC1:
+        value: 02:00:06:00:02:01
+      ADDRESS1:
+        value: 10.106.1.10/24
+    depends_on:
+    - tutorial-06-router
+    wait_ready: true
+    ready_timeout: 3m
+  tutorial-06-server:
+    image:
+      tag: tutorial-06/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-06-servers
+      mac: 02:00:06:00:03:01
+      ip: 10.106.2.20/24
+    env:
+      ROLE:
+        value: server
+      GATEWAY:
+        value: 10.106.2.1
+      MAC1:
+        value: 02:00:06:00:03:01
+      ADDRESS1:
+        value: 10.106.2.20/24
+    depends_on:
+    - tutorial-06-router
+    wait_ready: true
+    ready_timeout: 3m

@@ -64,7 +64,7 @@ try:
         def machine(number):
             return {"nics": [{"network_name": "lan", "network_id": "n1", "mac": f"02:00:00:00:00:0{number}"}], "runtime": {"nics": [{"network_id": "n1", "namespace_pid": os.getpid()}]}}
         (fixture / "capture-metadata.json").write_text(json.dumps({"app": machine(1), "worker": machine(2)}))
-        server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(vm), "--registry", str(fixture / "registry.json")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(vm)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         processes.append(server)
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line

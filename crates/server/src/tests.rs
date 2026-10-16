@@ -8,7 +8,7 @@ use tower::ServiceExt;
 
 #[tokio::test]
 async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
-    let f = Fixture::with_state_dir(true).await;
+    let f = Fixture::new().await;
     let route = format!("/api/stacks/{}/resources/actions", id("lab"));
     for name in ["other-stack-vm", "--force", "app; touch /tmp/never"] {
         let (status, _) = f
@@ -76,7 +76,7 @@ async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
 
 #[tokio::test]
 async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_close() {
-    let f = Fixture::with_state_dir(true).await;
+    let f = Fixture::new().await;
     let route = format!("/api/stacks/{}/terminals", id("lab"));
     let body = serde_json::json!({"name":"app", "size":{"rows":24,"cols":80}});
     assert_eq!(
@@ -182,7 +182,7 @@ async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_cl
 
 #[tokio::test]
 async fn terminals_support_many_simultaneous_shells_with_independent_io_and_close() {
-    let f = Fixture::with_state_dir(true).await;
+    let f = Fixture::new().await;
     let route = format!("/api/stacks/{}/terminals", id("lab"));
     let mut terminals = Vec::new();
     // Keep every shell open together: consecutive open/close cycles do not
@@ -375,9 +375,6 @@ fn dropping_embedded_owner_closes_listener_and_reaps_active_work_even_with_servi
 }
 impl Fixture {
     async fn new() -> Self {
-        Self::with_state_dir(false).await
-    }
-    async fn with_state_dir(explicit: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let manifest = dir.path().join("space ; literal.yaml");
         std::fs::write(&manifest, "version: '0.6'\nname: lab\nnetworks:\n  lan: {}\ndevices:\n  chip:\n    image: fixture/chip:latest\nvolumes:\n  data:\n    size: 1GiB\nvms:\n  app:\n    image: fixture/app:latest\n").unwrap();
@@ -387,19 +384,8 @@ impl Fixture {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(dir.path().join("manifest"), manifest.to_str().unwrap()).unwrap();
         std::fs::write(dir.path().join("state"), "running").unwrap();
-        let vm_state_dir = explicit.then(|| dir.path().join("selected catalog"));
-        if let Some(path) = &vm_state_dir {
-            std::fs::create_dir(path).unwrap();
-            std::fs::write(
-                dir.path().join("expected-state-dir"),
-                path.to_str().unwrap(),
-            )
-            .unwrap();
-        }
         let service = Service::new(Config {
             vm_bin: script,
-            vm_state_dir,
-            registry: Some(dir.path().join("registry.json")),
             token: "test-token".into(),
             action_timeout: Duration::from_secs(3),
             ..Default::default()
@@ -457,8 +443,8 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn selected_state_directory_is_used_for_reads_and_operations() {
-    let f = Fixture::with_state_dir(true).await;
+async fn reads_and_operations_use_vmctl_defaults() {
+    let f = Fixture::new().await;
     assert!(f.service.data.lock().await.snapshot.warnings.is_empty());
     assert_eq!(
         f.service.data.lock().await.snapshot.stacks[0].state,
@@ -467,7 +453,6 @@ async fn selected_state_directory_is_used_for_reads_and_operations() {
     f.service.start(&id("lab"), Action::Restart).await.unwrap();
     assert_eq!(f.finish().await.state, "succeeded");
     let invocations = std::fs::read_to_string(f.dir.path().join("invocations")).unwrap();
-    let expected = f.dir.path().join("selected catalog");
     let invocations: Vec<Vec<String>> = invocations
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -476,7 +461,7 @@ async fn selected_state_directory_is_used_for_reads_and_operations() {
     assert!(
         invocations
             .iter()
-            .all(|args| args[0] == "--state-dir" && args[1] == expected.to_str().unwrap())
+            .all(|args| !args.iter().any(|arg| arg == "--state-dir"))
     );
 }
 
@@ -511,7 +496,6 @@ async fn existing_cli_deployment_connects_without_mutation_and_tracks_external_c
         fixture.service.data.lock().await.snapshot.stacks[0].state,
         "stopped"
     );
-    assert!(fixture.dir.path().join("registry.json").exists());
 }
 
 #[tokio::test]
@@ -658,7 +642,7 @@ async fn identity_change_and_duplicate_names_are_rejected() {
 
 #[tokio::test]
 async fn stack_capture_requires_auth_collects_all_links_and_closes_workers() {
-    let mut f = Fixture::with_state_dir(true).await;
+    let mut f = Fixture::new().await;
     let capture = f.dir.path().join("tcpdump");
     std::fs::write(&capture, include_str!("../tests/fake_tcpdump.py")).unwrap();
     std::fs::set_permissions(&capture, std::fs::Permissions::from_mode(0o755)).unwrap();

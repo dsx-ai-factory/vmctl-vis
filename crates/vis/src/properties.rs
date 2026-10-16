@@ -969,7 +969,7 @@ mod tests {
         }
 
         let root = vmctl_viz_core::schema::json_schema();
-        let doc = vmctl_viz_core::demo().unwrap();
+        let doc = crate::test_support::document();
         for (kind, mut value, filter, title, body_label) in [
             (
                 ResourceKind::Vm,
@@ -1080,7 +1080,7 @@ mod tests {
     #[test]
     fn omitted_collections_remain_editable_without_inventing_nics_or_dirtying_document() {
         let root = vmctl_viz_core::schema::json_schema();
-        let doc = vmctl_viz_core::demo().unwrap();
+        let doc = crate::test_support::document();
         let vm = vmctl_viz_core::schema::VmConfig::default();
         let mut value = serde_json::to_value(&vm).unwrap();
         let ctx = egui::Context::default();

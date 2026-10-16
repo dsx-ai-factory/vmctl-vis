@@ -26,6 +26,7 @@ fn run(interface: &str) -> Result<()> {
     use nix::libc;
     use std::{
         ffi::CString,
+        io::Write,
         os::fd::{AsRawFd, FromRawFd, OwnedFd},
     };
     // Also terminate on abrupt backend death, where Rust destructors cannot run.

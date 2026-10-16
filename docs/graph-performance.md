@@ -115,7 +115,7 @@ installed unless `VMCTL_VIZ_TRACE` is set:
 ```sh
 mkdir -p artifacts/performance
 VMCTL_VIZ_TRACE=artifacts/performance/native.json \
-  cargo run --release --features profile -- --editor examples/nico-fabric/nico-dpf.yaml
+  cargo run --release --features profile -- --editor tests/fixtures/large-topology.yaml
 # For a window-free graph/layout/tessellation trace:
 VMCTL_VIZ_TRACE="$PWD/artifacts/performance/native-graph.json" \
   cargo test -p vmctl-viz-vis --features profile profile_nico_navigation -- --ignored --nocapture
@@ -130,7 +130,7 @@ verified desktop measurements above when assessing interactive performance.
 ## October 14 investigation (historical)
 
 The October 14, 2026 investigation used
-`examples/nico-fabric/nico-dpf.yaml`: 63 resources, 80 connections, and a TOR
+`tests/fixtures/large-topology.yaml`: 63 resources, 80 connections, and a TOR
 with 33 NICs. The baseline was commit `c00d6a1`, using Rust 1.95.0 and Chrome
 155.0.8059.79 on Linux.
 
@@ -162,7 +162,7 @@ with 33 NICs. The baseline was commit `c00d6a1`, using Rust 1.95.0 and Chrome
 
    ```sh
    just web-ui
-   cargo run --release -- examples/nico-fabric/nico-dpf.yaml
+   cargo run --release -- tests/fixtures/large-topology.yaml
    ```
 
 ## Shared renderer measurements

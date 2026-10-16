@@ -177,21 +177,27 @@ impl App {
     fn connection_button(&mut self, ui: &mut egui::Ui, state: &live::State) {
         let colors = Palette::of(ui);
         let error = self.launcher.connection_error();
-        let (connection, color) = if state.fresh {
-            ("Connected", colors.green)
-        } else if !error.is_empty() || self.launcher.snapshot().is_some() {
-            ("Disconnected", colors.red)
+        let (label, color) = if state.fresh {
+            let status = state
+                .stack
+                .as_ref()
+                .map(|stack| stack.state.as_str())
+                .unwrap_or("not deployed");
+            let label = status
+                .split_whitespace()
+                .map(|word| {
+                    let mut chars = word.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            (label, colors.green)
         } else {
-            ("Not connected", colors.warning)
-        };
-        let status = if state.fresh {
-            state.stack.as_ref().map(|stack| stack.state.as_str())
-        } else {
-            state.stack.as_ref().map(|_| "stale")
-        };
-        let label = match status {
-            Some(status) => format!("● {connection} · {status}"),
-            None => format!("● {connection}"),
+            let gray = if ui.visuals().dark_mode { 160 } else { 100 };
+            ("No Connection".to_owned(), egui::Color32::from_gray(gray))
         };
         let hint = if error.is_empty() {
             "Open connection settings".to_owned()

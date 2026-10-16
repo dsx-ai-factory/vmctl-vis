@@ -34,7 +34,7 @@ pub fn run(
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
-            .with_title("vmctl / stacks")
+            .with_title(format!("vmctl -- {}", doc.name()))
             .with_inner_size([1500.0, 960.0])
             .with_min_inner_size([1050.0, 700.0]),
         ..Default::default()

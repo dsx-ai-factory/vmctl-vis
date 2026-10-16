@@ -6,7 +6,7 @@ pub(super) fn target() -> Target {
         bridge: "br-lan".into(),
         namespace: Some(std::process::id()),
         attachment: None,
-        counters: false,
+        guest: false,
         members: BTreeMap::from([
             ("02:00:00:00:00:01".into(), Some("app".into())),
             ("02:00:00:00:00:02".into(), Some("worker".into())),
@@ -253,4 +253,114 @@ fn tap_direction_owns_endpoint_even_when_mac_is_missing_or_rewritten() {
     assert!(out.flows[0].destination.vm.is_none());
     assert_eq!(out.flows[1].destination.vm.as_deref(), Some("dpu"));
     assert!(out.flows[1].source.vm.is_none());
+}
+
+#[tokio::test]
+async fn guest_records_preserve_connection_direction_and_use_backend_clock() {
+    let mut t = target();
+    t.namespace = None;
+    t.guest = true;
+    t.attachment = Some(Attachment {
+        vm: "host-1".into(),
+        binding: Some("nic".into()),
+        mac: "02:00:00:00:00:02".into(),
+        generation: "one".into(),
+    });
+    let out = StdMutex::new(Output::new(std::slice::from_ref(&t)));
+    let b = frame();
+    let mut pcap = vec![];
+    pcap.extend(0xa1b2c3d4u32.to_le_bytes());
+    pcap.extend([2, 0, 4, 0]);
+    pcap.extend([0; 8]);
+    pcap.extend(257u32.to_le_bytes());
+    pcap.extend(147u32.to_le_bytes());
+    for inbound in [1, 0] {
+        pcap.extend([0; 8]); // Deliberately wrong guest clock.
+        pcap.extend((b.len() as u32 + 1).to_le_bytes());
+        pcap.extend(62703u32.to_le_bytes()); // GRO length, prefix only.
+        pcap.push(inbound);
+        pcap.extend(&b);
+    }
+    let before = now_ms();
+    assert!(records(&mut pcap.as_slice(), &out, 0, &t).await.is_err());
+    let out = out.lock().unwrap();
+    assert_eq!(out.flows.len(), 2);
+    for flow in &out.flows {
+        assert_eq!(flow.protocol, "TCP");
+        assert_eq!(flow.source.ip.as_deref(), Some("10.0.0.1"));
+        assert_eq!(flow.destination.port, Some(80));
+        assert_eq!(flow.vni, None);
+        assert_eq!(flow.bytes, 62702);
+        assert!(flow.first_seen_ms >= before && flow.last_seen_ms <= now_ms());
+    }
+    assert_eq!(out.flows[0].destination.vm.as_deref(), Some("host-1"));
+    assert_eq!(out.flows[0].destination.binding.as_deref(), Some("nic"));
+    assert!(out.flows[0].source.vm.is_none());
+    assert_eq!(out.flows[1].source.vm.as_deref(), Some("host-1"));
+    assert_eq!(out.flows[1].source.binding.as_deref(), Some("nic"));
+    assert!(out.flows[1].destination.vm.is_none());
+}
+
+#[tokio::test]
+async fn guest_packet_failure_falls_back_to_counters_with_explicit_reason() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let vm = dir.path().join("vm");
+    std::fs::write(&vm, r#"#!/bin/sh
+if [ "$4" = sudo ]; then
+    echo 'sudo: permission denied' >&2
+    exit 1
+fi
+if [ "$4" = ip ]; then
+    echo '[{"address":"02:00:00:00:00:02","stats64":{"rx":{"bytes":200,"packets":2},"tx":{"bytes":100,"packets":1}}}]'
+    exit 0
+fi
+exit 2
+"#).unwrap();
+    std::fs::set_permissions(&vm, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut t = target();
+    t.namespace = None;
+    t.guest = true;
+    t.attachment = Some(Attachment {
+        vm: "host".into(),
+        binding: Some("nic".into()),
+        mac: "02:00:00:00:00:02".into(),
+        generation: "one".into(),
+    });
+    let output = Arc::new(StdMutex::new(Output::new(std::slice::from_ref(&t))));
+    let stop = CancellationToken::new();
+    let worker = tokio::spawn(collect(
+        Config {
+            vm_bin: vm,
+            ..Default::default()
+        },
+        t,
+        0,
+        output.clone(),
+        stop.clone(),
+    ));
+    let ready = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            {
+                let out = output.lock().unwrap();
+                if out.links[0].state == "capturing" {
+                    assert!(out.links[0].detail.contains("NIC counters"));
+                    assert!(out.links[0].detail.contains("permission denied"));
+                    assert!(
+                        out.flows.is_empty(),
+                        "fallback first establishes a baseline"
+                    );
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    stop.cancel();
+    tokio::time::timeout(Duration::from_secs(3), worker)
+        .await
+        .unwrap()
+        .unwrap();
+    ready.unwrap();
 }

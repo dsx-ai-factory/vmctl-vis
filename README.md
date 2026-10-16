@@ -250,6 +250,7 @@ uv run scripts/check_terminal_lifecycle.py # exit cleanup, same-VM splits, close
 uv run scripts/check_terminal_clipboard.py # real browser clipboard, large paste, and split focus
 uv run scripts/check_terminal_clipboard_native.py --display :97 # xdotool/xclip on a disposable X11 display
 python3 scripts/check_network_capture.py # real plain + VXLAN curl in disposable namespaces
+python3 scripts/check_guest_capture.py   # native NIC direction, lengths, and worker cleanup
 ```
 
 ## Live network traffic
@@ -265,14 +266,18 @@ request and response traffic light up their graph connections.
   to the attached VM, including native-device interfaces with empty or guest-changed
   MACs. A packet crossing two observed attachments appears twice: once at each
   endpoint. Coverage counters are per attachment, not deduplicated network totals.
-- Native Ethernet bindings without a runtime TAP are observed using read-only
-  `vm shell` guest NIC counters while capture is active. The guest interface must
-  uniquely match the binding's configured MAC. Missing SSH access, `ip`, or a
-  matching interface appears as unavailable coverage. Counter resets establish
-  a new baseline. These rows are labeled **NIC counters** and have no VNI or
-  peer identity; VNI/IP filters exclude them.
+- Native Ethernet bindings without a runtime TAP use a temporary guest packet
+  observer through `vm shell`. The interface must uniquely match the binding's
+  configured MAC; the guest needs Python 3 and passwordless `sudo` for its raw
+  packet socket. Plain TCP/UDP observations can match **Include related traffic**
+  and animate the host-to-device link under a VNI filter. Guest observations use
+  backend arrival times to avoid guest clock drift; NIC offloads may combine
+  packets. If packet observation fails, coverage explains why and falls back to
+  guest NIC counters. These **NIC counters** rows have no VNI or peer identity;
+  VNI/IP filters exclude them. Missing SSH, `ip`, or a unique MAC match makes
+  fallback unavailable. Counter resets establish a new baseline.
 - Native-device edges animate only their measured binding. DPU uplinks use TAP
-  packet observations; host-to-device links use guest counters. No traffic is
+  packet observations; host-to-device links use guest observations. No traffic is
   propagated through an unobserved internal device path or attributed to another
   device port merely because it shares the same device.
 
@@ -335,10 +340,16 @@ The Linux backend starts a small built-in capture worker in each vmctl network
 namespace using `nsenter` (from util-linux). The worker reads Ethernet frames
 through an AF_PACKET socket and holds a temporary promiscuous membership on the
 bridge so forwarded unicast is visible. It uses vmctl's existing user namespace;
-the app does not invoke sudo or change host permissions. No tcpdump installation
+the app does not invoke host sudo or change host permissions. No tcpdump installation
 is required. Namespace ownership or access failures appear in coverage. Closing
 the capture releases its socket membership. Changing document/backend closes
 the capture; abandoned sessions expire after 60 seconds without polling.
+
+Native guest observers stream the same bounded frame prefixes over vmctl's
+out-of-band vsock SSH transport, so collection does not add traffic on the NIC
+being observed. They create no files or persistent services, and do not change
+guest networking. A stdin heartbeat stops an observer within ten seconds if
+its backend connection disappears, including while idle or blocked on output.
 
 Only decoded metadata is retained, with a maximum 256-byte frame prefix read
 for decoding. HTTP bodies, credentials, and packet payloads are not stored or

@@ -1,5 +1,6 @@
 //! Stack-wide bridge capture, with bounded metadata and explicit coverage.
 mod counters;
+mod guest;
 mod packet;
 pub(crate) mod worker;
 use super::*;
@@ -27,7 +28,7 @@ struct Target {
     // Only unique MAC identities are used to attribute bridge endpoints.
     members: BTreeMap<String, Option<String>>,
     attachment: Option<Attachment>,
-    counters: bool,
+    guest: bool,
 }
 #[derive(Default)]
 pub(super) struct Captures(Mutex<BTreeMap<String, Capture>>);
@@ -76,7 +77,7 @@ impl Capture {
             .iter()
             .cloned()
             .enumerate()
-            .filter(|(_, t)| t.namespace.is_some() || t.counters)
+            .filter(|(_, t)| t.namespace.is_some() || t.guest)
             .map(|(i, t)| {
                 service.tasks.spawn(collect(
                     service.config.clone(),
@@ -160,13 +161,15 @@ impl Output {
                 .map(|t| NetworkLink {
                     network: t.network.clone(),
                     interface: t.bridge.clone(),
-                    state: if t.namespace.is_some() || t.counters {
+                    state: if t.namespace.is_some() || t.guest {
                         "starting"
                     } else {
                         "unavailable"
                     }
                     .into(),
-                    detail: if t.namespace.is_some() || t.counters {
+                    detail: if t.guest {
+                        "Opening guest NIC packet capture"
+                    } else if t.namespace.is_some() {
                         "Opening bridge capture"
                     } else {
                         "Waiting for a running VM to expose this network's namespace"
@@ -337,7 +340,7 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
             namespace: None,
             members: BTreeMap::new(),
             attachment: None,
-            counters: false,
+            guest: false,
         };
         let mut attachments = Vec::new();
         for m in machines.iter().filter(|m| m["state"] == "running") {
@@ -416,6 +419,9 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
 }
 
 fn command(config: &Config, target: &Target) -> Result<Command> {
+    if target.guest {
+        return Ok(guest::command(config, target));
+    }
     let executable = config
         .capture_bin
         .clone()
@@ -455,10 +461,10 @@ async fn records(
     target: &Target,
 ) -> Result<()> {
     let mut header = [0; 24];
-    reader
-        .read_exact(&mut header)
+    tokio::time::timeout(Duration::from_secs(10), reader.read_exact(&mut header))
         .await
-        .context("no capture header; check namespace capture permissions")?;
+        .context("capture startup timed out")?
+        .context("no capture header; check capture permissions")?;
     let nanos = matches!(
         &header[..4],
         [0x4d, 0x3c, 0xb2, 0xa1] | [0xa1, 0xb2, 0x3c, 0x4d]
@@ -484,8 +490,11 @@ async fn records(
     {
         let mut output = output.lock().unwrap();
         output.links[index].state = "capturing".into();
-        output.links[index].detail =
-            "Attachment observations · both ends counted separately · payloads discarded · capture loss not measured".into();
+        output.links[index].detail = if target.guest {
+            "Guest NIC packet observations · MAC matched to native binding · arrival timestamps · offloads may combine packets · capture loss not measured"
+        } else {
+            "Attachment observations · both ends counted separately · payloads discarded · capture loss not measured"
+        }.into();
     }
     loop {
         let mut record = [0; 16];
@@ -516,8 +525,14 @@ async fn records(
             target,
             &frame[offset..size],
             length - offset as u32,
-            u64::from(word(&record[..4])) * 1000
-                + u64::from(word(&record[4..8])) / if nanos { 1_000_000 } else { 1000 },
+            if target.guest {
+                // Guest clocks can drift from the backend. Prefixes arrive over
+                // vsock in bounded batches, on the same clock as TAP evidence.
+                now_ms()
+            } else {
+                u64::from(word(&record[..4])) * 1000
+                    + u64::from(word(&record[4..8])) / if nanos { 1_000_000 } else { 1000 }
+            },
             inbound,
         );
     }
@@ -529,15 +544,15 @@ async fn collect(
     output: Arc<StdMutex<Output>>,
     stop: CancellationToken,
 ) {
-    if target.counters {
-        counters::collect(config, target, index, output, stop).await;
-        return;
-    }
     let result: Result<()> = async {
         ensure!(!stop.is_cancelled(), "Capture stopped");
-        let mut child = command(&config, &target)?.spawn().context(
-            "cannot start capture worker/nsenter; install util-linux on the backend host",
-        )?;
+        let mut child = command(&config, &target)?.spawn().with_context(|| {
+            if target.guest {
+                "cannot start vm shell guest packet observer"
+            } else {
+                "cannot start capture worker/nsenter; install util-linux on the backend host"
+            }
+        })?;
         let mut stdout = child.stdout.take().context("capture stdout unavailable")?;
         let stderr = child.stderr.take().context("capture stderr unavailable")?;
         // Drain stderr concurrently into a bounded tail, avoiding pipe deadlocks.
@@ -558,8 +573,11 @@ async fn collect(
             Ok::<_, std::io::Error>(String::from_utf8_lossy(&tail).trim().to_owned())
         };
         tokio::pin!(errors);
+        let heartbeat = guest::heartbeat(child.stdin.take());
+        tokio::pin!(heartbeat);
         let mut ended = None;
         let result = tokio::select! {
+            result = &mut heartbeat => result.context("guest capture heartbeat ended"),
             _ = stop.cancelled() => Ok(()),
             result = records(&mut stdout, &output, index, &target) => result,
             error = &mut errors => {
@@ -591,6 +609,17 @@ async fn collect(
         })
     }
     .await;
+    if stop.is_cancelled() {
+        return;
+    }
+    if target.guest {
+        let reason = match result {
+            Err(error) => format!("{error:#}"),
+            Ok(()) => "guest capture ended".into(),
+        };
+        counters::collect(config, target, index, output, stop, reason).await;
+        return;
+    }
     let mut data = output.lock().unwrap();
     data.links[index].state = "error".into();
     data.links[index].detail = match result {

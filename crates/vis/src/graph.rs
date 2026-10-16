@@ -640,7 +640,7 @@ impl Graph {
             );
             let live = node.resources.iter().find_map(|id| self.live.get(id));
             let label = live
-                .map(|live| format!("{} · {count} VMs", live.state()))
+                .map(|live| format!("{} · {count} VMs", live.label()))
                 .unwrap_or(label);
             if show_details {
                 view.text(
@@ -650,8 +650,7 @@ impl Graph {
                     Align2::LEFT_BOTTOM,
                     label,
                     FontId::monospace((9.0 * view.zoom).max(7.0)),
-                    live.map(|live| crate::live::state_color(colors, live.state()))
-                        .unwrap_or(colors.muted),
+                    live.map(|live| live.color(colors)).unwrap_or(colors.muted),
                 );
             }
             if !focused && self.node_links_visible(node) {
@@ -679,6 +678,7 @@ impl Graph {
                 if let Some(live) = live {
                     ui.horizontal(|ui| crate::live::badge(ui, live.state()));
                     ui.label(&live.resource.detail);
+                    ui.label(format!("Draft comparison: {}", live.difference().label()));
                 }
                 ui.label(format!("{count} member VMs · {nics} NIC attachments"));
                 ui.label("Declared shared L2 segment · cables show manifest attachments");
@@ -783,7 +783,7 @@ impl Graph {
                 None
             };
             let subtitle = live
-                .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.state()))
+                .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.label()))
                 .unwrap_or_else(|| paint::short_kind(n.kind).into());
             view.text(
                 &painter,
@@ -800,8 +800,7 @@ impl Graph {
                 Align2::CENTER_CENTER,
                 subtitle,
                 FontId::monospace((9.0 * view.zoom).max(6.0)),
-                live.map(|live| crate::live::state_color(colors, live.state()))
-                    .unwrap_or(accent),
+                live.map(|live| live.color(colors)).unwrap_or(accent),
             );
             hit.on_hover_ui(|ui| {
                 node_tooltip(ui, n);
@@ -827,6 +826,7 @@ impl Graph {
                     ui.separator();
                     crate::live::badge(ui, live.state());
                     ui.label(&live.resource.detail);
+                    ui.label(format!("Draft comparison: {}", live.difference().label()));
                 }
             });
         }

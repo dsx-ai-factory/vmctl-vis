@@ -1,5 +1,6 @@
 //! Shared native and browser stack editor, rendered by egui.
 mod client;
+mod drift;
 mod graph;
 mod launcher;
 mod live;
@@ -173,7 +174,10 @@ impl App {
                 .display()
                 .to_string();
         });
-        self.report(result, "Opened the backend manifest in the editor. Stack controls use the saved file on the host.");
+        self.report(
+            result,
+            "Connected. Apply & restart saves your model to the host and restarts the stack.",
+        );
     }
 
     fn diagram_dialog(&mut self, ctx: &egui::Context) {
@@ -250,6 +254,19 @@ impl App {
         ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
         ui.spacing_mut().interact_size.y = 22.0;
         ui.add_space(4.0);
+        if let Some(id) = &self.selected
+            && let Some(live) = self.graph.live.get(id)
+        {
+            if !live.in_draft {
+                ui.heading(&live.resource.name);
+                drift::properties(ui, live);
+                return;
+            }
+            egui::CollapsingHeader::new("Runtime comparison")
+                .default_open(live.difference() != drift::Difference::Present)
+                .show(ui, |ui| drift::properties(ui, live));
+            ui.separator();
+        }
         if let Some(id) = self
             .selected
             .clone()
@@ -425,7 +442,8 @@ impl eframe::App for App {
                 Err(error) => self.report(Err(anyhow::anyhow!(error)), ""),
             }
         }
-        self.live.tick(ui.ctx(), self.launcher.client(), &self.doc);
+        self.live
+            .tick(ui.ctx(), self.launcher.client(), &mut self.doc);
         let title = format!("vmctl -- {}", self.doc.name());
         #[cfg(not(target_arch = "wasm32"))]
         if ui.input(|i| i.viewport().title.as_deref() != Some(title.as_str())) {
@@ -488,6 +506,7 @@ impl eframe::App for App {
         let mut t = manifest::topology(&self.doc);
         let live_state = live::State::new(&self.launcher, &self.doc, ui);
         self.graph.live = live_state.resources.clone();
+        drift::augment_topology(&mut t, &self.graph.live);
         self.graph.traffic = self.live.network.traffic(ui.ctx());
         self.toolbar(ui, &mut t, &live_state);
         if !self.status.is_empty() || !t.diagnostics.is_empty() {

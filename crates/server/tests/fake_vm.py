@@ -12,7 +12,13 @@ with (root / "invocations").open("a") as out:
     out.write(json.dumps(args) + "\n")
 source = (root / "manifest").read_text()
 state = (root / "state").read_text().strip()
-if args == ["stack", "validate", "-f", source]:
+if len(args) == 4 and args[:3] == ["stack", "validate", "-f"] and (args[3] == source or (Path(args[3]).parent == root and Path(args[3]).name.startswith(".vmctl-viz-apply-"))):
+    (root / "validation-started").touch()
+    if (root / "validation-delay").exists():
+        time.sleep(float((root / "validation-delay").read_text()))
+    if (root / "invalid").exists():
+        print("fixture validation failed", file=sys.stderr)
+        sys.exit(1)
     print(f"{source} is valid")
 elif args == ["image", "layers", "--", "fixture/app:latest"]:
     print("sha256:" + "a" * 64)
@@ -66,6 +72,8 @@ elif len(args) >= 2 and args[:1] == ["stack"] and args[1] in ("up", "stop", "dow
     (root / "state").write_text({"up": "running", "stop": "stopped", "down": "absent"}[args[1]])
     if (root / "worker-state").exists():
         (root / "worker-state").write_text({"up": "running", "stop": "stopped", "down": "absent"}[args[1]])
+    if args[1] == "up" and (root / "apply-metadata.json").exists():
+        (root / "capture-metadata.json").write_text((root / "apply-metadata.json").read_text())
     print("finished " + args[1], flush=True)
 elif len(args) == 2 and args[0] in ("start", "stop") and args[1] == "fixture-app-id":
     with (root / "actions").open("a") as out:

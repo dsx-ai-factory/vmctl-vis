@@ -1,4 +1,5 @@
 //! Local host service for the shared launcher UI.
+mod apply;
 mod network;
 mod observe;
 mod prepare;
@@ -144,6 +145,10 @@ impl Service {
             .route("/stacks", post(register))
             .route("/stacks/{id}/manifest", get(manifest))
             .route("/stacks/{id}/actions", post(action))
+            .route(
+                "/stacks/{id}/apply",
+                post(apply).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+            )
             .route("/stacks/{id}/resources/actions", post(resource_action))
             .route("/stacks/{id}/terminals", post(terminal::create))
             .route("/stacks/{id}/network", post(network::create))
@@ -264,6 +269,7 @@ impl Service {
         }
         drop(data);
         let mut deployments = BTreeMap::new();
+        let discovery_available = catalog.is_ok();
         if let Ok(catalog) = catalog {
             for mut d in catalog {
                 if let (Some(Some(registered)), Some(recorded)) = (paths.get(&d.name), &d.path)
@@ -308,10 +314,18 @@ impl Service {
                 path: path.map(|p| p.display().to_string()),
                 discovered: deployments.contains_key(&name),
                 manifest_error,
+                revision: doc.map(|doc| vmctl_viz_core::comparison::revision(&doc.config)),
                 manifest_status: deployments
                     .get(&name)
                     .map(|d| d.manifest_status.clone())
-                    .unwrap_or_else(|| "not applied".into()),
+                    .unwrap_or_else(|| {
+                        if discovery_available {
+                            "not applied"
+                        } else {
+                            "unknown"
+                        }
+                        .into()
+                    }),
                 state: if warnings.is_empty() {
                     observe::stack_state(&resources)
                 } else {
@@ -347,6 +361,15 @@ impl Service {
     }
 
     async fn start(self: &Arc<Self>, stack_id: &str, action: Action) -> Result<Job> {
+        self.start_with_draft(stack_id, action, None).await
+    }
+
+    async fn start_with_draft(
+        self: &Arc<Self>,
+        stack_id: &str,
+        action: Action,
+        draft: Option<ApplyRequest>,
+    ) -> Result<Job> {
         let _admission = self.tasks.token();
         let permit = self.acquire_action()?;
         let stack = self.stack(stack_id).await?;
@@ -370,6 +393,11 @@ impl Service {
         {
             self.register(path).await?;
         }
+        let revision = if let Some(draft) = draft {
+            Some(self.save_draft(&stack, draft).await?)
+        } else {
+            None
+        };
         let job = Job {
             action,
             resource: None,
@@ -387,7 +415,7 @@ impl Service {
         let stack_id = stack_id.to_owned();
         self.tasks.spawn(async move {
             let _permit = permit;
-            let result = service.perform(&stack, action).await;
+            let result = service.perform(&stack, action, revision.as_deref()).await;
             if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
                 job.finished_at = Some(now());
                 match result {
@@ -442,6 +470,7 @@ impl Service {
             state,
             detail: String::new(),
             declared: true,
+            observed: None,
         };
         ensure!(
             resource.supports(request.action),
@@ -507,18 +536,31 @@ impl Service {
         Ok(job)
     }
 
-    async fn perform(&self, stack: &Stack, action: Action) -> Result<()> {
+    async fn perform(&self, stack: &Stack, action: Action, revision: Option<&str>) -> Result<()> {
         let path = stack.path.as_deref();
         let cwd = path.and_then(|p| Path::new(p).parent());
+        let check_model = || -> Result<()> {
+            if let Some(revision) = revision {
+                let doc = document(Path::new(path.context("operation requires a manifest")?))?;
+                ensure!(
+                    vmctl_viz_core::comparison::revision(&doc.config) == revision,
+                    "Host file changed during apply; operation stopped. Inspect live state before retrying."
+                );
+            }
+            Ok(())
+        };
         let steps: &[&str] = match action {
             Action::Up => &["up"],
             Action::Stop => &["stop"],
+            Action::Restart if stack.manifest_status == "not applied" => &["up"],
             Action::Restart => &["stop", "up"],
             Action::Down => &["down"],
         };
         for step in steps {
+            check_model()?;
             if *step == "up" {
                 self.prepare_images(stack).await?;
+                check_model()?;
                 self.log(&stack.id, "Starting the stack with its prepared images…\n")
                     .await;
             }
@@ -740,6 +782,18 @@ async fn action(
         ));
     }
     Ok(Json(service.start(&id, request.action).await?))
+}
+
+async fn apply(
+    State(service): State<Arc<Service>>,
+    ApiPath(id): ApiPath<String>,
+    Json(request): Json<ApplyRequest>,
+) -> ApiResult<Job> {
+    Ok(Json(
+        service
+            .start_with_draft(&id, Action::Restart, Some(request))
+            .await?,
+    ))
 }
 
 async fn resource_action(

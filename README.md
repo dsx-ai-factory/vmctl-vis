@@ -47,19 +47,18 @@ from **File → Open live stack**.
   the same entry, matches stack ownership, and starts observation without
   redeploying anything. The backend must use the same user and vmctl state
   context as the CLI that created the deployment.
-- **Up** validates the saved manifest and prepares its VM images automatically.
-  Existing external images are reused. Declared image recipes run through
-  `vm stack build`, which reuses unchanged build inputs. Missing external images
-  are downloaded with `vm pull` into the selected catalog under the exact name
-  used by the manifest. If a build reports a missing parent image, Up prepares
-  that parent and retries the build. It then runs `vm stack up -f PATH --force`.
-  **Stop** runs `vm stack stop -f PATH`.
-  **Restart** runs Stop followed by Up, stopping if Stop fails; vmctl currently
-  has no stack restart command. **Down** runs `vm stack down NAME --force`,
-  deleting all stack-owned VMs and networks while preserving named volumes.
-  Each action shows its effect before it is submitted. Up may restart changed
-  guests. Actions use the saved host manifest, including relative assets and
-  the backend's environment; editor drafts are never implicitly deployed.
+- **Apply & restart** validates the current editor model, saves it to the connected
+  host manifest, then runs Stop followed by Up. The confirmation names the file
+  that will be replaced. Relative assets keep the same base directory. Validation
+  failure or a host-file edit detected before saving leaves the file and running VMs untouched.
+  A failed restart keeps the saved model and reports the failure in Activity.
+  For a stack that has never been applied, it runs Up directly.
+- Up prepares VM images automatically: it reuses cached external images, builds
+  declared recipes with `vm stack build`, and downloads missing images with `vm pull`.
+  Missing parent images are prepared before retrying a build. It then runs
+  `vm stack up -f PATH --force`. **Stop** runs `vm stack stop -f PATH`.
+  **Down** runs `vm stack down NAME --force`, deleting stack-owned VMs and
+  networks while preserving named volumes. A failed Stop aborts the restart.
 - The editor overlays live state on VMs, networks, native devices, and volumes.
   VM health is cached vmctl health, not an active guest probe. Networks marked
   **present** are inventory observations, not a claim of connectivity. Legacy
@@ -76,22 +75,32 @@ from **File → Open live stack**.
 
 The editor provides a single workspace for editing and operating a stack:
 
-- The compact top bar keeps **Up** visible, with **Stop / Restart / Down** in
+- The compact top bar keeps **Apply & restart** visible, with **Stop / Down** in
   its adjacent dropdown. **File** contains **Open live stack**, YAML export,
   and file commands; **Edit** contains Undo/Redo; **View** contains panels,
   layout reset, and the color theme. The connection indicator opens backend
   settings and shows connection errors on hover. Long stack names truncate
-  with the full name and source path on hover. **Draft** marks unexported edits.
+  with the full name and source path on hover. **Draft** identifies the editable
+  model; **unexported** marks edits since the last open, export, or apply.
   The export path is in the **Export YAML…** dialog.
   Native manifests automatically match an existing deployment by name and
   source path. **File → Live connect** registers an unapplied saved host manifest.
+- The toolbar reports **Changes to apply**, **Drift detected**, or **No drift detected**.
+  It compares the complete model with the host manifest and vmctl's last-application
+  status, plus runtime resource presence and explicit CPU, memory, and MTU values.
+  Other runtime properties and inherited defaults are not compared; hover for scope.
+  Exporting a copy does not clear unapplied changes. Stale or unavailable inventory
+  cannot report a match.
+- **Missing**, **Changed**, and **Runtime only** labels appear directly in the tree
+  and graph. Select a resource to compare model and runtime values in Properties.
+  Runtime-only resources are read-only; their connections are not inferred.
 - Connected resources show a compact status dot in each single-line tree row
   and state labels in the graph, including network bands. Hover for details;
   lost connections show **stale**.
 - A VM row's **...** menu, beside its status dot before the name, provides
   **Up / Down / Restart** for existing VMs. Individual **Down stops the VM and
   preserves its disk**. Stack Down still deletes VMs and their disks.
-  Missing VMs must be created with stack Up;
+  Missing VMs must be created with **Apply & restart**;
   vmctl currently has no command to apply just one VM from a stack manifest.
   Networks, volumes, and native devices are managed through stack operations.
 - The editor uses one docking workspace for **Resources**, **Properties**,
@@ -137,8 +146,8 @@ The editor provides a single workspace for editing and operating a stack:
   Browser menu paste, Ctrl+Shift+V, and Shift+Insert need clipboard read
   permission; when unavailable, use the browser's ordinary Ctrl+V or Cmd+V shortcut.
 
-Actions operate on the saved host manifest. Unsaved editor changes are labeled
-and are not implicitly written to the host or deployed.
+Editing and exporting alone do not deploy anything. **Apply & restart** explicitly
+saves the current model to the host file and applies it; Stop and Down do not save edits.
 
 Automatic downloads use the image's explicit registry, or vmctl's
 `default-registry` setting in the backend host's `.vm.cfg`. Registry credentials
@@ -196,7 +205,10 @@ API and dependency boundaries:
 
 The backend exposes `GET /api/snapshot`, `POST /api/stacks` with `{"path":"..."}`,
 `GET /api/stacks/{id}/manifest`, and `POST /api/stacks/{id}/actions` with
-`{"action":"up"}` (or `stop`, `restart`, `down`). IDs come from the snapshot.
+`{"action":"up"}` (or `stop`, `restart`, `down`). `POST /api/stacks/{id}/apply`
+accepts `{"yaml":"...","expected_revision":"..."}` to validate, save, and restart.
+The expected revision comes from the snapshot and protects against host-file edits.
+IDs come from the snapshot.
 It uses public CLI commands, not vmctl's private database. VM/device/volume
 reads use JSON; stack discovery and network listing currently adapt vmctl's
 text tables with checked headers. Changes to those CLI formats need adapter
@@ -211,6 +223,7 @@ just web-check
 just web-build
 python3 scripts/test_run_web.py      # supervisor signals and startup failures
 uv run scripts/check_editor_live.py  # editor controls and interactive PTY fixture
+uv run scripts/check_state_drift.py  # edit, drift, apply/restart, and runtime-only resources
 uv run scripts/check_network_ui.py   # capture, search/filter, pause, and tab switching
 uv run scripts/check_docking.py      # redocking, split shells, focus, maximize, and capture
 uv run scripts/check_terminal_lifecycle.py # exit cleanup, same-VM splits, close, and connection races
@@ -350,7 +363,7 @@ Rust 1.95+ and a native graphics/display environment are required. Loading,
 editing, and drawing work without `vm` installed. **Validate** and **Export YAML**
 require a compatible vmctl `vm` executable on PATH; use `--vm-bin /path/to/vm`
 to choose one. Editing alone does not deploy resources; use the editor toolbar
-to operate on the saved host manifest.
+to apply the current model and restart the connected stack.
 
 ## Browser editor (WebAssembly)
 
@@ -453,7 +466,7 @@ just web examples/01-first-lan/vm.yaml
 
 The UI joins the deployed stack. Start capture and follow the lesson's traffic
 and fault exercises. For 01–03, `run.sh` performs guest configuration explicitly;
-if starting through UI Up, run the adjacent `configure.sh` afterward. Lessons
+if starting through **Apply & restart**, run the adjacent `configure.sh` afterward. Lessons
 04–09 use derived images with first-boot configuration. `--demo` loads the
 first-LAN manifest for editing without starting VMs.
 

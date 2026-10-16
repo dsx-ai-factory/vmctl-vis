@@ -215,7 +215,7 @@ pub(crate) fn show(
                                 if let Some(live) = graph.live.get(id).cloned() {
                                     crate::live::status_dot(
                                         ui,
-                                        live.state(),
+                                        &live.label(),
                                         &live.resource.detail,
                                     );
                                     if id.kind == ResourceKind::Vm
@@ -234,6 +234,13 @@ pub(crate) fn show(
                                             &id.name,
                                             graph,
                                         );
+                                        if let Some(live) = graph.live.get(id) {
+                                            let difference = live.difference();
+                                            if matches!(difference, crate::drift::Difference::Missing | crate::drift::Difference::Changed | crate::drift::Difference::Extra) {
+                                                ui.label(RichText::new(difference.label()).small().color(difference.color(colors)))
+                                                    .on_hover_text("Compared with the editor draft. Select this resource to see values in Properties.");
+                                            }
+                                        }
                                         let text = RichText::new(&id.name).color(
                                             if graph.is_visible(id) {
                                                 colors.text

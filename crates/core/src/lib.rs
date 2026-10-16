@@ -1,4 +1,5 @@
 //! Strongly typed stack documents, editing, validation/export and desired topology.
+pub mod comparison;
 pub mod document;
 pub mod manifest;
 pub mod mermaid;

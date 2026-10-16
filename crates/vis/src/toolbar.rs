@@ -44,6 +44,7 @@ impl App {
                             ui.separator();
                             ui.add_space(8.0);
                             self.live.stack_actions(ui, &self.doc, state);
+                            drift::indicator(ui, state, &self.live.model_revision);
                             ui.add_space(16.0);
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width().max(0.0), 28.0),
@@ -143,7 +144,7 @@ impl App {
         let colors = Palette::of(ui);
         let name = self.doc.name();
         // Reserve room only for the draft indicator; runtime status lives in the connection button.
-        let reserved = if self.doc.dirty() { 66.0 } else { 0.0 };
+        let reserved = if self.doc.dirty() { 108.0 } else { 48.0 };
         let title = RichText::new(&name).strong();
         let text_width = egui::WidgetText::from(title.clone())
             .into_galley(
@@ -167,11 +168,9 @@ impl App {
                     .map(|path| path.display().to_string())
                     .unwrap_or_else(|| "Unsaved document".into())
             ));
-        if self.doc.dirty() {
-            ui.add_space(6.0);
-            ui.label(RichText::new("• Draft").small().color(colors.warning))
-                .on_hover_text("Unexported changes. Stack actions use the saved host manifest; these edits are not deployed.");
-        }
+        ui.add_space(6.0);
+        ui.label(RichText::new(if self.doc.dirty() { "Draft · unexported" } else { "Draft" }).small().color(if self.doc.dirty() { colors.warning } else { colors.muted }))
+            .on_hover_text("You are editing a draft. Exporting saves a copy; it does not apply it. Apply & restart saves this draft to the connected host file and restarts the stack.");
     }
 
     fn connection_button(&mut self, ui: &mut egui::Ui, state: &live::State) {

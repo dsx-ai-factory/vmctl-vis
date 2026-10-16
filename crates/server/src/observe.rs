@@ -90,6 +90,13 @@ pub fn networks(text: &str) -> Result<BTreeMap<String, Resource>> {
                         cells[2], cells[3], cells[4], cells[5]
                     ),
                     declared: false,
+                    observed: Some(BTreeMap::from([(
+                        "MTU".into(),
+                        cells[3]
+                            .parse::<u32>()
+                            .context("invalid network MTU")?
+                            .to_string(),
+                    )])),
                 },
             ))
         })
@@ -183,6 +190,19 @@ pub fn resources(
                         state: if state.is_empty() { "unknown" } else { state }.into(),
                         detail,
                         declared: false,
+                        observed: Some(if kind == "VM" {
+                            [("cpus", "CPUs"), ("memory_mib", "Memory (MiB)")]
+                                .into_iter()
+                                .filter_map(|(key, label)| {
+                                    v[key]
+                                        .as_u64()
+                                        .filter(|n| *n > 0)
+                                        .map(|n| (label.into(), n.to_string()))
+                                })
+                                .collect()
+                        } else {
+                            BTreeMap::new()
+                        }),
                     },
                 );
             }
@@ -249,6 +269,7 @@ pub fn resources(
                     }
                     .into(),
                     declared: true,
+                    observed: None,
                 })
             });
             r.declared = true;
@@ -341,6 +362,39 @@ mod tests {
             !serde_json::to_string(&rows)
                 .unwrap()
                 .contains("do-not-return")
+        );
+    }
+
+    #[test]
+    fn comparison_fields_are_explicit_normalized_and_allowlisted() {
+        let doc = Document::new(vmctl_viz_core::schema::from_yaml(
+            "version: '0.6'\nname: lab\nnetworks:\n  lan:\n    name: actual\n    mtu: 9000\nvms:\n  app:\n    image: test\n    cpus: 4\n    env:\n      SECRET:\n        value: private-value\n  missing:\n    image: test\n"
+        ).unwrap(), ".".into());
+        let inv = Inventory {
+            machines: Ok(vec![
+                serde_json::json!({"name":"app", "stack":"lab", "state":"running", "cpus":2, "memory_mib":2048, "env":{"TOKEN":"private-value"}}),
+                serde_json::json!({"name":"extra", "stack":"lab", "state":"unknown"}),
+            ]),
+            devices: Ok(vec![]),
+            volumes: Ok(vec![]),
+            networks: networks(
+                "ID NAME BRIDGE MTU EXPORT RUNTIME HOST IFACE MAC\n1 actual br0 1500 - - - -\n",
+            ),
+        };
+        let rows = resources("lab", Some(&doc), None, &inv);
+        let app = rows.iter().find(|r| r.name == "app").unwrap();
+        assert_eq!(app.observed.as_ref().unwrap()["CPUs"], "2");
+        assert_eq!(app.observed.as_ref().unwrap()["Memory (MiB)"], "2048");
+        let extra = rows.iter().find(|r| r.name == "extra").unwrap();
+        assert!(!extra.declared && extra.observed.is_some());
+        let missing = rows.iter().find(|r| r.name == "missing").unwrap();
+        assert!(missing.declared && missing.observed.is_none() && missing.state == "absent");
+        let network = rows.iter().find(|r| r.name == "actual").unwrap();
+        assert_eq!(network.observed.as_ref().unwrap()["MTU"], "1500");
+        assert!(
+            !serde_json::to_string(&rows)
+                .unwrap()
+                .contains("private-value")
         );
     }
 }

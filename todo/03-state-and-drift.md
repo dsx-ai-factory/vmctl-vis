@@ -4,17 +4,19 @@ Status: Complete. Implementation focus: Trust and Developer loop.
 
 ## Implementation
 
-The UI keeps this in the existing workspace: a drift indicator beside
-**Apply & restart**, resource labels, and model/runtime values in Properties.
+The UI keeps this in the existing workspace: comparison state in the stack
+button's tooltip, resource labels, and model/runtime values in Properties.
+The button shows **Up** when unchanged and **Apply & restart** when there are
+changes to apply. Undeployed resource cards show no status.
 There is no separate Changes window. Apply & restart validates the current
 editor model, saves it to the connected host file, and restarts the stack.
 The existing confirmation identifies that file and the restart effect.
 
-The indicator checks the complete model against the host manifest and its
+The comparison checks the complete model against the host manifest and its
 last application. Runtime comparison covers resource presence and explicit
 CPU, memory, and network MTU values; other runtime properties and inherited
 defaults are not compared. Unknown or stale observations cannot establish a
-match. Exporting a copy never clears the independent drift indicator.
+match. Exporting a copy never clears unapplied changes.
 Runtime-only resources are selectable and read-only in the tree and topology,
 without inferred connections. Invalid models and concurrent file edits are
 rejected before replacing the host file or stopping VMs. Failed operations

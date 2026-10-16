@@ -174,10 +174,7 @@ impl App {
                 .display()
                 .to_string();
         });
-        self.report(
-            result,
-            "Connected. Apply & restart saves your model to the host and restarts the stack.",
-        );
+        self.report(result, "Connected.");
     }
 
     fn diagram_dialog(&mut self, ctx: &egui::Context) {

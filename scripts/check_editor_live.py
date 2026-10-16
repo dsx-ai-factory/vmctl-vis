@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
     shutil.copy(ROOT / "crates/server/tests/fake_vm.py", vm)
     vm.chmod(0o755)
     manifest = fixture / "vm.yaml"
-    manifest.write_text("version: '0.6'\nname: lab\nnetworks:\n  lan: {}\nvolumes:\n  data:\n    size: 1GiB\nvms:\n  app:\n    image: fixture/app:latest\n    nics:\n      - network: lan\n    volumes:\n      - source: data\n")
+    manifest.write_text("version: '0.6'\nname: lab\nnetworks:\n  lan: {}\ndevices:\n  chip:\n    image: fixture/chip:latest\nvolumes:\n  data:\n    size: 1GiB\nvms:\n  app:\n    image: fixture/app:latest\n    nics:\n      - network: lan\n    volumes:\n      - source: data\n")
     (fixture / "manifest").write_text(str(manifest))
     (fixture / "state").write_text("running")
     (fixture / "worker-state").write_text("running")
@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 actions = [json.loads(line) for line in (fixture / "actions").read_text().splitlines()]
                 assert actions == [["stop","fixture-app-id"],["start","fixture-app-id"],["stop","fixture-app-id"],["start","fixture-app-id"]], actions
                 page.wait_for_timeout(1600)
-                # Stack controls remain in the editor; Apply & restart saves the current model.
+                # An unchanged stack uses Up after Stop.
                 click(1380, 20)
                 click(1320, 100)
                 page.screenshot(path=str(OUT / "confirm-stack-stop.png"))
@@ -119,9 +119,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 until(lambda s: s["stacks"][0]["state"] == "stopped" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
                 click(1311, 20)
-                page.screenshot(path=str(OUT / "confirm-stack-restart.png"))
-                click(576, 545)
-                until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["state"] == "succeeded")
+                page.screenshot(path=str(OUT / "confirm-stack-up.png"))
+                click(705, 506)
+                until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["action"] == "up" and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
                 # VM selection opens sessions inside Terminal; moving and splitting
                 # them is covered more extensively by check_docking.py.

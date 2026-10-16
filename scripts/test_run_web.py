@@ -11,6 +11,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER_URL = "http://127.0.0.1:43219/#token=fixture-token%2B123"
 STUB = r'''#!/usr/bin/env python3
 import json, os, signal, sys, time
 from pathlib import Path
@@ -21,9 +22,11 @@ if role == 'cargo' and sys.argv[1] == 'metadata':
     sys.exit(0)
 if role == 'cargo': role = 'build'
 if role == 'vmctl-viz-server': role = 'backend'
+if role in ('google-chrome', 'chromium'): role = 'browser'
 if role == 'trunk' and sys.argv[1] == 'build': role = 'package'
 (root / (role + '.pid')).write_text(str(os.getpid()))
 (root / (role + '.args')).write_text(json.dumps(sys.argv[1:]))
+(root / (role + '.executable')).write_text(sys.argv[0])
 if role == os.environ.get('FAIL_ROLE'): sys.exit(17)
 if role in ('build', 'package') and role != os.environ.get('HANG_ROLE'): sys.exit(0)
 def stop(sig, frame):
@@ -32,6 +35,13 @@ def stop(sig, frame):
 signal.signal(signal.SIGINT, stop)
 signal.signal(signal.SIGTERM, stop)
 (root / (role + '.ready')).touch()
+if role == os.environ.get('EXIT_ROLE'): sys.exit(0)
+if role == 'backend':
+    while os.environ.get('WAIT_LAUNCHER') and not (root / 'publish-launcher').exists():
+        time.sleep(.02)
+    print('Backend is ready.', flush=True)
+    print('Launcher: ' + os.environ['LAUNCHER_URL'], flush=True)
+    print('Development UI: http://127.0.0.1:8080/#token=dev-token', flush=True)
 while True: time.sleep(.1)
 '''
 
@@ -41,7 +51,8 @@ class RunnerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="web-runner-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        for name in ["bin/cargo", "bin/trunk", "target/debug/vmctl-viz-server", "target/release/vmctl-viz-server"]:
+        for name in ["bin/cargo", "bin/trunk", "bin/google-chrome", "bin/chromium",
+                     "target/debug/vmctl-viz-server", "target/release/vmctl-viz-server"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(STUB)
@@ -67,7 +78,8 @@ class RunnerTests(unittest.TestCase):
     def start(self, *args, **env):
         self.runner = subprocess.Popen([sys.executable, str(ROOT / "scripts/run_web.py"), *args],
             env={**os.environ, "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                 "RUNNER_FIXTURE": str(self.root), **env},
+                 "RUNNER_FIXTURE": str(self.root), "LAUNCHER_URL": LAUNCHER_URL,
+                 "XDG_CACHE_HOME": str(self.root / "cache with spaces"), **env},
             stdout=self.log, stderr=self.log, start_new_session=True)
 
     def ready(self, role):
@@ -134,6 +146,63 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.wait(timeout=10), 130)
         self.assert_stopped("build")
         self.assertFalse((self.root / "backend.pid").exists())
+
+    def test_vulkan_waits_for_launcher_and_opens_authenticated_app(self):
+        args = ["/fixture/path with spaces.yaml", "--listen", "127.0.0.1:0"]
+        self.start("--vulkan", *args, WAIT_LAUNCHER="1")
+        self.ready("backend")
+        self.assertFalse((self.root / "browser.pid").exists())
+        (self.root / "publish-launcher").touch()
+        self.ready("browser")
+        self.assertEqual(json.loads((self.root / "backend.args").read_text()),
+                         ["--dist", str(ROOT / "dist"), *args])
+        self.assertEqual(json.loads((self.root / "browser.args").read_text()), [
+            "--use-angle=vulkan", "--enable-features=Vulkan,VulkanFromANGLE",
+            f"--user-data-dir={self.root / 'cache with spaces' / 'vmctl-viz' / 'chromium-vulkan'}",
+            "--no-first-run", "--no-default-browser-check", f"--app={LAUNCHER_URL}",
+        ])
+        self.runner.send_signal(signal.SIGINT)
+        self.assertEqual(self.runner.wait(timeout=10), 130)
+        self.assert_stopped("backend", "browser")
+        self.log.seek(0)
+        self.assertIn("Backend is ready.", self.log.read())
+
+    def test_vulkan_custom_browser(self):
+        self.start("--vulkan", "--browser", "chromium")
+        self.ready("browser")
+        self.assertEqual(Path((self.root / "browser.executable").read_text()).name, "chromium")
+
+    def test_vulkan_browser_failure_stops_backend(self):
+        self.start("--vulkan", FAIL_ROLE="browser")
+        self.assertEqual(self.runner.wait(timeout=10), 1)
+        self.assert_stopped("backend")
+
+    def test_vulkan_browser_handoff_keeps_backend_running(self):
+        self.start("--vulkan", EXIT_ROLE="browser")
+        self.ready("browser")
+        pid = int((self.root / "browser.pid").read_text())
+        deadline = time.monotonic() + 5
+        while Path(f"/proc/{pid}").exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertFalse(Path(f"/proc/{pid}").exists())
+        self.assertIsNone(self.runner.poll())
+        self.runner.terminate()
+        self.assertEqual(self.runner.wait(timeout=10), 143)
+        self.assert_stopped("backend")
+
+    def test_vulkan_missing_browser_fails_before_building(self):
+        self.start("--vulkan", "--browser", str(self.root / "missing-browser"))
+        self.assertEqual(self.runner.wait(timeout=10), 2)
+        self.assertFalse((self.root / "build.pid").exists())
+        self.assertFalse((self.root / "backend.pid").exists())
+
+    def test_vulkan_interrupt_while_waiting_for_launcher(self):
+        self.start("--vulkan", WAIT_LAUNCHER="1")
+        self.ready("backend")
+        self.runner.send_signal(signal.SIGINT)
+        self.assertEqual(self.runner.wait(timeout=10), 130)
+        self.assert_stopped("backend")
+        self.assertFalse((self.root / "browser.pid").exists())
 
 
 if __name__ == "__main__":

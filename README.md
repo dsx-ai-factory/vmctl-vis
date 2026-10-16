@@ -17,20 +17,23 @@ cargo run -- --demo                  # edit a synthetic example
 For the browser, run the backend on the host that owns the VMs:
 
 ```sh
-just web /path/to/vm.yaml     # build optimized UI and start its backend
-just web-dev /path/to/vm.yaml # backend + Trunk with frontend rebuilds
+just web /path/to/vm.yaml        # build optimized UI and start its backend
+just web-vulkan /path/to/vm.yaml # build, start backend, and open Chrome with Vulkan
+just web-dev /path/to/vm.yaml    # backend + Trunk with frontend rebuilds
 ```
 
-`just run`, `just run-dev`, `just web`, `just web-dev`, and `just backend` all
-accept an optional positional stack YAML path. The browser and backend commands
-also accept repeatable `--stack PATH` flags for compatibility and additional stacks.
+`just run`, `just run-dev`, `just web`, `just web-vulkan`, `just web-dev`, and
+`just backend` all accept an optional positional stack YAML path. The browser and
+backend commands also accept repeatable `--stack PATH` flags for compatibility
+and additional stacks.
 
-Open the **Launcher** URL printed by the backend. Its fragment supplies a
+With `just web`, open the **Launcher** URL printed by the backend. `just web-vulkan`
+opens it automatically in Chrome. Its fragment supplies a
 connection token, which is removed from the address bar and kept only in memory.
 For development, open the printed **Development UI** URL instead. These targets
 require Python 3 and forward extra arguments to the backend. `web-dev` rebuilds
 the frontend automatically; restart it after backend changes. Ctrl+C or SIGTERM
-stops both owned services, including during builds or if either service fails.
+stops the owned processes, including during builds or if a service fails.
 An existing backend is never adopted or stopped; a port conflict fails startup.
 To run them independently, use `just backend` and `just web-ui` (optimized) or
 `just web-ui-dev` in separate terminals. These frontend-only targets accept
@@ -388,6 +391,24 @@ just web-ui               # frontend only; offline editor or independent backend
 just web-check            # cargo check for wasm32-unknown-unknown
 just web-build            # optimized static website in dist/
 ```
+
+On Linux/NVIDIA, if traffic animation periodically pauses in Chrome, start the
+app with:
+
+```sh
+just web-vulkan                  # build, start backend, and open the app
+just web-vulkan /path/to/vm.yaml  # optionally open a stack
+```
+
+The launcher passes the connection URL automatically and uses a dedicated Chrome
+profile with Vulkan enabled for ANGLE and Chromium's compositor. Use
+`just web-vulkan --browser chromium` to select another Chromium executable.
+Keep the terminal running; Ctrl+C stops the backend and any browser process it
+started, leaving deployed VMs running. On the profiled RTX 6000 Ada system, this
+avoided both recurring OpenGL context stalls and buffer-upload waits while retaining the
+same pulse renderer. It is a graphics-backend workaround for this configuration,
+not a requirement for other systems. See the
+[traffic performance evidence](docs/traffic-performance.md#graphics-backend-fix).
 
 Without `just`, run `rustup target add wasm32-unknown-unknown`,
 `cargo install --locked trunk --version 0.21.14`, then `trunk serve` or

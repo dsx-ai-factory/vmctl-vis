@@ -33,6 +33,8 @@ def stats(values):
     values = sorted(values)
     return dict(count=len(values), median_ms=values[len(values)//2] if values else 0,
                 p95_ms=values[min(len(values)-1, int(len(values)*.95))] if values else 0,
+                p99_ms=values[min(len(values)-1, int(len(values)*.99))] if values else 0,
+                p999_ms=values[min(len(values)-1, int(len(values)*.999))] if values else 0,
                 max_ms=max(values, default=0), over_16ms=sum(v > 16.7 for v in values))
 
 
@@ -43,6 +45,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--browser", default="/usr/bin/google-chrome")
     parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--angle", choices=["gl", "vulkan", "swiftshader"],
+                        help="Select Chromium's graphics backend; Vulkan also enables its Vulkan compositor")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--seconds", type=int, default=48)
     parser.add_argument("--warmup", type=int, default=12)
@@ -73,7 +77,9 @@ def main():
     dropped = 0
     with (gzip.open(args.record, "wb", compresslevel=1) if args.record else nullcontext()) as recorded, sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.browser, headless=not args.headed,
-                                   args=["--enable-unsafe-swiftshader"])
+                                   args=["--enable-unsafe-swiftshader"]
+                                   + (["--use-angle=" + args.angle] if args.angle else [])
+                                   + (["--enable-features=Vulkan,VulkanFromANGLE"] if args.angle == "vulkan" else []))
         page = browser.new_page(viewport={"width": 1500, "height": 960})
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("framenavigated", lambda frame: navigations.append(frame.url) if frame == page.main_frame else None)
@@ -202,8 +208,10 @@ def main():
             (args.out / "cpu.cpuprofile").write_text(json.dumps(cpu))
             (args.out / "network-snapshot.json").write_text(json.dumps(latest))
             raw = page.evaluate("({frames:graphPerf.frames,cadence:graphPerf.cadence})")
-            environment = page.evaluate("({renderer:graphPerf.renderer,userAgent:navigator.userAgent,dpr:devicePixelRatio,width:innerWidth,height:innerHeight})")
-            summary = dict(environment=environment, headed=args.headed, rust_instrumentation=args.profile,
+            environment = page.evaluate("({renderer:graphPerf.renderer,userAgent:navigator.userAgent,dpr:devicePixelRatio,width:innerWidth,height:innerHeight,contextLost:graphPerf.gl?.isContextLost() ?? null,contextLosses:graphPerf.contextLosses})")
+            assert not environment["contextLost"] and not environment["contextLosses"], "Graphics context was lost; reject timing results"
+            summary = dict(environment=environment, headed=args.headed, angle=args.angle,
+                           rust_instrumentation=args.profile,
                            replay=str(args.replay) if args.replay else None,
                            errors=errors, nodes=len(topology["nodes"]), edges=len(topology["edges"]),
                            capture_networks=len(latest["links"]), polls=polls, phases={})

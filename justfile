@@ -45,6 +45,10 @@ web-setup:
 web *args:
     python3 scripts/run_web.py "$@"
 
+# Build, serve, and open the app in Chrome with Vulkan (accepts a stack path and backend flags).
+web-vulkan *args:
+    python3 scripts/run_web.py --vulkan "$@"
+
 # Run the backend and rebuilding browser UI (accepts a stack path and backend flags).
 web-dev *args:
     python3 scripts/run_web.py --dev "$@"

@@ -1,6 +1,7 @@
 //! Local host service for the shared launcher UI.
 mod network;
 mod observe;
+mod prepare;
 mod shutdown;
 mod terminal;
 use anyhow::{Context, Result, bail, ensure};
@@ -554,6 +555,11 @@ impl Service {
             Action::Down => &["down"],
         };
         for step in steps {
+            if *step == "up" {
+                self.prepare_images(stack).await?;
+                self.log(&stack.id, "Starting the stack with its prepared images…\n")
+                    .await;
+            }
             let mut args = vec!["stack", *step];
             if *step == "down" {
                 args.push(&stack.name);
@@ -563,17 +569,24 @@ impl Service {
             if matches!(*step, "up" | "down") {
                 args.push("--force");
             }
-            self.log(&stack.id, &format!("$ vm {}\n", args.join(" ")))
-                .await;
-            self.command(
-                &args,
-                if *step == "down" { None } else { cwd },
-                Some(&stack.id),
-                self.config.action_timeout,
-            )
-            .await?;
+            self.action_command(&args, if *step == "down" { None } else { cwd }, &stack.id)
+                .await?;
         }
+        self.log(&stack.id, &format!("{} completed.\n", action.label()))
+            .await;
         Ok(())
+    }
+
+    async fn action_command(&self, args: &[&str], cwd: Option<&Path>, job: &str) -> Result<String> {
+        let mut display = vec!["vm".to_owned()];
+        if let Some(path) = &self.config.vm_state_dir {
+            display.extend(["--state-dir".into(), path.display().to_string()]);
+        }
+        display.extend(args.iter().map(|arg| (*arg).to_owned()));
+        let display: Vec<_> = display.iter().map(|arg| prepare::quote(arg)).collect();
+        self.log(job, &format!("$ {}\n", display.join(" "))).await;
+        self.command(args, cwd, Some(job), self.config.action_timeout)
+            .await
     }
 
     async fn log(&self, stack_id: &str, text: &str) {
@@ -650,12 +663,14 @@ impl Service {
         };
         match result {
             Some(Ok(Ok((stdout, stderr, status)))) => {
-                ensure!(
-                    status.success(),
-                    "vm {} failed ({status}): {}",
-                    args.join(" "),
-                    stderr.trim()
-                );
+                if !status.success() {
+                    return Err(prepare::CommandFailure {
+                        command: args.join(" "),
+                        status,
+                        stderr,
+                    }
+                    .into());
+                }
                 Ok(stdout)
             }
             Some(Ok(Err(error))) => {

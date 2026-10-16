@@ -18,7 +18,11 @@ if (root / "expected-state-dir").exists():
     args = args[2:]
 source = (root / "manifest").read_text()
 state = (root / "state").read_text().strip()
-if args == ["stack", "list"]:
+if args == ["stack", "validate", "-f", source]:
+    print(f"{source} is valid")
+elif args == ["image", "layers", "--", "fixture/app:latest"]:
+    print("sha256:" + "a" * 64)
+elif args == ["stack", "list"]:
     print(f"{'NAME':<10}{'MANIFEST':<150}{'STATUS':<12}{'VMS':<6}{'NETWORKS':<12}VOLUMES")
     if state != "absent":
         print(f"{'lab':<10}{source:<150}{'current':<12}{1:<6}{1:<12}1")

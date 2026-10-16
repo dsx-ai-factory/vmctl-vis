@@ -281,6 +281,20 @@ request and response traffic light up their graph connections.
   space-separated terms across VM names, MACs, inner/outer IPs, ports, protocol,
   network, and VNI. Network/protocol menus and the VNI field combine with search.
   These filters also narrow the graph animation, without narrowing collection.
+- **Include related traffic**, beside the VNI filter, also shows plain TCP/UDP
+  observations matching the inner IPs, ports, and protocol of captured VXLAN
+  traffic, in either direction, within two seconds. It is off by default. A
+  match must identify a single VNI across all retained observations, before
+  applying view filters; conflicting VNIs leave the plain traffic unassigned.
+  Related rows show `~5001` and share that VNI's pulse color in VNI mode. Row
+  details and pulse tooltips label the association as inferred. Copied JSON
+  preserves `vni: null` and adds `related_vni` with the associated VNI and the
+  evidence flow ID. Pausing freezes table associations with the log; capture and
+  graph rates continue. Evidence is bounded by capture retention and is never
+  learned from inferred matches. This follows connections, not application
+  dependencies: NAT, separate storage connections, missing captures, or tenant
+  address overlap can prevent or confound matching. NIC counters, fragments,
+  and traffic without TCP/UDP endpoints remain unassigned.
 - **Pause log** freezes the table for inspection while capture and animation
   continue. Click a row for endpoint details and **Copy row**, or use **Copy
   results JSON** for all matching retained rows. **Clear log** hides earlier
@@ -304,7 +318,8 @@ request and response traffic light up their graph connections.
   VNI assigns each observed VNI its own color across all networks, matching
   its traffic-panel labels. Assignments stay stable when filtering or when new
   VNIs arrive; colors are checked for duplicates in both themes. Packets without
-  a VNI are gray in VNI mode, and gray is reserved for these packets. Switching
+  a VNI are gray in VNI mode, except related traffic when explicitly enabled.
+  Gray is reserved for unassigned packets. Switching
   colors preserves pulse positions and capture, and the mode is remembered
   across stacks and sessions. Hover or filter by VNI for details. Pulses follow
   route corners and stay readable at every zoom. Activity

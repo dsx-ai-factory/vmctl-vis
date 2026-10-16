@@ -45,6 +45,7 @@ fn rate(bytes: f64, vni: Option<u32>) -> TrafficRate {
             packets: 10,
             bytes: 1000,
         },
+        related: None,
         bytes_per_second: bytes,
         packets_per_second: 10.,
     }
@@ -62,6 +63,39 @@ fn frame(ctx: &egui::Context, graph: &mut Graph, topology: &Topology, time: f64)
         },
     );
     output.textures_delta.clear();
+}
+
+#[test]
+fn related_traffic_uses_vni_color_and_keeps_its_provenance_and_measured_attachments() {
+    let t = topology();
+    let ctx = egui::Context::default();
+    let mut graph = Graph::default();
+    graph.set_network_layout(NetworkLayout::Buses);
+    graph.traffic_color_mode = TrafficColorMode::Vni;
+    let observed = rate(1000., Some(5001));
+    let mut related = rate(2000., None);
+    related.related = Some(crate::network::RelatedVni {
+        vni: 5001,
+        evidence_flow_id: 1,
+    });
+    graph.traffic = vec![observed, related];
+    frame(&ctx, &mut graph, &t, 0.);
+    assert_eq!(graph.traffic_lines.len(), 4);
+    for (key, line) in &graph.traffic_lines {
+        assert_eq!(key.vni, Some(5001));
+        assert_eq!(line.bytes, if key.related { 2000. } else { 1000. });
+    }
+    assert_eq!(graph.traffic[1].flow.vni, None);
+    // Only a related observation may remain after filtering; its color must
+    // still be registered before painting.
+    graph.traffic.remove(0);
+    graph.vni_colors = Default::default();
+    frame(&ctx, &mut graph, &t, 0.4);
+    let colors = Palette::for_theme(egui::Theme::Dark);
+    assert_ne!(
+        graph.vni_colors.color(colors, 5001),
+        colors.untagged_traffic()
+    );
 }
 
 #[test]

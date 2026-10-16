@@ -22,6 +22,7 @@ pub(super) struct LinkKey {
     from: String,
     to: String,
     vni: Option<u32>,
+    related: bool,
     direction: Direction,
 }
 
@@ -153,7 +154,8 @@ impl Graph {
                         edge: edge.id.clone(),
                         from: edge.from.clone(),
                         to: edge.to.clone(),
-                        vni: f.vni,
+                        vni: f.vni.or(rate.related.map(|r| r.vni)),
+                        related: f.vni.is_none() && rate.related.is_some(),
                         direction,
                     };
                     if let Some(line) = targets.get_mut(&key) {
@@ -200,8 +202,11 @@ impl Graph {
         view: View,
     ) {
         profiling::scope!("graph.draw_traffic");
-        self.vni_colors
-            .observe(self.traffic.iter().filter_map(|rate| rate.flow.vni));
+        self.vni_colors.observe(
+            self.traffic
+                .iter()
+                .filter_map(|rate| rate.flow.vni.or(rate.related.map(|r| r.vni))),
+        );
         let now = ui.input(|i| i.time);
         let dt = self
             .traffic_time
@@ -299,9 +304,13 @@ impl Graph {
                         .as_ref()
                         .is_none_or(|(previous, _)| distance < *previous)
                 {
-                    let label = key
-                        .vni
-                        .map_or_else(|| "untagged".into(), |vni| format!("VNI {vni}"));
+                    let label = key.vni.map_or_else(|| "untagged".into(), |vni| {
+                        if key.related {
+                            format!("Related to VNI {vni} · inferred from connection · no on-packet VNI")
+                        } else {
+                            format!("VNI {vni}")
+                        }
+                    });
                     let retired = edge.is_none();
                     hover = Some((
                         distance,
@@ -342,7 +351,7 @@ impl Graph {
         if drawn {
             let color_key = match self.traffic_color_mode {
                 TrafficColorMode::Network => "network",
-                TrafficColorMode::Vni => "VNI · no VNI = gray",
+                TrafficColorMode::Vni => "VNI (including related when enabled) · unassigned = gray",
             };
             p.text(p.clip_rect().left_top() + vec2(12., 12.), Align2::LEFT_TOP,
                 format!("Observed traffic · pulses show direction and throughput · color = {color_key} · hover for rate / VNI"),

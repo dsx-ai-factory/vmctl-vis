@@ -13,7 +13,7 @@ interface = sys.argv[sys.argv.index("-i") + 1]
 with (root / "capture-args").open("a") as file:
     file.write(json.dumps(sys.argv[1:]) + "\n")
 
-def frame(reverse=False, protocol=6):
+def frame(reverse=False, protocol=6, client_port=40000):
     a, b = (2, 1) if reverse else (1, 2)
     eth = bytes([2, 0, 0, 0, 0, b, 2, 0, 0, 0, 0, a, 8, 0])
     ip = bytearray(20)
@@ -22,13 +22,13 @@ def frame(reverse=False, protocol=6):
     ip[12:16] = bytes([10, 0, 0, a])
     ip[16:20] = bytes([10, 0, 0, b])
     tcp = bytearray(20)
-    tcp[:4] = struct.pack("!HH", *( (80, 40000) if reverse else (40000, 80) ))
+    tcp[:4] = struct.pack("!HH", *( (80, client_port) if reverse else (client_port, 80) ))
     tcp[12] = 0x50
     ip[2:4] = struct.pack("!H", len(ip) + len(tcp))
     return eth + ip + tcp
 
-def packet(reverse=False, vni=None):
-    inner = frame(reverse)
+def packet(reverse=False, vni=None, client_port=40000):
+    inner = frame(reverse, client_port=client_port)
     if vni is None:
         return inner
     outer = bytearray(frame(reverse, 17)[:34])
@@ -46,7 +46,10 @@ index = 0
 try:
     while True:
         for reverse in (False, True):
-            data = packet(reverse, (5001 if index % 2 else 5002) if interface == "br-fabric" else None)
+            # The default deliberately overlaps tenant tuples. The related UI
+            # fixture gives each VNI its own connection, also visible on LAN.
+            client_port = 40000 + (index % 2 if (root / "related-traffic").exists() else 0)
+            data = packet(reverse, (5001 if index % 2 else 5002) if interface == "br-fabric" else None, client_port)
             now = time.time()
             out.write(struct.pack("<IIII", int(now), int(now % 1 * 1000000), len(data), len(data)))
             out.write(data)

@@ -1,6 +1,7 @@
 //! Live capture controls and searchable stack-wide traffic. View filters never
 //! change what the backend captures, and Terminal can stay open during capture.
 mod colors;
+mod related;
 mod traffic;
 use super::{
     Palette,
@@ -9,6 +10,8 @@ use super::{
 };
 pub(super) use colors::VniColors;
 use eframe::egui::{self, RichText};
+pub(crate) use related::RelatedVni;
+use related::{FlowExport, RelatedTraffic};
 use std::{collections::BTreeSet, sync::mpsc::Receiver, time::Duration};
 pub(crate) use traffic::TrafficRate;
 use vmctl_viz_api::{NetworkCapture, NetworkEndpoint, NetworkFlow, NetworkSnapshot, Stack};
@@ -64,6 +67,7 @@ struct Filter {
     network: String,
     protocol: String,
     vni: String,
+    include_related: bool,
 }
 
 /// Indices into one immutable snapshot, in newest-first order. Animation frames
@@ -74,6 +78,7 @@ struct FilteredLog {
     key: Option<(u64, Filter, u64)>,
     rows: Vec<usize>,
     retained: usize,
+    related: RelatedTraffic,
 }
 impl FilteredLog {
     fn update(
@@ -91,12 +96,15 @@ impl FilteredLog {
             return false;
         }
         profiling::scope!("network.filter_log");
+        if self.key.as_ref().is_none_or(|(r, _, _)| *r != revision) {
+            self.related = RelatedTraffic::new(snapshot);
+        }
         self.rows.clear();
         self.retained = 0;
         for (index, flow) in snapshot.flows.iter().enumerate().rev() {
             if flow.id > cleared {
                 self.retained += 1;
-                if filter.matches(flow) {
+                if filter.matches(flow, self.related.get(flow.id)) {
                     self.rows.push(index);
                 }
             }
@@ -106,22 +114,34 @@ impl FilteredLog {
     }
 }
 impl Filter {
-    fn matches(&self, f: &NetworkFlow) -> bool {
+    fn relation(&self, f: &NetworkFlow, related: Option<RelatedVni>) -> Option<RelatedVni> {
+        related.filter(|_| self.include_related && f.vni.is_none())
+    }
+
+    fn export<'a>(&self, flow: &'a NetworkFlow, related: Option<RelatedVni>) -> FlowExport<'a> {
+        FlowExport {
+            flow,
+            related_vni: self.relation(flow, related),
+        }
+    }
+
+    fn matches(&self, f: &NetworkFlow, related: Option<RelatedVni>) -> bool {
+        let related = self.relation(f, related);
+        let vni = f.vni.or(related.map(|r| r.vni));
         if !self.network.is_empty() && f.network != self.network {
             return false;
         }
         if !self.protocol.is_empty() && f.protocol != self.protocol {
             return false;
         }
-        if !self.vni.is_empty() && f.vni.map(|v| v.to_string()).as_deref() != Some(self.vni.trim())
-        {
+        if !self.vni.is_empty() && vni.map(|v| v.to_string()).as_deref() != Some(self.vni.trim()) {
             return false;
         }
         if self.search.trim().is_empty() {
             return true;
         }
         let text = format!(
-            "{} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
             f.network,
             f.protocol,
             f.vni
@@ -140,7 +160,10 @@ impl Filter {
                 .unwrap_or_default(),
             f.outer_source.as_deref().unwrap_or(""),
             f.outer_destination.as_deref().unwrap_or(""),
-            if f.vni.is_some() { "VXLAN" } else { "plain" }
+            if f.vni.is_some() { "VXLAN" } else { "plain" },
+            related
+                .map(|r| format!("related {}", r.vni))
+                .unwrap_or_default()
         )
         .to_lowercase();
         self.search
@@ -243,8 +266,11 @@ impl Network {
         self.traffic
             .rates
             .iter()
-            .filter(|rate| self.filter.matches(&rate.flow))
-            .cloned()
+            .filter(|rate| self.filter.matches(&rate.flow, rate.related))
+            .map(|rate| TrafficRate {
+                related: self.filter.relation(&rate.flow, rate.related),
+                ..rate.clone()
+            })
             .collect()
     }
     pub fn observed_vnis(&self) -> impl Iterator<Item = u32> + '_ {
@@ -387,7 +413,7 @@ impl Network {
             ui.weak("Open a live stack to capture traffic on its backend host.");
         }
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.filter.search).desired_width(220.).hint_text("Search VM, IP, port, VNI…"))
+            ui.add(egui::TextEdit::singleline(&mut self.filter.search).desired_width(200.).hint_text("Search VM, IP, port, VNI…"))
                 .on_hover_text("Space-separated terms must all match. Searches inner and outer addresses, MACs, VM names, ports, protocol, network, and VNI.");
             let networks: BTreeSet<_> = self.snapshot.as_ref().into_iter().flat_map(|s| s.links.iter().map(|l| l.network.clone())).collect();
             egui::ComboBox::from_id_salt("traffic_network_filter").selected_text(if self.filter.network.is_empty() { "All networks" } else { &self.filter.network }).width(125.).show_ui(ui, |ui| {
@@ -400,6 +426,8 @@ impl Network {
                 for n in protocols { ui.selectable_value(&mut self.filter.protocol, n.clone(), n); }
             });
             ui.add(egui::TextEdit::singleline(&mut self.filter.vni).desired_width(70.).hint_text("VNI"));
+            ui.checkbox(&mut self.filter.include_related, "Include related traffic")
+                .on_hover_text("Include plain TCP/UDP traffic with the same IPs and ports, in either direction, within 2 seconds of a captured VXLAN flow. Requires a single matching VNI across all retained traffic. Associations are inferred; overlapping tenants, NAT, separate connections, and NIC counters may remain unassigned.");
             if ui.small_button("Reset filters").clicked() { self.filter = Filter::default(); }
         });
         let Some(snapshot) = self.frozen.as_ref().or(self.snapshot.as_ref()) else {
@@ -441,11 +469,22 @@ impl Network {
                 flows.len(),
                 self.log.retained
             ));
+            if self.filter.include_related {
+                let count = flows
+                    .iter()
+                    .filter(|f| self.log.related.get(f.id).is_some())
+                    .count();
+                ui.weak(format!("{count} related · ~VNI = inferred"));
+            }
             if snapshot.evicted_flows > 0 {
                 ui.weak(format!("{} older rows evicted", snapshot.evicted_flows));
             }
             if ui.small_button("Copy results JSON").clicked() {
-                match serde_json::to_string_pretty(&flows) {
+                let rows: Vec<_> = flows
+                    .iter()
+                    .map(|f| self.filter.export(f, self.log.related.get(f.id)))
+                    .collect();
+                match serde_json::to_string_pretty(&rows) {
                     Ok(json) => ui.ctx().copy_text(json),
                     Err(e) => self.error = e.to_string(),
                 }
@@ -455,7 +494,7 @@ impl Network {
             .selected
             .and_then(|id| snapshot.flows.iter().find(|f| f.id == id))
         {
-            let detail = format!(
+            let mut detail = format!(
                 "{} → {} · {} → {}{}",
                 flow.source.mac,
                 flow.destination.mac,
@@ -470,13 +509,18 @@ impl Network {
                     ))
                     .unwrap_or_default()
             );
+            if let Some(related) = self.filter.relation(flow, self.log.related.get(flow.id)) {
+                detail.push_str(&format!(" · {}", related.description()));
+            }
             ui.horizontal_wrapped(|ui| {
                 if ui.small_button("×").clicked() {
                     self.selected = None;
                 }
                 ui.add(egui::Label::new(RichText::new(&detail).small()).selectable(true));
                 if ui.small_button("Copy row").clicked()
-                    && let Ok(json) = serde_json::to_string_pretty(flow)
+                    && let Ok(json) = serde_json::to_string_pretty(
+                        &self.filter.export(flow, self.log.related.get(flow.id)),
+                    )
                 {
                     ui.ctx().copy_text(json);
                 }
@@ -495,14 +539,14 @@ impl Network {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.set_min_width(780.);
-                let endpoint_width = ((ui.available_width() - 500.) / 2.).max(140.);
+                let endpoint_width = ((ui.available_width() - 524.) / 2.).max(140.);
                 let widths = [
                     108.,
                     104.,
                     endpoint_width,
                     endpoint_width,
                     80.,
-                    64.,
+                    88.,
                     64.,
                     80.,
                 ];
@@ -538,6 +582,7 @@ impl Network {
                     .show_rows(ui, 28., flows.len(), |ui, rows| {
                         for row in rows {
                             let f = flows[row];
+                            let related = self.filter.relation(f, self.log.related.get(f.id));
                             let (_, rect) = ui.allocate_space(egui::vec2(table_width, 28.));
                             let response =
                                 ui.interact(rect, ui.id().with(f.id), egui::Sense::click());
@@ -571,7 +616,9 @@ impl Network {
                                     .clone()
                                     .unwrap_or_else(|| endpoint(&f.destination)),
                                 f.protocol.clone(),
-                                f.vni.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
+                                f.vni.map(|v| v.to_string()).unwrap_or_else(|| {
+                                    related.map_or_else(|| "—".into(), |r| format!("~{}", r.vni))
+                                }),
                                 f.packets.to_string(),
                                 f.bytes.to_string(),
                             ];
@@ -581,7 +628,7 @@ impl Network {
                             {
                                 let text = RichText::new(&value).monospace().size(12.).color(
                                     if column == 5 {
-                                        f.vni.map_or_else(
+                                        f.vni.or(related.map(|r| r.vni)).map_or_else(
                                             || colors.untagged_traffic(),
                                             |vni| vni_colors.color(colors, vni),
                                         )
@@ -600,6 +647,7 @@ impl Network {
                                         endpoint(&f.destination),
                                         f.destination.mac
                                     ),
+                                    5 if related.is_some() => related.unwrap().description(),
                                     _ => value,
                                 };
                                 traffic_cell(ui, cell, text).on_hover_text(tooltip);
@@ -653,7 +701,7 @@ fn traffic_color_control(ui: &mut egui::Ui, color_mode: &mut TrafficColorMode) {
                 ui.selectable_value(color_mode, TrafficColorMode::Network, "Network")
                     .on_hover_text("All traffic pulses match their network line's color.");
                 ui.selectable_value(color_mode, TrafficColorMode::Vni, "VNI")
-                    .on_hover_text("The same VNI uses the same pulse color across every network. Packets without a VNI are gray.");
+                    .on_hover_text("The same VNI uses the same pulse color across every network. Related plain traffic shares that color when enabled; unassigned packets are gray.");
             });
         });
 }
@@ -757,15 +805,15 @@ mod tests {
             vni: "5001".into(),
             ..Default::default()
         };
-        assert!(filter.matches(&f));
+        assert!(filter.matches(&f, None));
         filter.network = "other".into();
-        assert!(!filter.matches(&f));
+        assert!(!filter.matches(&f, None));
         filter.network = "fabric".into();
         filter.protocol = "UDP".into();
-        assert!(!filter.matches(&f));
+        assert!(!filter.matches(&f, None));
         filter.protocol = "TCP".into();
         filter.vni = "5002".into();
-        assert!(!filter.matches(&f));
+        assert!(!filter.matches(&f, None));
     }
     #[test]
     fn idle_or_stale_traffic_does_not_animate() {
@@ -783,6 +831,7 @@ mod tests {
         assert!(n.traffic(&ctx).is_empty());
         n.traffic.rates.push(TrafficRate {
             flow: flow(),
+            related: None,
             bytes_per_second: 1000.,
             packets_per_second: 10.,
         });

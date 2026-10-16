@@ -25,6 +25,8 @@ pub struct Graph {
     hidden: BTreeSet<ResourceId>,
     hidden_links: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
+    rack_memberships: Vec<BTreeSet<String>>,
+    upstream_nodes: BTreeSet<String>,
     focus_positions: BTreeMap<String, Pos2>,
     focused: Option<String>,
     overview_camera: Option<(f32, Vec2)>,
@@ -46,6 +48,8 @@ impl Default for Graph {
             hidden: BTreeSet::new(),
             hidden_links: BTreeSet::new(),
             positions: BTreeMap::new(),
+            rack_memberships: Vec::new(),
+            upstream_nodes: BTreeSet::new(),
             focus_positions: BTreeMap::new(),
             focused: None,
             overview_camera: None,
@@ -253,7 +257,7 @@ impl Graph {
             if ui
                 .add_enabled(network.is_some(), egui::Button::new("Focus network"))
                 .on_hover_text(
-                    "Select a network, or double-click its header, to see its member VMs.",
+                    "Select a network in Resources, or double-click a cable, to see its member VMs.",
                 )
                 .clicked()
             {
@@ -264,6 +268,17 @@ impl Graph {
 
     fn sync(&mut self, t: &Topology) {
         profiling::scope!("graph.sync");
+        let memberships: Vec<_> = layout::rack_memberships(t)
+            .into_iter()
+            .filter(|members| members.len() > 1)
+            .collect();
+        let upstream = layout::upstream_nodes(t, &layout::presidents(t));
+        if self.rack_memberships != memberships || self.upstream_nodes != upstream {
+            self.fit |= !self.positions.is_empty();
+            self.positions.clear();
+            self.rack_memberships = memberships;
+            self.upstream_nodes = upstream;
+        }
         layout::sync_overview(t, &mut self.positions);
         if self
             .focused
@@ -318,6 +333,21 @@ impl Graph {
         }
     }
 
+    fn move_rack_group(&mut self, group: &layout::RackGroup, scene: &Scene, mut delta: Vec2) {
+        if scene
+            .presidents
+            .values()
+            .any(|id| group.members.contains(id))
+        {
+            delta.y = 0.0;
+        }
+        for id in &group.members {
+            if let Some(position) = self.positions.get_mut(id) {
+                *position += delta;
+            }
+        }
+    }
+
     fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) -> bool {
         profiling::scope!("graph.canvas");
         let colors = Palette::of(ui);
@@ -333,7 +363,7 @@ impl Graph {
             self.fit = false;
         }
         if let Some(id) = self.reveal.take()
-            && let Some(bounds) = scene.cards.get(&id).or_else(|| scene.bands.get(&id))
+            && let Some(bounds) = scene.rect(&id)
         {
             self.frame_bounds(rect, bounds.expand(60.0));
         }
@@ -363,6 +393,72 @@ impl Graph {
         }
         let filter = filter.to_lowercase();
         let mut focus_request = None;
+        for group in &scene.groups {
+            let r = view.rect(group.bounds);
+            let header = Rect::from_min_size(r.min, vec2(r.width(), 26.0 * view.zoom));
+            let hit = ui.interact(
+                header,
+                ui.id().with((&group.label, "rack-group")),
+                Sense::click_and_drag(),
+            );
+            if hit.dragged() {
+                self.move_rack_group(group, &scene, ui.input(|i| i.pointer.delta()) / view.zoom);
+            }
+            hit.on_hover_text("Power targets and shared devices · drag to move the group");
+            if !painter.clip_rect().intersects(r) {
+                continue;
+            }
+            let active = self
+                .selected
+                .as_ref()
+                .is_some_and(|id| group.members.contains(id));
+            let stroke = if active {
+                colors.accent
+            } else {
+                colors.muted.gamma_multiply(0.5)
+            };
+            painter.rect(
+                r,
+                8.0,
+                tint(colors.canvas, colors.muted, 0.035),
+                Stroke::new(if active { 1.5 } else { 1.0 }, stroke),
+                StrokeKind::Inside,
+            );
+            view.text(
+                &painter,
+                header.shrink(2.0 * view.zoom),
+                header.left_center() + vec2(12.0 * view.zoom, 0.0),
+                Align2::LEFT_CENTER,
+                ellipsize(
+                    &group.label,
+                    header.width() - 110.0 * view.zoom,
+                    14.0 * view.zoom,
+                ),
+                FontId::proportional((14.0 * view.zoom).max(9.0)),
+                colors.text,
+            );
+            view.text(
+                &painter,
+                header,
+                header.right_center() - vec2(12.0 * view.zoom, 0.0),
+                Align2::RIGHT_CENTER,
+                format!("{} resources", group.members.len()),
+                FontId::proportional((10.0 * view.zoom).max(7.0)),
+                colors.muted,
+            );
+        }
+        for (label, bounds) in &scene.tier_labels {
+            let r = view.rect(*bounds);
+            view.text(
+                &painter,
+                r,
+                r.left_top(),
+                Align2::LEFT_TOP,
+                *label,
+                FontId::monospace((11.0 * view.zoom).max(8.0)),
+                colors.muted,
+            );
+        }
         for (id, bounds) in &scene.bands {
             let node = t.node(id).unwrap();
             let r = view.rect(*bounds);
@@ -394,7 +490,7 @@ impl Graph {
                 continue;
             }
             let active = self.selected.as_ref() == Some(id);
-            let related = connected(t, self.selected.as_deref(), id);
+            let related = scene.related(t, self.selected.as_deref(), id);
             let dim = !matches_filter(node, &filter)
                 && !layout::members(t, id)
                     .iter()
@@ -403,7 +499,7 @@ impl Graph {
                 &painter,
                 (dim && !active) || (self.selected.is_some() && !active && !related),
             );
-            let accent = colors.network(id);
+            let accent = scene.network_color(colors, id);
             painter.rect(
                 r,
                 6.0,
@@ -507,7 +603,13 @@ impl Graph {
                 ui.label("Click to edit · double-click to focus · drag to arrange");
             });
         }
-        self.draw_edges(ui, &painter, t, &scene, view);
+        if let Some((network, focus)) = self.draw_edges(ui, &painter, t, &scene, view) {
+            selection_clicked = true;
+            self.selected = Some(network.clone());
+            if focus {
+                focus_request = Some(network);
+            }
+        }
         self.draw_traffic(ui, &painter, t, &scene, view);
         for (id, bounds) in &scene.cards {
             let n = t.node(id).unwrap();
@@ -517,19 +619,27 @@ impl Graph {
                 selection_clicked = true;
                 self.selected = Some(id.clone());
             }
+            if hit.double_clicked() && is_network(n.kind) {
+                focus_request = Some(id.clone());
+            }
             if hit.dragged() {
-                let positions = if self.focused.is_some() {
-                    &mut self.focus_positions
+                let delta = ui.input(|i| i.pointer.delta()) / view.zoom;
+                if let Some(group) = scene.groups.iter().find(|group| group.members.contains(id)) {
+                    self.move_rack_group(group, &scene, delta);
                 } else {
-                    &mut self.positions
-                };
-                *positions.get_mut(id).unwrap() += ui.input(|i| i.pointer.delta()) / view.zoom;
+                    let positions = if self.focused.is_some() {
+                        &mut self.focus_positions
+                    } else {
+                        &mut self.positions
+                    };
+                    *positions.get_mut(id).unwrap() += delta;
+                }
             }
             if !painter.clip_rect().intersects(r.expand(6.0)) {
                 continue;
             }
             let active = self.selected.as_ref() == Some(id);
-            let related = connected(t, self.selected.as_deref(), id);
+            let related = scene.related(t, self.selected.as_deref(), id);
             let dim = !matches_filter(n, &filter);
             let painter = dimmed_painter(
                 &painter,
@@ -545,7 +655,7 @@ impl Graph {
                 );
             }
             paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
-            let font = (14.0 * view.zoom).max(9.0);
+            let font = (15.0 * view.zoom).max(9.0);
             view.text(
                 &painter,
                 r,
@@ -591,6 +701,11 @@ impl Graph {
             );
             hit.on_hover_ui(|ui| {
                 node_tooltip(ui, n);
+                for (network, president) in &scene.presidents {
+                    if president == id {
+                        ui.label(format!("Network hub for {}", t.node(network).unwrap().name));
+                    }
+                }
                 if let Some(live) = live {
                     ui.separator();
                     crate::live::badge(ui, live.state());
@@ -605,7 +720,7 @@ impl Graph {
             }
             let n = t.node(&port.network).unwrap();
             let r = view.rect(port.rect);
-            let c = colors.network(&port.network);
+            let c = scene.network_color(colors, &port.network);
             let local = self.focused.as_ref() == Some(&port.network);
             let hit = ui.interact(r, ui.id().with((&port.edge, "port")), Sense::click());
             if hit.clicked() {
@@ -679,6 +794,14 @@ impl Graph {
             .all(|id| t.node(id).is_some_and(|node| self.node_links_visible(node)))
     }
 
+    fn scene_edge_visible(&self, edge: &Edge, t: &Topology, scene: &Scene) -> bool {
+        self.edge_visible(edge, t)
+            && [&edge.from, &edge.to].iter().all(|id| {
+                t.node(scene.endpoint(id))
+                    .is_some_and(|node| self.node_links_visible(node))
+            })
+    }
+
     fn draw_edges(
         &self,
         ui: &mut egui::Ui,
@@ -686,34 +809,36 @@ impl Graph {
         t: &Topology,
         scene: &Scene,
         view: View,
-    ) {
+    ) -> Option<(String, bool)> {
         profiling::scope!("graph.edges");
         if self.focused.is_some() {
-            return;
+            return None;
         }
         let colors = Palette::of(ui);
         for e in t
             .edges
             .iter()
-            .filter(|e| e.kind != EdgeKind::Nic && self.edge_visible(e, t))
+            .filter(|e| e.kind != EdgeKind::Nic && self.scene_edge_visible(e, t, scene))
         {
             let Some(path) = scene.attachment_path(t, e) else {
                 continue;
             };
             let points: Vec<_> = path.into_iter().map(|q| view.point(q)).collect();
-            let active = self
-                .selected
-                .as_ref()
-                .is_some_and(|s| s == &e.from || s == &e.to);
+            let active = scene.edge_active(e, self.selected.as_deref());
             let p = dimmed_painter(p, self.selected.is_some() && !active);
-            let accent = if e.kind.is_relationship() {
+            let network = [&e.from, &e.to]
+                .into_iter()
+                .find(|id| t.node(id).is_some_and(|n| is_network(n.kind)));
+            let accent = if let Some(network) = network {
+                scene.network_color(colors, network)
+            } else if e.kind.is_relationship() {
                 colors.purple
             } else {
                 colors.muted
             };
             let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
             p.add(egui::Shape::line(
-                points.clone(),
+                paint::rounded_cable(&points, 6.0 * view.zoom),
                 Stroke::new(if active { 1.7 } else { 1.0 }, c),
             ));
             if e.kind.is_relationship() {
@@ -738,51 +863,79 @@ impl Graph {
         let mut nics: Vec<_> = t
             .edges
             .iter()
-            .filter(|e| e.kind == EdgeKind::Nic && self.edge_visible(e, t))
+            .filter(|e| e.kind == EdgeKind::Nic && self.scene_edge_visible(e, t, scene))
             .collect();
-        let active = |e: &vmctl_viz_core::Edge| {
-            self.selected
-                .as_ref()
-                .is_some_and(|s| s == &e.from || s == &e.to)
-        };
+        let active = |e: &vmctl_viz_core::Edge| scene.edge_active(e, self.selected.as_deref());
+        let pointer = ui
+            .input(|i| i.pointer.hover_pos())
+            .filter(|p| ui.clip_rect().contains(*p));
+        let mut hovered: Option<(f32, &Edge, egui::Response)> = None;
+        let mut selection = None;
         nics.sort_by_key(|e| active(e));
         for e in nics {
             let Some(points) = scene.nic_path(e) else {
                 continue;
             };
-            let points = points.map(|q| view.point(q));
+            let points: Vec<_> = points.iter().map(|q| view.point(*q)).collect();
             let active = active(e);
             let p = dimmed_painter(p, self.selected.is_some() && !active);
-            let accent = colors.network(&e.to);
-            let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
+            let accent = scene.network_color(colors, &e.to);
+            let c = accent.gamma_multiply(if active { 1.0 } else { 0.85 });
             if active {
                 p.add(egui::Shape::line(
-                    points.to_vec(),
+                    paint::rounded_cable(&points, 6.0 * view.zoom),
                     Stroke::new(5.0, colors.canvas),
                 ));
             }
             p.add(egui::Shape::line(
-                points.to_vec(),
-                Stroke::new(if active { 1.9 } else { 1.0 }, c),
+                paint::rounded_cable(&points, 6.0 * view.zoom),
+                Stroke::new(if active { 2.2 } else { 1.4 }, c),
             ));
             let start = points[0];
-            let end = points[3];
+            let end = *points.last().unwrap();
             p.circle_filled(start, 2.5, c);
             p.circle_filled(
                 end,
                 if active { 4.5 } else { 3.2 },
                 accent.gamma_multiply(if active { 1.0 } else { 0.7 }),
             );
-            let hit = ui.interact(
-                Rect::from_center_size(end, vec2(16.0, 16.0)),
-                ui.id().with((&e.id, "nic")),
-                Sense::hover(),
-            );
-            hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
+            // Register every segment each frame: egui resolves clicks against
+            // the previous frame, so creating a hit area only on hover loses
+            // clicks that move onto a cable and press in the same frame.
+            for (index, pair) in points.windows(2).enumerate() {
+                let hit = ui.interact(
+                    Rect::from_two_pos(pair[0], pair[1]).expand(6.0),
+                    ui.id().with((&e.id, "cable", index)),
+                    Sense::click(),
+                );
+                if hit.clicked() || hit.double_clicked() {
+                    selection = Some((e.to.clone(), hit.double_clicked()));
+                }
+                if let Some(pointer) = pointer {
+                    let distance = traffic::segment_distance(pointer, pair[0], pair[1]);
+                    if distance <= 6.0
+                        && hovered
+                            .as_ref()
+                            .is_none_or(|(previous, _, _)| distance < *previous)
+                    {
+                        hovered = Some((distance, e, hit));
+                    }
+                }
+            }
             if active {
                 edge_label(ui, &p, e, t, start + vec2(0.0, 11.0), accent);
             }
         }
+        if let Some((_, edge, hit)) = hovered {
+            hit.on_hover_ui(|ui| {
+                edge_tooltip(ui, edge, t);
+                if let Some(president) = scene.presidents.get(&edge.to).and_then(|id| t.node(id)) {
+                    ui.label(format!("Network hub: {}", president.name));
+                }
+                ui.label("Click to inspect network · double-click to focus");
+            });
+        }
+        selection
     }
 }
 
@@ -867,13 +1020,6 @@ fn borders(r: Rect) -> [Rect; 4] {
         Rect::from_min_max(r.min, pos2(r.left() + w, r.bottom())),
         Rect::from_min_max(pos2(r.right() - w, r.top()), r.max),
     ]
-}
-fn connected(t: &Topology, selected: Option<&str>, id: &str) -> bool {
-    selected.is_some_and(|s| {
-        t.edges
-            .iter()
-            .any(|e| (e.from == s && e.to == id) || (e.to == s && e.from == id))
-    })
 }
 fn dimmed_painter(painter: &egui::Painter, dim: bool) -> egui::Painter {
     let mut painter = painter.clone();

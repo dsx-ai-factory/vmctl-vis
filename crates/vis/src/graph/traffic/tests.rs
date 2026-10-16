@@ -114,12 +114,12 @@ fn flows_sum_per_attachment_vni_and_direction() {
         rate(500., Some(43)),
     ];
     let targets = graph.traffic_targets(&t, &graph.scene(&t));
-    assert_eq!(targets.len(), 4);
+    assert_eq!(targets.len(), 2);
     for (key, line) in targets {
         assert_eq!(line.bytes, if key.vni == Some(42) { 4000. } else { 500. });
     }
     graph.traffic = vec![rate(1000., None)];
-    graph.traffic[0].flow.destination = graph.traffic[0].flow.source.clone();
+    graph.traffic[0].flow.source = graph.traffic[0].flow.destination.clone();
     let targets = graph.traffic_targets(&t, &graph.scene(&t));
     assert_eq!(targets.len(), 2);
     assert!(targets.values().all(|line| line.bytes == 1000.));
@@ -143,7 +143,7 @@ fn simultaneous_request_and_response_keep_their_own_direction_and_rate() {
     std::mem::swap(&mut response.flow.source, &mut response.flow.destination);
     graph.traffic = vec![request, response];
     let targets = graph.traffic_targets(&t, &graph.scene(&t));
-    assert_eq!(targets.len(), 4);
+    assert_eq!(targets.len(), 2);
     for (key, line) in targets {
         let request = (key.from == "vm:a") == (key.direction == Direction::Outbound);
         assert_eq!(line.bytes, if request { 1000. } else { 1_000_000. });
@@ -264,7 +264,7 @@ fn removed_connections_drain_without_moving_old_traffic_to_new_network() {
     let (key, old) = graph
         .traffic_lines
         .iter()
-        .find(|(k, _)| k.from == "vm:a")
+        .find(|(k, _)| k.from == "vm:b")
         .unwrap();
     let (key, old) = (key.clone(), old.clone());
     let edge = t.edges.iter_mut().find(|e| e.id == key.edge).unwrap();

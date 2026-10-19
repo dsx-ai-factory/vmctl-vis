@@ -7,6 +7,20 @@ fn fixture() -> Document {
     )
 }
 #[test]
+fn tutorial_manifests_parse_and_topologies_validate() {
+    let examples = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(examples).unwrap() {
+        let path = entry.unwrap().path().join("vm.yaml");
+        if path.is_file() {
+            let document = Document::load(&path).unwrap();
+            manifest::topology(&document).validate().unwrap();
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no tutorial manifests found");
+}
+#[test]
 fn resource_reads_preserve_wire_values_and_order_without_whole_document_serialization() {
     let mut doc = fixture();
     // Ensure every resource kind participates, including legacy images.

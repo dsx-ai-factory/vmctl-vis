@@ -25,6 +25,8 @@ shell/PTY fixtures run on Linux and macOS. Platform-independent Rust tests run
 on all six platforms. The ignored live-vmctl integration test remains opt-in.
 The ignored navigation profiling benchmark also remains opt-in.
 Hardware-backed VM operations are not exercised by hosted CI.
+Example YAML is checked against the app's Rust schema and topology model. The
+additional `python3 examples/check.py` validation needs vmctl and is a local check.
 
 ## Publish a release
 
@@ -68,7 +70,7 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features -- --test-threads=1
 python3 -m unittest discover -s scripts -p 'test_*.py'
-python3 examples/check.py
+python3 -m compileall -q scripts examples
 just web-setup
 cargo clippy --locked -p vmctl-viz-web --target wasm32-unknown-unknown --all-features -- -D warnings
 trunk build --release

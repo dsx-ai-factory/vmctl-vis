@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.64,<2"]
 # ///
-"""Browser capture/log smoke test using a streaming pcap fixture; no VM changes.
+"""Browser capture/summary smoke test using a streaming pcap fixture; no VM changes.
 Build cargo build --workspace and just web-build first.
 """
 import argparse
@@ -22,7 +22,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--browser")
 parser.add_argument("--capture-only", action="store_true")
-parser.add_argument("--related", action="store_true", help="Give each VNI a unique connection and verify related plain traffic")
+parser.add_argument("--related", action="store_true", help="Use distinct connections for each VNI")
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
     fixture = Path(directory)
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             time.sleep(.1)
         with sync_playwright() as p:
             browser = p.chromium.launch(executable_path=args.browser, args=["--enable-unsafe-swiftshader"])
-            context = browser.new_context(viewport={"width":1500,"height":960}, permissions=["clipboard-read", "clipboard-write"])
+            context = browser.new_context(viewport={"width":1500,"height":960})
             page = context.new_page()
             errors, starts, snapshots, closes = [], [], [], []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -60,7 +60,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 if r.request.method == "POST" and r.url.endswith("/network"): starts.append(r.json()["id"])
                 if r.request.method == "GET" and "/api/network/" in r.url: snapshots.append(r.json())
                 if r.request.method == "POST" and "/api/network/" in r.url and r.url.endswith("/close"): closes.append(r.url)
-            page.on("response", response)
+            def finished(request):
+                response(request.response())
+            page.on("requestfinished", finished)
             page.goto(origin + "/?editor#token=" + token)
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(2000)
@@ -82,69 +84,76 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 assert snapshots and len(snapshots[-1]["links"]) == 2, snapshots
                 assert all(l["state"] == "capturing" for l in snapshots[-1]["links"])
                 assert {f["vni"] for f in snapshots[-1]["flows"]} == {None,5001,5002}
-                click(450,754)  # Pause the table while capture continues.
-                click(400,785)
-                page.keyboard.type("app 5001 10.0.0.2")
-                page.wait_for_timeout(400)
-                click(700,818)
-                filtered = json.loads(page.evaluate("navigator.clipboard.readText()"))
-                assert filtered and all(f["vni"] == 5001 and f["network"] == "fabric" for f in filtered), filtered
-                page.screenshot(path=str(OUT / "network-search.png"))
-                page.wait_for_timeout(600)
-                click(700,818)
-                assert json.loads(page.evaluate("navigator.clipboard.readText()")) == filtered
-                click(400,785)
-                page.keyboard.press("Control+a")
-                page.keyboard.press("Backspace")
-                page.wait_for_timeout(250)
-                click(820,788)
-                page.keyboard.type("5002")
-                page.wait_for_timeout(300)
+                # Summary links still select topology traffic filters.
+                click(340,839)
+                click(710,839)
                 page.screenshot(path=str(OUT / "network-vni-filter.png"))
-                click(700,818)
-                filtered = json.loads(page.evaluate("navigator.clipboard.readText()"))
-                assert filtered and all(f["vni"] == 5002 for f in filtered), filtered
-                click(945,788)  # Include related traffic.
-                click(758,740)  # Color both tagged and related pulses by VNI.
-                page.screenshot(path=str(OUT / "network-related.png"))
-                click(900,818)
-                related_rows = json.loads(page.evaluate("navigator.clipboard.readText()"))
-                if args.related:
-                    plain = [f for f in related_rows if f["vni"] is None]
-                    assert plain and all(f["related_vni"]["vni"] == 5002 and f["network"] == "lan" for f in plain), related_rows
-                    tagged_ids = {f["id"] for f in related_rows if f["vni"] == 5002}
-                    assert all(f["related_vni"]["evidence_flow_id"] in tagged_ids for f in plain)
-                else:
-                    assert related_rows == filtered, "overlapping tenant tuples must remain unassigned"
-                click(945,788)  # Turn it off; strict results must be unchanged.
-                click(700,818)
-                assert json.loads(page.evaluate("navigator.clipboard.readText()")) == filtered
-                click(1030,788)  # Reset filters.
-                click(700,818)
-                all_rows = json.loads(page.evaluate("navigator.clipboard.readText()"))
-                assert {f["vni"] for f in all_rows} == {None,5001,5002}
+                click(1065,771)  # Reset filters.
                 count = sum(l["packets"] for l in snapshots[-1]["links"])
-                click(420,718)  # Terminal tab must not stop capture or narrow it.
+                click(420,718)  # Capture continues while another tab is visible.
                 page.wait_for_timeout(800)
                 assert sum(l["packets"] for l in snapshots[-1]["links"]) > count
                 assert len(starts) == 1 and not closes
-                click(510,718)  # Return to the Network tab.
-                click(450,754)  # Resume table.
+                click(510,718)
                 page.mouse.move(800,685)
                 page.mouse.down()
                 page.mouse.move(800,530,steps=12)
                 page.mouse.up()
                 page.wait_for_timeout(500)
-                click(965,590)  # Show coverage after making room for the table.
-                page.screenshot(path=str(OUT / "network-coverage.png"))
-                click(345,589)  # Stop capture in the resized panel.
+                page.screenshot(path=str(OUT / "network-expanded.png"))
+                page.screenshot(path=str(OUT / "network-panel.png"), clip={"x":303,"y":534,"width":800,"height":402})
+                for width in (1100, 900):
+                    page.set_viewport_size({"width": width, "height": 960})
+                    page.wait_for_timeout(500)
+                    page.screenshot(path=str(OUT / f"network-width-{width}.png"))
+                click(625,616)
+                page.screenshot(path=str(OUT / "network-compact-filters.png"))
+                page.keyboard.press("Escape")
+                click(625,584)
+                page.screenshot(path=str(OUT / "network-compact-display.png"))
+                page.keyboard.press("Escape")
+                page.set_viewport_size({"width": 1500, "height": 960})
+                page.wait_for_timeout(500)
+                page.mouse.dblclick(510,550,delay=100)
+                page.wait_for_timeout(500)
+                page.screenshot(path=str(OUT / "network-maximized.png"))
+                click(167,20)
+                click(200,289)
+                page.screenshot(path=str(OUT / "network-light.png"))
+                click(110,60)
+                page.screenshot(path=str(OUT / "network-light-docked.png"))
+
+                # Add summary rows to the browser response only. Real capture
+                # still owns exactly the two fixture interfaces.
+                def many_networks(route):
+                    if route.request.method != "GET":
+                        route.continue_()
+                        return
+                    response = route.fetch()
+                    data = response.json()
+                    template = data["links"][0]
+                    data["links"].extend(
+                        dict(template, network=f"network-{i:02}", interface=f"br-{i:02}", vnis=[])
+                        for i in range(60)
+                    )
+                    route.fulfill(response=response, json=data)
+                page.route("**/api/network/*", many_networks)
+                page.wait_for_timeout(1200)
+                assert len(snapshots[-1]["links"]) == 62
+                click(345,584)
                 page.wait_for_timeout(500)
                 assert len(closes) == 1, closes
                 assert all(not Path(f"/proc/{(fixture / (name + '.pid')).read_text()}").exists() for name in ("br-lan","br-fabric"))
+                page.mouse.move(800,800)
+                before = page.screenshot(path=str(OUT / "network-many-top.png"), clip={"x":303,"y":534,"width":800,"height":402})
+                page.mouse.wheel(0,3000)
+                page.wait_for_timeout(700)
+                after = page.screenshot(path=str(OUT / "network-many-bottom.png"), clip={"x":303,"y":534,"width":800,"height":402})
+                assert before != after, "Network summary did not scroll"
                 page.screenshot(path=str(OUT / "network-stopped.png"))
 
             assert not errors, errors
-            page.remove_listener("response", response)
+            page.remove_listener("requestfinished", finished)
             browser.close()
         assert not (fixture / "actions").exists()
         print("Network UI check passed.")

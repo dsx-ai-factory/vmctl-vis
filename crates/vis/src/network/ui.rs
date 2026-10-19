@@ -16,22 +16,12 @@ impl Network {
         let wide = ui.available_width() >= 620.;
         ui.horizontal(|ui| {
             let busy = matches!(self.pending, Some((_, Request::Start | Request::Stop, _)));
-            if let Some((client, id)) = &self.capture {
+            if self.capture.is_some() {
                 if ui
                     .add_enabled(!busy, egui::Button::new("Stop capture"))
                     .clicked()
                 {
-                    // A pending read can be discarded; it has no server-side effect.
-                    self.pending = Some((
-                        client.clone(),
-                        Request::Stop,
-                        client.request_with(
-                            ui.ctx(),
-                            &format!("/network/{id}/close"),
-                            Some(serde_json::json!({})),
-                            |bytes| Request::Stop.decode(bytes),
-                        ),
-                    ));
+                    self.stop(ui.ctx());
                 }
             } else if ui
                 .add_enabled(
@@ -39,17 +29,9 @@ impl Network {
                     egui::Button::new("Start capture"),
                 )
                 .clicked()
+                && let Err(error) = self.start(ui.ctx(), client, stack.unwrap())
             {
-                self.pending = Some((
-                    client.clone(),
-                    Request::Start,
-                    client.request_with(
-                        ui.ctx(),
-                        &format!("/stacks/{}/network", stack.unwrap().id),
-                        Some(serde_json::json!({})),
-                        |bytes| Request::Start.decode(bytes),
-                    ),
-                ));
+                self.error = error.to_string();
             }
             if busy {
                 ui.spinner();

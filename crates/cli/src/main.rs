@@ -12,7 +12,7 @@ enum DiagramTheme {
 }
 #[derive(Debug, Parser)]
 #[command(version, about = "Launch, observe, and edit vmctl stacks")]
-#[command(group(ArgGroup::new("source").args(["input","file","demo","new"])))]
+#[command(group(ArgGroup::new("source").args(["input","file","demo","new","scenario"])))]
 struct Args {
     /// Stack YAML to edit
     input: Option<PathBuf>,
@@ -25,6 +25,12 @@ struct Args {
     /// Create a blank format 0.6 stack (also the default)
     #[arg(long)]
     new: bool,
+    /// Run and record a desktop scenario YAML
+    #[arg(long, conflicts_with_all = ["schema", "dump", "validate", "export", "export_diagram", "quit_after"])]
+    scenario: Option<PathBuf>,
+    /// FFmpeg executable for scenario video recording
+    #[arg(long, default_value = "ffmpeg", requires = "scenario")]
+    scenario_ffmpeg: PathBuf,
     /// vm executable used for validation and the local launcher service
     #[arg(long, default_value = "vm")]
     vm_bin: PathBuf,
@@ -81,7 +87,15 @@ fn run(args: Args) -> Result<()> {
         println!();
         return Ok(());
     }
-    let doc = if let Some(path) = args.file.or(args.input) {
+    let mut scenario = args
+        .scenario
+        .as_ref()
+        .map(|path| vmctl_viz_scenario::native::Launch::load(path, args.scenario_ffmpeg.clone()))
+        .transpose()?;
+    let outcome = scenario.as_ref().map(|s| s.outcome());
+    let doc = if let Some(scenario) = &mut scenario {
+        scenario.take_document()
+    } else if let Some(path) = args.file.or(args.input) {
         Document::load(&path)?
     } else if args.demo {
         vmctl_viz_core::demo()?
@@ -167,10 +181,20 @@ fn run(args: Args) -> Result<()> {
             args.quit_after.map(Duration::from_secs),
             connection,
             lifecycle,
+            scenario.map(|s| s.into_options()).transpose()?,
         );
         drop(embedded);
         signal_runtime.shutdown_timeout(Duration::from_secs(1));
-        result
+        result?;
+        if let Some(outcome) = outcome {
+            outcome
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| Err("Scenario did not finish".into()))
+                .map_err(anyhow::Error::msg)?;
+        }
+        Ok(())
     }
 }
 #[cfg(test)]

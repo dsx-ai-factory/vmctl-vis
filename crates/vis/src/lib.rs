@@ -1,4 +1,5 @@
 //! Shared native and browser stack editor, rendered by egui.
+pub mod automation;
 mod client;
 mod drift;
 mod graph;
@@ -37,6 +38,7 @@ struct WorkResult {
     config: StackConfig,
 }
 struct App {
+    driver: Option<Box<dyn automation::Driver>>,
     launcher: launcher::Launcher,
     live: live::EditorLive,
     yaml_export_open: bool,
@@ -99,6 +101,7 @@ impl App {
             .display()
             .to_string();
         Self {
+            driver: None,
             launcher: launcher::Launcher::default(),
             live: live::EditorLive::default(),
             yaml_export_open: false,
@@ -430,6 +433,9 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        if self.driver.is_some() {
+            return;
+        }
         theme::save(storage, self.theme);
         self.graph.save_preferences(storage);
         self.workspace.save(storage);
@@ -542,6 +548,21 @@ impl eframe::App for App {
             && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S))
         {
             self.yaml_export_open = true;
+        }
+        if let Some(mut driver) = self.driver.take() {
+            let state = live::State::new(&self.launcher, &self.doc, ui);
+            let mut controls = automation::AppControls {
+                app: self,
+                ctx: ui.ctx().clone(),
+                live: state,
+            };
+            driver.tick(&mut controls, ui);
+            #[cfg(not(target_arch = "wasm32"))]
+            if driver.finished() {
+                self.allow_close = true;
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            self.driver = Some(driver);
         }
         // One topology per UI pass; edit handlers update this local value when
         // they commit a change. Camera movement never needs extra projections.

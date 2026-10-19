@@ -7,7 +7,7 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
     let before = doc.config.clone();
     let t = manifest::topology(&doc);
     let mut graph = Graph::default();
-    graph.sync(&t);
+    graph.sync(&t, &t.nic_counts());
     // A visibility change must discard even manually positioned gaps.
     for p in graph.positions.values_mut() {
         *p += vec2(4000.0, 2000.0);
@@ -25,10 +25,10 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
             .iter()
             .all(|e| e.from != "vm:gateway" && e.to != "vm:gateway")
     );
-    graph.sync(&visible);
+    graph.sync(&visible, &t.nic_counts());
     assert!(graph.selected.is_none());
     let mut expected = Graph::default();
-    expected.sync(&visible);
+    expected.sync(&visible, &t.nic_counts());
     assert_eq!(graph.positions, expected.positions);
     assert!(graph.fit);
 
@@ -36,8 +36,13 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
     let restored = graph.visible_topology(&t);
     assert_eq!(restored.nodes.len(), t.nodes.len());
     assert_eq!(restored.edges.len(), t.edges.len());
-    graph.sync(&restored);
-    assert!(graph.scene(&restored).cards.contains_key("vm:gateway"));
+    graph.sync(&restored, &t.nic_counts());
+    assert!(
+        graph
+            .scene(&restored, &t.nic_counts())
+            .cards
+            .contains_key("vm:gateway")
+    );
     for resource in doc.resources() {
         graph.set_visible(&resource, false);
     }
@@ -45,7 +50,7 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
     empty.validate().unwrap();
     assert!(empty.nodes.is_empty());
     assert!(empty.edges.is_empty());
-    graph.sync(&empty);
+    graph.sync(&empty, &t.nic_counts());
     assert!(graph.positions.is_empty());
     assert_eq!(doc.config, before);
     assert!(!doc.dirty());
@@ -60,14 +65,14 @@ fn hiding_resources_reflows_the_remaining_graph_and_restores_connections() {
 fn hiding_focus_members_and_networks_reflows_both_views() {
     let t = manifest::topology(&crate::test_support::document());
     let mut graph = Graph::default();
-    graph.sync(&t);
+    graph.sync(&t, &t.nic_counts());
     graph.focus("network:admin", &t);
-    graph.sync(&t);
+    graph.sync(&t, &t.nic_counts());
     graph.set_visible(&ResourceId::new(ResourceKind::Vm, "controller"), false);
     let visible = graph.visible_topology(&t);
-    graph.sync(&visible);
+    graph.sync(&visible, &t.nic_counts());
     assert_eq!(graph.focused.as_deref(), Some("network:admin"));
-    let scene = graph.scene(&visible);
+    let scene = graph.scene(&visible, &t.nic_counts());
     assert!(!scene.cards.contains_key("vm:controller"));
     assert!(
         scene
@@ -77,18 +82,23 @@ fn hiding_focus_members_and_networks_reflows_both_views() {
     );
     let mut expected = Graph::default();
     expected.focus("network:admin", &visible);
-    expected.sync(&visible);
+    expected.sync(&visible, &t.nic_counts());
     assert_eq!(graph.focus_positions, expected.focus_positions);
 
     graph.set_visible(&ResourceId::new(ResourceKind::Network, "admin"), false);
     let visible = graph.visible_topology(&t);
-    graph.sync(&visible);
+    graph.sync(&visible, &t.nic_counts());
     assert!(graph.focused.is_none());
     assert!(graph.selected.is_none());
-    assert!(!graph.scene(&visible).bands.contains_key("network:admin"));
+    assert!(
+        !graph
+            .scene(&visible, &t.nic_counts())
+            .bands
+            .contains_key("network:admin")
+    );
     assert!(graph.fit);
     let mut expected = Graph::default();
-    expected.sync(&visible);
+    expected.sync(&visible, &t.nic_counts());
     assert_eq!(graph.positions, expected.positions);
 }
 
@@ -189,7 +199,7 @@ vms:
         show_dependencies: true,
         ..Graph::default()
     };
-    graph.sync(&t);
+    graph.sync(&t, &t.nic_counts());
     graph.positions.get_mut("vm:router").unwrap().x += 123.0;
     graph.fit = false;
     let positions = graph.positions.clone();
@@ -215,7 +225,7 @@ vms:
         let visible = graph.visible_topology(&t);
         assert_eq!(visible.nodes.len(), t.nodes.len());
         assert_eq!(visible.edges.len(), t.edges.len());
-        graph.sync(&visible);
+        graph.sync(&visible, &t.nic_counts());
         assert_eq!(graph.positions, positions);
         assert!(!graph.fit);
         graph.set_links_visible(&resource, true);

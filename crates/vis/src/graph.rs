@@ -300,8 +300,13 @@ impl Graph {
         self.reveal = self.selected.clone();
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui, t: &Topology) {
-        self.sync(t);
+    pub fn controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
+    ) {
+        self.sync(t, nic_counts);
         let colors = Palette::of(ui);
         if let Some(id) = self.focused.clone() {
             if ui.button("← All topology").clicked() {
@@ -365,7 +370,7 @@ impl Graph {
         }
     }
 
-    fn sync(&mut self, t: &Topology) {
+    fn sync(&mut self, t: &Topology, nic_counts: &BTreeMap<String, usize>) {
         profiling::scope!("graph.sync");
         self.bus_offsets
             .retain(|id, _| t.node(id).is_some_and(|n| is_network(n.kind)));
@@ -373,14 +378,14 @@ impl Graph {
             .into_iter()
             .filter(|members| members.len() > 1)
             .collect();
-        let upstream = layout::upstream_nodes(t, &layout::presidents(t));
+        let upstream = layout::upstream_nodes(t, &layout::presidents(t, nic_counts));
         if self.rack_memberships != memberships || self.upstream_nodes != upstream {
             self.fit |= !self.positions.is_empty();
             self.positions.clear();
             self.rack_memberships = memberships;
             self.upstream_nodes = upstream;
         }
-        layout::sync_overview(t, &mut self.positions);
+        layout::sync_overview(t, nic_counts, &mut self.positions);
         if self
             .focused
             .as_ref()
@@ -390,7 +395,7 @@ impl Graph {
             self.fit = true;
         }
         if let Some(id) = &self.focused {
-            layout::sync_focus(t, id, &mut self.focus_positions);
+            layout::sync_focus(t, nic_counts, id, &mut self.focus_positions);
         }
         if self
             .selected
@@ -401,15 +406,16 @@ impl Graph {
         }
     }
 
-    fn scene(&self, t: &Topology) -> Scene {
+    fn scene(&self, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Scene {
         profiling::scope!("graph.scene");
         if let Some(id) = &self.focused {
             Scene::focused(t, id, &self.focus_positions)
         } else {
             match self.network_layout {
-                NetworkLayout::Compact => Scene::overview(t, &self.positions),
+                NetworkLayout::Compact => Scene::overview(t, nic_counts, &self.positions),
                 NetworkLayout::Buses => Scene::buses(
                     t,
+                    nic_counts,
                     &self.positions,
                     &self.bus_offsets,
                     self.show_all_networks,
@@ -432,8 +438,14 @@ impl Graph {
     }
 
     /// Returns true when the user selects a resource or clears the selection.
-    pub fn show(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str) -> bool {
-        self.show_canvas(ui, t, filter, true)
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
+        filter: &str,
+    ) -> bool {
+        self.show_canvas(ui, t, nic_counts, filter, true)
     }
 
     fn frame_bounds(&mut self, viewport: Rect, bounds: Rect) {
@@ -460,11 +472,18 @@ impl Graph {
         }
     }
 
-    fn show_canvas(&mut self, ui: &mut egui::Ui, t: &Topology, filter: &str, grid: bool) -> bool {
+    fn show_canvas(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
+        filter: &str,
+        grid: bool,
+    ) -> bool {
         profiling::scope!("graph.canvas");
         let colors = Palette::of(ui);
-        self.sync(t);
-        let scene = self.scene(t);
+        self.sync(t, nic_counts);
+        let scene = self.scene(t, nic_counts);
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
         if !rect.is_positive() {

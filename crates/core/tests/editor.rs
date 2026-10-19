@@ -115,6 +115,48 @@ fn native_device_uplinks_round_trip_and_appear_in_topology() {
     );
 }
 #[test]
+fn nic_counts_and_display_include_connections_without_counting_other_edges() {
+    let doc = Document::from_upload(
+        "counts.yaml",
+        br#"
+version: '0.6'
+networks: {shared: {}}
+devices: {switch: {image: device}}
+volumes: {data: {size: 1G}}
+vms:
+  idle: {image: base, nics: []}
+  connected:
+    image: base
+    nics: [{network: shared}, {network: shared}]
+    devices:
+      uplink: {source: switch, port: port0, network: outside}
+      bare: {source: switch, port: port1}
+      empty: {source: switch, port: port2, network: ''}
+    volumes: [{source: data}]
+    depends_on: [idle]
+    power_target: idle
+    allow_egress: true
+"#,
+    )
+    .unwrap();
+    let t = manifest::topology(&doc);
+    t.validate().unwrap();
+    let counts = t.nic_counts();
+    for node in &t.nodes {
+        let expected = if node.id == "vm:connected" { 3 } else { 0 };
+        assert_eq!(counts[&node.id], expected, "{}", node.id);
+        if node.kind == vmctl_viz_core::NodeKind::Machine {
+            let field = node
+                .fields
+                .iter()
+                .find(|f| f.label == "Managed NICs")
+                .unwrap();
+            assert_eq!(field.value, expected.to_string());
+        }
+    }
+}
+
+#[test]
 fn native_device_uplinks_participate_in_network_edits() {
     let config = from_yaml(include_str!("fixtures/native-uplinks.yaml")).unwrap();
     let mut doc = Document::new(config, PathBuf::from("/lab"));

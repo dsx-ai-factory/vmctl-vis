@@ -144,13 +144,14 @@ impl Graph {
     }
 
     fn svg(&self, t: &Topology, options: Options) -> Result<String> {
+        let nic_counts = t.nic_counts();
         let visible = self.visible_topology(t);
         let t = &visible;
         let mut graph = self.clone();
-        graph.sync(t);
+        graph.sync(t, &nic_counts);
         graph.selected = None;
         graph.reveal = None;
-        let scene = graph.scene(t);
+        let scene = graph.scene(t, &nic_counts);
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
         if graph.focused.is_none() {
@@ -198,7 +199,7 @@ impl Graph {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| {
-                    graph.show_canvas(ui, t, "", false);
+                    graph.show_canvas(ui, t, &nic_counts, "", false);
                 });
         });
         output.textures_delta.clear();
@@ -220,13 +221,45 @@ mod tests {
     }
 
     #[test]
+    fn exports_ignore_nic_display_fields_with_hidden_networks() {
+        let original = demo();
+        let mut changed = original.clone();
+        for node in &mut changed.nodes {
+            node.fields = vec![vmctl_viz_core::Field::new("Managed NICs", "999")];
+        }
+        for mode in [
+            super::super::NetworkLayout::Compact,
+            super::super::NetworkLayout::Buses,
+        ] {
+            for focus in [None, Some("network:admin")] {
+                let mut graph = Graph::default();
+                graph.set_network_layout(mode);
+                graph.set_visible(
+                    &vmctl_viz_core::ResourceId::new(
+                        vmctl_viz_core::ResourceKind::Network,
+                        "fabric",
+                    ),
+                    false,
+                );
+                if let Some(network) = focus {
+                    graph.focus(network, &original);
+                }
+                assert_eq!(
+                    graph.svg(&changed, Options::default()).unwrap(),
+                    graph.svg(&original, Options::default()).unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
     fn bus_exports_respect_network_filter_and_connection_visibility() {
         let t = demo();
         let mut graph = Graph {
             show_dependencies: true,
             ..Graph::default()
         };
-        graph.sync(&t);
+        graph.sync(&t, &t.nic_counts());
         let compact = graph.svg(&t, Options::default()).unwrap();
         graph.set_network_layout(crate::graph::NetworkLayout::Buses);
         let positions = graph.positions.clone();
@@ -343,7 +376,7 @@ mod tests {
     fn snapshot_preserves_layout_and_focus_without_camera_or_selection() {
         let t = demo();
         let mut g = Graph::default();
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         let original = g.svg(&t, Options::default()).unwrap();
         g.zoom = 0.08;
         g.pan = vec2(8000.0, -2000.0);
@@ -391,7 +424,7 @@ mod tests {
             show_dependencies: true,
             ..Graph::default()
         };
-        graph.sync(&t);
+        graph.sync(&t, &t.nic_counts());
         let positions = graph.positions.clone();
         let visible = graph.svg(&t, Options::default()).unwrap();
         for resource in &networks {
@@ -452,7 +485,7 @@ mod tests {
             show_dependencies: true,
             ..Graph::default()
         };
-        graph.sync(&t);
+        graph.sync(&t, &t.nic_counts());
         let positions = graph.positions.clone();
         let original = graph.svg(&t, Options::default()).unwrap();
         let labels = |source: &str| {
@@ -483,7 +516,7 @@ mod tests {
                 .descendants()
                 .filter(|n| n.has_tag_name("polyline"))
                 .count();
-            let scene = graph.scene(&t);
+            let scene = graph.scene(&t, &t.nic_counts());
             let remaining = t
                 .edges
                 .iter()
@@ -509,7 +542,7 @@ mod tests {
         let t = manifest::topology(&doc);
         let mut graph = Graph::default();
         graph.focus("network:admin", &t);
-        graph.sync(&t);
+        graph.sync(&t, &t.nic_counts());
         let positions = graph.focus_positions.clone();
         let original = graph.svg(&t, Options::default()).unwrap();
         let resources = doc.resources();

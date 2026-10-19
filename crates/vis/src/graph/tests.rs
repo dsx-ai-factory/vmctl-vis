@@ -11,13 +11,17 @@ fn bus_filter_counts_distinct_vms_and_updates_after_edits_and_visibility_changes
     let mut t = manifest::topology(&doc);
     let mut g = Graph::default();
     g.set_network_layout(NetworkLayout::Buses);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert!(!g.show_all_networks);
-    assert_eq!(g.scene(&t).bands.len(), 2);
-    assert!(g.scene(&t).rect("network:empty").is_none());
+    assert_eq!(g.scene(&t, &t.nic_counts()).bands.len(), 2);
+    assert!(g.scene(&t, &t.nic_counts()).rect("network:empty").is_none());
     let positions = g.positions.clone();
     g.set_show_all_networks(true);
-    assert!(g.scene(&t).bands.contains_key("network:empty"));
+    assert!(
+        g.scene(&t, &t.nic_counts())
+            .bands
+            .contains_key("network:empty")
+    );
     g.set_show_all_networks(false);
     assert_eq!(g.positions, positions);
 
@@ -27,10 +31,10 @@ fn bus_filter_counts_distinct_vms_and_updates_after_edits_and_visibility_changes
     value["nics"] = serde_json::json!([]);
     doc.replace_resource(&z, value).unwrap();
     t = manifest::topology(&doc);
-    g.sync(&t);
-    assert!(g.scene(&t).rect("network:admin").is_none());
+    g.sync(&t, &t.nic_counts());
+    assert!(g.scene(&t, &t.nic_counts()).rect("network:admin").is_none());
     g.set_show_all_networks(true);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.network_owners["network:admin"], "vm:a");
     assert!(!scene.bands.contains_key("network:admin"));
     assert_eq!(
@@ -44,26 +48,53 @@ fn bus_filter_counts_distinct_vms_and_updates_after_edits_and_visibility_changes
     // A second distinct member promotes the card back to a bus.
     doc.undo();
     t = manifest::topology(&doc);
-    g.sync(&t);
-    assert!(g.scene(&t).bands.contains_key("network:admin"));
-    assert!(!g.scene(&t).cards.contains_key("network:admin"));
+    g.sync(&t, &t.nic_counts());
+    assert!(
+        g.scene(&t, &t.nic_counts())
+            .bands
+            .contains_key("network:admin")
+    );
+    assert!(
+        !g.scene(&t, &t.nic_counts())
+            .cards
+            .contains_key("network:admin")
+    );
     // Visibility and external networks obey the same rule.
     g.set_visible(&ResourceId::new(ResourceKind::Vm, "b"), false);
     let visible = g.visible_topology(&t);
-    g.sync(&visible);
-    assert_eq!(g.scene(&visible).network_owners["network:fabric"], "vm:a");
+    g.sync(&visible, &t.nic_counts());
+    assert_eq!(
+        g.scene(&visible, &t.nic_counts()).network_owners["network:fabric"],
+        "vm:a"
+    );
     g.set_show_all_networks(false);
-    assert!(g.scene(&visible).rect("network:fabric").is_none());
+    assert!(
+        g.scene(&visible, &t.nic_counts())
+            .rect("network:fabric")
+            .is_none()
+    );
     let resource = ResourceId::new(ResourceKind::Network, "fabric");
     g.select_resource(Some(&resource), &t);
     assert_eq!(g.selected_resource(&t, None), Some(resource));
     g.focus("network:fabric", &visible);
-    g.sync(&visible);
-    assert!(g.scene(&visible).bands.contains_key("network:fabric"));
-    assert!(g.scene(&visible).cards.contains_key("vm:a"));
+    g.sync(&visible, &t.nic_counts());
+    assert!(
+        g.scene(&visible, &t.nic_counts())
+            .bands
+            .contains_key("network:fabric")
+    );
+    assert!(
+        g.scene(&visible, &t.nic_counts())
+            .cards
+            .contains_key("vm:a")
+    );
     g.overview();
     assert!(!g.show_all_networks);
-    assert!(g.scene(&visible).rect("network:fabric").is_none());
+    assert!(
+        g.scene(&visible, &t.nic_counts())
+            .rect("network:fabric")
+            .is_none()
+    );
 }
 
 #[test]
@@ -77,19 +108,19 @@ fn large_bus_view_defaults_to_six_shared_networks_and_can_reveal_all_forty_one()
     );
     let mut g = Graph::default();
     g.set_network_layout(NetworkLayout::Buses);
-    g.sync(&t);
-    let shared = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let shared = g.scene(&t, &t.nic_counts());
     assert_eq!(shared.bands.len(), 6);
     assert!(shared.network_owners.is_empty());
     let positions = g.positions.clone();
     g.set_show_all_networks(true);
-    let all = g.scene(&t);
+    let all = g.scene(&t, &t.nic_counts());
     assert_eq!(all.bands.len(), 6);
     assert_eq!(all.network_owners.len(), 35);
     assert_eq!(g.positions, positions);
     g.set_show_all_networks(false);
-    assert_eq!(g.scene(&t).cards, shared.cards);
-    assert_eq!(g.scene(&t).bands, shared.bands);
+    assert_eq!(g.scene(&t, &t.nic_counts()).cards, shared.cards);
+    assert_eq!(g.scene(&t, &t.nic_counts()).bands, shared.bands);
 }
 
 #[test]
@@ -100,7 +131,7 @@ fn single_vm_network_cards_select_focus_and_drag_with_their_vm() {
     g.set_show_all_networks(true);
     let mut h = Harness::new();
     h.warm(&mut g, &t);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     let (id, owner) = scene.network_owners.iter().next().unwrap();
     let before = g.positions.clone();
     let center = scene.cards[id].center();
@@ -123,19 +154,19 @@ fn single_vm_network_cards_select_focus_and_drag_with_their_vm() {
     assert_eq!(g.pan, pan);
     let delta = g.positions[owner] - before[owner];
     assert!(delta.x > 0.0);
-    assert!((g.scene(&t).cards[id].center() - center - delta).length() < 0.01);
+    assert!((g.scene(&t, &t.nic_counts()).cards[id].center() - center - delta).length() < 0.01);
     if let Some(group) = scene.groups.iter().find(|g| g.members.contains(owner)) {
         for member in &group.members {
             assert_eq!(g.positions[member] - before[member], delta);
         }
     }
-    let point = h.point(&g, g.scene(&t).cards[id].center());
+    let point = h.point(&g, g.scene(&t, &t.nic_counts()).cards[id].center());
     h.time += 1.0;
     h.click(&mut g, &t, point);
     h.click(&mut g, &t, point);
     assert_eq!(g.focused.as_ref(), Some(id));
     g.overview();
-    assert_eq!(g.scene(&t).network_owners[id], *owner);
+    assert_eq!(g.scene(&t, &t.nic_counts()).network_owners[id], *owner);
 }
 
 #[test]
@@ -153,14 +184,14 @@ fn buses_preserve_cards_and_racks_and_route_every_nic_to_its_declared_network() 
         ),
     ] {
         let mut g = Graph::default();
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         let positions = g.positions.clone();
-        let compact = g.scene(&t);
+        let compact = g.scene(&t, &t.nic_counts());
         assert_eq!(g.network_layout, NetworkLayout::Compact);
         g.set_network_layout(NetworkLayout::Buses);
         g.set_show_all_networks(true);
-        g.sync(&t);
-        let scene = g.scene(&t);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
         assert_eq!(g.positions, positions);
         assert!(scene.presidents.is_empty());
         assert_eq!(scene.cards.len() + scene.bands.len(), t.nodes.len());
@@ -233,10 +264,10 @@ fn buses_preserve_cards_and_racks_and_route_every_nic_to_its_declared_network() 
             }
         }
         g.set_network_layout(NetworkLayout::Compact);
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         assert_eq!(g.positions, positions);
-        assert_eq!(g.scene(&t).cards, compact.cards);
-        assert!(g.scene(&t).bands.is_empty());
+        assert_eq!(g.scene(&t, &t.nic_counts()).cards, compact.cards);
+        assert!(g.scene(&t, &t.nic_counts()).bands.is_empty());
     }
 }
 
@@ -246,9 +277,9 @@ fn bus_selection_visibility_focus_and_edits_keep_declared_endpoints() {
     let mut t = manifest::topology(&doc);
     let mut g = Graph::default();
     g.set_network_layout(NetworkLayout::Buses);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     let positions = g.positions.clone();
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     let z = t
         .edges
         .iter()
@@ -260,10 +291,10 @@ fn bus_selection_visibility_focus_and_edits_keep_declared_endpoints() {
     assert!(g.scene_edge_visible(z, &t, &scene));
     assert_eq!(g.positions, positions);
     g.focus("network:admin", &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     let focus_positions = g.focus_positions.clone();
     g.set_network_layout(NetworkLayout::Compact);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.focus_positions, focus_positions);
     g.set_network_layout(NetworkLayout::Buses);
     g.overview();
@@ -273,27 +304,43 @@ fn bus_selection_visibility_focus_and_edits_keep_declared_endpoints() {
     // The alias still declares this shared network until it too is hidden.
     let alias = ResourceId::new(ResourceKind::Network, "alias");
     assert!(
-        g.scene(&g.visible_topology(&t))
+        g.scene(&g.visible_topology(&t), &t.nic_counts())
             .bands
             .contains_key("network:admin")
     );
     g.set_visible(&alias, false);
     let visible = g.visible_topology(&t);
-    g.sync(&visible);
-    assert!(!g.scene(&visible).bands.contains_key("network:admin"));
+    g.sync(&visible, &t.nic_counts());
+    assert!(
+        !g.scene(&visible, &t.nic_counts())
+            .bands
+            .contains_key("network:admin")
+    );
     g.select_resource(Some(&resource), &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.selected.as_deref(), Some("network:admin"));
-    assert!(g.scene(&t).bands.contains_key("network:admin"));
+    assert!(
+        g.scene(&t, &t.nic_counts())
+            .bands
+            .contains_key("network:admin")
+    );
     g.move_network("network:admin", vec2(0.0, 100.0));
     doc.rename(&resource, "renamed").unwrap();
     g.remap("network:admin", "network:renamed");
     t = manifest::topology(&doc);
     t = g.visible_topology(&t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.bus_offsets["network:renamed"], 100.0);
-    assert!(!g.scene(&t).bands.contains_key("network:admin"));
-    assert!(g.scene(&t).bands.contains_key("network:renamed"));
+    assert!(
+        !g.scene(&t, &t.nic_counts())
+            .bands
+            .contains_key("network:admin")
+    );
+    assert!(
+        g.scene(&t, &t.nic_counts())
+            .bands
+            .contains_key("network:renamed")
+    );
     g.reset();
     assert!(g.bus_offsets.is_empty());
 }
@@ -307,7 +354,7 @@ fn bus_headers_select_focus_and_drag_without_moving_cards_or_camera() {
     h.warm(&mut g, &t);
     let old_positions = g.positions.clone();
     let old_pan = g.pan;
-    let band = g.scene(&t).bands["network:admin"];
+    let band = g.scene(&t, &t.nic_counts()).bands["network:admin"];
     let point = h.point(&g, band.min + vec2(70.0, 25.0));
     h.click(&mut g, &t, point);
     assert_eq!(
@@ -327,11 +374,11 @@ fn bus_headers_select_focus_and_drag_without_moving_cards_or_camera() {
     );
     assert_eq!(g.pan, old_pan);
     assert_eq!(g.positions, old_positions);
-    assert!(g.scene(&t).bands["network:admin"].top() > band.top());
+    assert!(g.scene(&t, &t.nic_counts()).bands["network:admin"].top() > band.top());
     // Moving cards still keeps the entire bus stack below every resource.
     g.positions.get_mut("vm:isolated").unwrap().y += 900.0;
     h.warm(&mut g, &t);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     assert!(
         scene
             .bands
@@ -340,7 +387,7 @@ fn bus_headers_select_focus_and_drag_without_moving_cards_or_camera() {
     );
     g.fit = true;
     h.warm(&mut g, &t);
-    let band = g.scene(&t).bands["network:admin"];
+    let band = g.scene(&t, &t.nic_counts()).bands["network:admin"];
     let point = h.point(&g, band.min + vec2(70.0, 25.0));
     h.time += 1.0;
     h.click(&mut g, &t, point);
@@ -383,8 +430,9 @@ fn profile_nico_navigation() {
                     ..Default::default()
                 },
                 |ui| {
-                    g.controls(ui, &t);
-                    g.show(ui, &t, "");
+                    let nic_counts = t.nic_counts();
+                    g.controls(ui, &t, &nic_counts);
+                    g.show(ui, &t, &nic_counts, "");
                 },
             );
             uploads += output.textures_delta.set.len();
@@ -494,7 +542,7 @@ fn offscreen_graph_labels_do_not_rasterize_during_zoom() {
     for i in 0..20 {
         graph.zoom = 1.1 + i as f32 * 0.07;
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            graph.show(ui, &t, "");
+            graph.show(ui, &t, &t.nic_counts(), "");
         });
         let uploads = output.textures_delta.set.len();
         output.textures_delta.clear();
@@ -546,8 +594,8 @@ fn overview_routes_members_to_presidents_without_network_bands() {
         ),
     ] {
         let mut g = Graph::default();
-        g.sync(&t);
-        let scene = g.scene(&t);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
         assert!(scene.bands.is_empty());
         assert_eq!(scene.cards.len() + scene.presidents.len(), t.nodes.len());
         for (id, a) in &scene.cards {
@@ -583,18 +631,19 @@ fn overview_routes_members_to_presidents_without_network_bands() {
 fn additions_keep_columns_and_reserve_space_for_cable_tracks() {
     let mut doc = crate::test_support::document();
     let mut g = Graph::default();
-    g.sync(&manifest::topology(&doc));
+    let t = manifest::topology(&doc);
+    g.sync(&t, &t.nic_counts());
     let before = g.positions.clone();
     for _ in 0..4 {
         doc.create(ResourceKind::Vm).unwrap();
     }
     let t = manifest::topology(&doc);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     for (id, p) in before {
         assert_eq!(g.positions[&id].x, p.x);
         assert!(g.positions[&id].y >= p.y);
     }
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
             if id != other {
@@ -608,8 +657,8 @@ fn additions_keep_columns_and_reserve_space_for_cable_tracks() {
 fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct() {
     let t = manifest::topology(&fixture());
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert!(scene.bands.is_empty());
     assert_eq!(scene.cards.len(), 5);
     assert!(scene.cards.contains_key("network:empty"));
@@ -622,8 +671,8 @@ fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct()
     assert_eq!(paths.len(), 2);
     assert!(paths.iter().all(|e| scene.nic_path(e).is_none()));
     g.focus("network:admin", &t);
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.cards.len(), 2);
     assert!(scene.cards.contains_key("vm:a"));
     assert!(scene.cards.contains_key("vm:z"));
@@ -649,8 +698,8 @@ fn alias_memberships_duplicate_nics_and_disconnected_resources_remain_distinct()
         1
     );
     g.focus("network:empty", &t);
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert!(scene.cards.is_empty());
     assert!(scene.bounds().is_finite());
 }
@@ -669,8 +718,8 @@ fn auxiliary_connections_do_not_cross_unrelated_cards() {
         ),
     ] {
         let mut g = Graph::default();
-        g.sync(&t);
-        let scene = g.scene(&t);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
         for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
             let path = scene.attachment_path(&t, e).unwrap();
             for points in path.windows(2) {
@@ -702,14 +751,14 @@ vms:
     )
     .unwrap();
     let mut t = manifest::topology(&doc);
-    let elected = layout::presidents(&t);
+    let elected = layout::presidents(&t, &t.nic_counts());
     assert_eq!(elected["network:shared"], "vm:b");
     assert_eq!(elected["network:other"], "vm:a");
     assert_eq!(elected["network:third"], "vm:outside");
     assert!(!elected.contains_key("network:empty"));
     t.nodes.reverse();
     t.edges.reverse();
-    assert_eq!(layout::presidents(&t), elected);
+    assert_eq!(layout::presidents(&t, &t.nic_counts()), elected);
 }
 
 #[test]
@@ -738,8 +787,8 @@ fn singleton_networks_do_not_expand_the_diagram_or_change_the_document() {
     let before = doc.config.clone();
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.cards.len(), 1);
     assert_eq!(scene.presidents.len(), 33);
     assert_eq!(scene.bounds().size(), layout::CARD_SIZE);
@@ -765,8 +814,8 @@ fn parallel_cables_keep_distinct_endpoints_and_follow_dragged_presidents() {
         });
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
-    g.sync(&t);
-    let before = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let before = g.scene(&t, &t.nic_counts());
     let edges: Vec<_> = t
         .edges
         .iter()
@@ -779,7 +828,7 @@ fn parallel_cables_keep_distinct_endpoints_and_follow_dragged_presidents() {
     assert_ne!(first.last(), second.last());
     let delta = vec2(71.0, 39.0);
     *g.positions.get_mut("vm:a").unwrap() += delta;
-    let after = g.scene(&t);
+    let after = g.scene(&t, &t.nic_counts());
     for edge in edges {
         let moved = after.nic_path(edge).unwrap();
         assert_ne!(moved, before.nic_path(edge).unwrap());
@@ -791,7 +840,8 @@ fn parallel_cables_keep_distinct_endpoints_and_follow_dragged_presidents() {
 fn adding_resources_preserves_columns_and_keeps_cards_separate() {
     let mut doc = fixture();
     let mut g = Graph::default();
-    g.sync(&manifest::topology(&doc));
+    let t = manifest::topology(&doc);
+    g.sync(&t, &t.nic_counts());
     let before = g.positions.clone();
     for _ in 0..12 {
         doc.create(ResourceKind::Vm).unwrap();
@@ -800,8 +850,8 @@ fn adding_resources_preserves_columns_and_keeps_cards_separate() {
         doc.create(ResourceKind::Volume).unwrap();
     }
     let t = manifest::topology(&doc);
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     for (id, p) in before {
         assert_eq!(g.positions[&id].x, p.x);
         assert!(g.positions[&id].y >= p.y);
@@ -820,9 +870,9 @@ fn growing_a_focused_members_nic_list_keeps_other_cards_and_ports_visible() {
     let mut doc = crate::test_support::document();
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     g.focus("network:admin", &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     let nics = doc
         .config
         .vms
@@ -834,8 +884,8 @@ fn growing_a_focused_members_nic_list_keeps_other_cards_and_ports_visible() {
     let extra = nics[0].clone();
     nics.extend(vec![extra; 12]);
     let t = manifest::topology(&doc);
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     for port in &scene.ports {
         let edge = t.edges.iter().find(|e| e.id == port.edge).unwrap();
         for (id, card) in &scene.cards {
@@ -859,19 +909,19 @@ fn focus_and_group_drag_preserve_document_and_overview_layout() {
         let t = manifest::topology(&doc);
         let mut g = Graph::default();
         g.set_network_layout(mode);
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         g.zoom = 0.7;
         g.pan = vec2(24.0, -9.0);
         let overview = g.positions.clone();
         g.focus("network:admin", &t);
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         let positions = g.focus_positions.clone();
         g.move_network("network:admin", vec2(71.0, 39.0));
         for (id, p) in positions {
             assert_eq!(g.focus_positions[&id], p + vec2(71.0, 39.0));
         }
         g.focus("network:fabric", &t);
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         g.overview();
         assert_eq!(g.positions, overview);
         assert_eq!(g.zoom, 0.7);
@@ -885,9 +935,9 @@ fn rename_delete_and_sidebar_selection_keep_focus_valid() {
     let mut doc = crate::test_support::document();
     let t = manifest::topology(&doc);
     let mut g = Graph::default();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     g.focus("network:admin", &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     doc.rename(
         &ResourceId::new(ResourceKind::Network, "admin"),
         "management",
@@ -895,7 +945,7 @@ fn rename_delete_and_sidebar_selection_keep_focus_valid() {
     .unwrap();
     g.remap("network:admin", "network:management");
     let t = manifest::topology(&doc);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.focused.as_deref(), Some("network:management"));
     g.selected = Some("vm:isolated".into());
     g.reveal_selection(&t);
@@ -910,13 +960,15 @@ fn rename_delete_and_sidebar_selection_keep_focus_valid() {
         .id
         .clone();
     g.focus(&network, &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     doc.delete(&id).unwrap();
-    g.sync(&manifest::topology(&doc));
+    let t = manifest::topology(&doc);
+    g.sync(&t, &t.nic_counts());
     assert!(g.focused.is_none());
     assert!(g.selected.is_none());
     doc.undo();
-    g.sync(&manifest::topology(&doc));
+    let t = manifest::topology(&doc);
+    g.sync(&t, &t.nic_counts());
     assert!(g.positions.contains_key(&network));
 }
 
@@ -934,7 +986,7 @@ fn offscreen_resources_and_cables_do_not_intercept_toolbar_clicks() {
         let ctx = egui::Context::default();
         let mut graph = Graph::default();
         graph.set_network_layout(mode);
-        graph.sync(&t);
+        graph.sync(&t, &t.nic_counts());
         graph.fit = false;
         let mut toolbar = Rect::NOTHING;
         let mut canvas = Rect::NOTHING;
@@ -954,7 +1006,7 @@ fn offscreen_resources_and_cables_do_not_intercept_toolbar_clicks() {
                     toolbar = button.rect;
                     clicked = button.clicked();
                     canvas = ui.available_rect_before_wrap();
-                    graph.show(ui, &t, "");
+                    graph.show(ui, &t, &t.nic_counts(), "");
                 },
             );
             output.textures_delta.clear();
@@ -963,7 +1015,7 @@ fn offscreen_resources_and_cables_do_not_intercept_toolbar_clicks() {
         let (_, toolbar, canvas) = draw(&mut graph, vec![]);
         // Put a VM behind the toolbar, then a NIC cable behind it. Neither is
         // visible there, so both must leave the toolbar's hit area untouched.
-        let scene = graph.scene(&t);
+        let scene = graph.scene(&t, &t.nic_counts());
         let cable = t.edges.iter().find_map(|e| scene.nic_path(e)).unwrap();
         let segment = cable
             .windows(2)
@@ -1012,7 +1064,7 @@ impl Harness {
         let mut output = self.ctx.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.canvas = ui.available_rect_before_wrap();
-                self.selection_clicked = g.show(ui, t, "");
+                self.selection_clicked = g.show(ui, t, &t.nic_counts(), "");
             });
         });
         output.textures_delta.clear();
@@ -1060,7 +1112,7 @@ fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
         graph.zoom = 0.08;
         graph.pan = vec2(-9000.0, 5000.0);
         h.frame(&mut graph, &t, vec![]);
-        let bounds = graph.scene(&t).cards["vm:isolated"];
+        let bounds = graph.scene(&t, &t.nic_counts()).cards["vm:isolated"];
         assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
         assert!(graph.zoom > 1.0);
         assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
@@ -1074,7 +1126,10 @@ fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
 
         graph.select_resource(Some(&ResourceId::new(ResourceKind::Network, "admin")), &t);
         h.frame(&mut graph, &t, vec![]);
-        let bounds = graph.scene(&t).rect("network:admin").unwrap();
+        let bounds = graph
+            .scene(&t, &t.nic_counts())
+            .rect("network:admin")
+            .unwrap();
         assert!(h.point(&graph, bounds.center()).distance(h.canvas.center()) < 0.1);
         assert!(h.canvas.contains(h.point(&graph, bounds.left_top())));
         assert!(h.canvas.contains(h.point(&graph, bounds.right_bottom())));
@@ -1088,7 +1143,10 @@ fn graph_clicks_resolve_sidebar_selection_even_when_reselecting_the_same_resourc
     let mut h = Harness::new();
     h.warm(&mut graph, &t);
     let resource = ResourceId::new(ResourceKind::Vm, "controller");
-    let point = h.point(&graph, graph.scene(&t).cards["vm:controller"].center());
+    let point = h.point(
+        &graph,
+        graph.scene(&t, &t.nic_counts()).cards["vm:controller"].center(),
+    );
     for _ in 0..2 {
         h.click(&mut graph, &t, point);
         assert!(h.selection_clicked);
@@ -1103,7 +1161,7 @@ fn network_headers_borders_and_member_cards_select_their_own_resource() {
     g.focus("network:admin", &t);
     let mut h = Harness::new();
     h.warm(&mut g, &t);
-    let band = g.scene(&t).bands["network:admin"];
+    let band = g.scene(&t, &t.nic_counts()).bands["network:admin"];
     let header = h.point(&g, band.left_top() + vec2(60.0, 25.0));
     h.click(&mut g, &t, header);
     assert_eq!(g.selected.as_deref(), Some("network:admin"));
@@ -1116,7 +1174,7 @@ fn network_headers_borders_and_member_cards_select_their_own_resource() {
     assert_eq!(g.selected.as_deref(), Some("network:admin"));
     g.focus("network:admin", &t);
     h.warm(&mut g, &t);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     let member = h.point(&g, scene.cards["vm:controller"].center());
     h.click(&mut g, &t, member);
     assert_eq!(g.selected.as_deref(), Some("vm:controller"));
@@ -1138,7 +1196,7 @@ fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
     g.focus("network:admin", &t);
     let mut h = Harness::new();
     h.warm(&mut g, &t);
-    let band = g.scene(&t).bands["network:admin"];
+    let band = g.scene(&t, &t.nic_counts()).bands["network:admin"];
     let point = h.point(&g, band.min + vec2(70.0, 25.0));
     let old_pan = g.pan;
     let old = g.focus_positions.clone();
@@ -1162,7 +1220,7 @@ fn double_click_focuses_and_dragging_a_header_does_not_pan_the_canvas() {
     );
     assert_eq!(g.pan, old_pan);
     assert!(g.focus_positions.iter().all(|(id, p)| p.y > old[id].y));
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     let port = scene
         .ports
         .iter()
@@ -1182,7 +1240,7 @@ fn cables_select_networks_and_double_click_opens_focus() {
         g.set_network_layout(mode);
         let mut h = Harness::new();
         h.warm(&mut g, &t);
-        let scene = g.scene(&t);
+        let scene = g.scene(&t, &t.nic_counts());
         let edge = t
             .edges
             .iter()
@@ -1207,12 +1265,18 @@ fn elections_update_after_edits_and_hiding_a_president() {
     let mut doc = fixture();
     let mut g = Graph::default();
     let t = manifest::topology(&doc);
-    g.sync(&t);
-    assert_eq!(g.scene(&t).presidents["network:admin"], "vm:a");
+    g.sync(&t, &t.nic_counts());
+    assert_eq!(
+        g.scene(&t, &t.nic_counts()).presidents["network:admin"],
+        "vm:a"
+    );
     g.set_visible(&ResourceId::new(ResourceKind::Vm, "a"), false);
     let visible = g.visible_topology(&t);
-    g.sync(&visible);
-    assert_eq!(g.scene(&visible).presidents["network:admin"], "vm:z");
+    g.sync(&visible, &t.nic_counts());
+    assert_eq!(
+        g.scene(&visible, &t.nic_counts()).presidents["network:admin"],
+        "vm:z"
+    );
     g.set_visible(&ResourceId::new(ResourceKind::Vm, "a"), true);
     doc.config.vms.get_mut("z").unwrap().nics = Some(vec![
         schema::Nic {
@@ -1222,8 +1286,8 @@ fn elections_update_after_edits_and_hiding_a_president() {
         4
     ]);
     let t = manifest::topology(&doc);
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.presidents["network:admin"], "vm:z");
     assert!(scene.related(&t, Some("vm:z"), "vm:a"));
     let edge = t
@@ -1233,7 +1297,10 @@ fn elections_update_after_edits_and_hiding_a_president() {
         .unwrap();
     g.set_links_visible(&ResourceId::new(ResourceKind::Vm, "z"), false);
     assert!(!g.scene_edge_visible(edge, &t, &scene));
-    assert_eq!(g.scene(&t).presidents["network:admin"], "vm:z");
+    assert_eq!(
+        g.scene(&t, &t.nic_counts()).presidents["network:admin"],
+        "vm:z"
+    );
 }
 
 #[test]
@@ -1254,12 +1321,35 @@ vms:
 "#,
     )
     .unwrap();
-    let t = manifest::topology(&doc);
-    assert_eq!(layout::presidents(&t)["network:shared"], "vm:b");
+    let mut t = manifest::topology(&doc);
+    for node in &mut t.nodes {
+        node.fields.clear();
+    }
+    let counts = t.nic_counts();
+    assert_eq!(layout::presidents(&t, &counts)["network:shared"], "vm:b");
     let mut graph = Graph::default();
     graph.set_visible(&ResourceId::new(ResourceKind::Network, "other"), false);
     let visible = graph.visible_topology(&t);
-    assert_eq!(layout::presidents(&visible)["network:shared"], "vm:b");
+    assert_eq!(
+        layout::presidents(&visible, &counts)["network:shared"],
+        "vm:b"
+    );
+    assert_eq!(visible.nic_counts()["vm:b"], 1);
+    graph.sync(&visible, &counts);
+    assert_eq!(
+        graph.scene(&visible, &counts).presidents["network:shared"],
+        "vm:b"
+    );
+    graph.focus("network:shared", &visible);
+    graph.sync(&visible, &counts);
+    assert!(graph.focus_positions["vm:b"].y < graph.focus_positions["vm:a"].y);
+
+    graph.set_visible(&ResourceId::new(ResourceKind::Vm, "b"), false);
+    let visible = graph.visible_topology(&t);
+    assert_eq!(
+        layout::presidents(&visible, &counts)["network:shared"],
+        "vm:a"
+    );
 }
 
 #[test]
@@ -1271,7 +1361,7 @@ fn every_network_has_a_distinct_color_in_both_themes_and_focus() {
             .insert(format!("network-{i}"), Default::default());
     }
     let mut t = manifest::topology(&Document::new(config, "/tmp".into()));
-    let overview = Scene::overview(&t, &BTreeMap::new());
+    let overview = Scene::overview(&t, &t.nic_counts(), &BTreeMap::new());
     let focus = Scene::focused(&t, "network:network-0", &BTreeMap::new());
     for theme in [egui::Theme::Dark, egui::Theme::Light] {
         let palette = Palette::for_theme(theme);
@@ -1286,7 +1376,7 @@ fn every_network_has_a_distinct_color_in_both_themes_and_focus() {
             assert_eq!(focus.network_color(palette, &network.id), color);
         }
         t.nodes.reverse();
-        let reordered = Scene::overview(&t, &BTreeMap::new());
+        let reordered = Scene::overview(&t, &t.nic_counts(), &BTreeMap::new());
         for network in &t.nodes {
             assert_eq!(
                 overview.network_color(palette, &network.id),
@@ -1300,8 +1390,8 @@ fn every_network_has_a_distinct_color_in_both_themes_and_focus() {
 fn president_rank_is_a_hard_constraint_and_layout_is_idempotent() {
     let t = demo();
     let mut g = Graph::default();
-    g.sync(&t);
-    let elected = layout::presidents(&t);
+    g.sync(&t, &t.nic_counts());
+    let elected = layout::presidents(&t, &t.nic_counts());
     let leaders: BTreeSet<_> = elected.values().collect();
     let assert_rank = |g: &Graph| {
         for (id, position) in &g.positions {
@@ -1314,19 +1404,19 @@ fn president_rank_is_a_hard_constraint_and_layout_is_idempotent() {
     };
     assert_rank(&g);
     let initial = g.positions.clone();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, initial);
     // Hubs remain at the rack top; other members may share that row.
     for (id, position) in &mut g.positions {
         position.y = if leaders.contains(id) { 800.0 } else { -100.0 };
     }
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_rank(&g);
     g.reset();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, initial);
     g.focus("network:admin", &t);
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     let leader_y = g.focus_positions[&elected["network:admin"]].y;
     assert!(
         g.focus_positions
@@ -1345,8 +1435,8 @@ fn cable_tracks_never_merge_horizontal_segments_of_different_nics() {
         .unwrap(),
     );
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     let paths: Vec<_> = t
         .edges
         .iter()
@@ -1373,8 +1463,8 @@ fn compact_groups_keep_egress_below_all_resources_after_edits() {
     let mut g = Graph::default();
     for _ in 0..2 {
         let t = manifest::topology(&doc);
-        g.sync(&t);
-        let scene = g.scene(&t);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
         for (id, a) in &scene.cards {
             if t.node(id).unwrap().kind != NodeKind::Egress {
                 continue;
@@ -1387,7 +1477,7 @@ fn compact_groups_keep_egress_below_all_resources_after_edits() {
         }
         assert!(scene.tier_labels.is_empty());
         let positions = g.positions.clone();
-        g.sync(&t);
+        g.sync(&t, &t.nic_counts());
         assert_eq!(g.positions, positions);
         doc.create(ResourceKind::Vm).unwrap();
         doc.create(ResourceKind::Volume).unwrap();
@@ -1441,10 +1531,52 @@ vms:
 }
 
 #[test]
+fn display_fields_do_not_change_layout_priority_or_group_labels() {
+    let original = grouped_topology();
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        for focus in [None, Some("network:a")] {
+            let scene = |t: &Topology| {
+                let mut graph = Graph::default();
+                graph.set_network_layout(mode);
+                if let Some(network) = focus {
+                    graph.focus(network, t);
+                }
+                let counts = t.nic_counts();
+                graph.sync(t, &counts);
+                graph.scene(t, &counts)
+            };
+            let expected = scene(&original);
+            for field in [
+                None,
+                Some(vmctl_viz_core::Field::new("NICs", "999")),
+                Some(vmctl_viz_core::Field::new("Managed NICs", "999")),
+                Some(vmctl_viz_core::Field::new("Managed NICs", "unknown")),
+            ] {
+                let mut changed = original.clone();
+                for node in &mut changed.nodes {
+                    node.fields = field.iter().cloned().collect();
+                }
+                let actual = scene(&changed);
+                assert_eq!(actual.presidents, expected.presidents);
+                assert_eq!(actual.cards, expected.cards);
+                assert_eq!(actual.bands, expected.bands);
+                let groups = |s: &Scene| {
+                    s.groups
+                        .iter()
+                        .map(|g| (g.label.clone(), g.members.clone(), g.bounds))
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(groups(&actual), groups(&expected));
+            }
+        }
+    }
+}
+
+#[test]
 fn power_pairs_and_shared_devices_override_different_network_affiliations() {
     let mut t = grouped_topology();
     let mut g = Graph::default();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     let positions = g.positions.clone();
     for host in ["one", "two", "three"] {
         let p = positions[&format!("vm:{host}")];
@@ -1470,7 +1602,7 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
     let shared = positions["device:shared"];
     assert!(shared.x >= one.x.min(two.x) && shared.x <= one.x.max(two.x));
     assert!(shared.y - one.y <= 2.0 * 170.0);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
             if id != other {
@@ -1482,7 +1614,7 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
     t.nodes.reverse();
     t.edges.reverse();
     g.reset();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, positions);
 }
 
@@ -1490,27 +1622,29 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
 fn top_row_uses_total_nic_count_and_keeps_order_after_drags_and_edits() {
     let mut t = grouped_topology();
     let mut g = Graph::default();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     // Repeated NICs outrank alphabetic IDs, as they do in the election.
     assert!(g.positions["vm:z-hub"].x < g.positions["vm:a-hub"].x);
     g.positions.get_mut("vm:z-hub").unwrap().x = 2000.0;
     g.positions.get_mut("vm:z-hub").unwrap().y = 500.0;
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert!(g.positions["vm:z-hub"].x < g.positions["vm:a-hub"].x);
     assert!(g.positions["vm:z-hub"].y < 0.0);
-    t.nodes
-        .iter_mut()
-        .find(|n| n.id == "vm:a-hub")
+    let nic = t
+        .edges
+        .iter()
+        .find(|e| e.kind == EdgeKind::Nic && e.from == "vm:a-hub")
         .unwrap()
-        .fields
-        .iter_mut()
-        .find(|f| f.label == "Managed NICs")
-        .unwrap()
-        .value = "8".into();
-    g.sync(&t);
+        .clone();
+    for i in 0..6 {
+        let mut extra = nic.clone();
+        extra.id = format!("extra-nic:{i}");
+        t.edges.push(extra);
+    }
+    g.sync(&t, &t.nic_counts());
     assert!(g.positions["vm:a-hub"].x < g.positions["vm:z-hub"].x);
     let positions = g.positions.clone();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, positions);
 }
 
@@ -1529,9 +1663,9 @@ fn groups_without_networks_and_power_cycles_remain_finite_and_separate() {
     std::mem::swap(&mut cycle.from, &mut cycle.to);
     t.edges.push(cycle);
     let mut g = Graph::default();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions.len(), t.nodes.len());
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     assert!(scene.bounds().is_finite());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
@@ -1586,8 +1720,8 @@ fn rack_boxes_enclose_only_complete_power_and_device_components() {
         ),
     ] {
         let mut g = Graph::default();
-        g.sync(&t);
-        let scene = g.scene(&t);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
         assert_rack_boxes(&scene);
         for edge in t
             .edges
@@ -1654,8 +1788,8 @@ fn recursive_rack_groups_keep_multiple_hubs_inside_one_box_and_reflow_on_edits()
         });
     }
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_rack_boxes(&scene);
     assert!(g.positions["vm:a-hub"].x < g.positions["vm:0-middle"].x);
     let rack = scene
@@ -1687,12 +1821,12 @@ fn recursive_rack_groups_keep_multiple_hubs_inside_one_box_and_reflow_on_edits()
         assert_eq!(g.positions[id], before[id] + vec2(15.0, 0.0));
     }
     assert_eq!(g.positions["vm:three"], before["vm:three"]);
-    g.sync(&t);
-    assert_rack_boxes(&g.scene(&t));
+    g.sync(&t, &t.nic_counts());
+    assert_rack_boxes(&g.scene(&t, &t.nic_counts()));
     // Editing only relationships (no node count change) must split the box.
     t.edges.retain(|e| e.id != "bridge");
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_rack_boxes(&scene);
     assert!(
         !scene
@@ -1704,7 +1838,7 @@ fn recursive_rack_groups_keep_multiple_hubs_inside_one_box_and_reflow_on_edits()
     t.edges.reverse();
     let before = g.positions.clone();
     g.reset();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, before);
 }
 
@@ -1716,7 +1850,7 @@ fn dragging_rack_header_moves_its_members_without_panning() {
         g.set_network_layout(mode);
         let mut h = Harness::new();
         h.warm(&mut g, &t);
-        let scene = g.scene(&t);
+        let scene = g.scene(&t, &t.nic_counts());
         let group = &scene.groups[0];
         let point = h.point(&g, group.bounds.min + vec2(60.0, 13.0));
         let old = g.positions.clone();
@@ -1757,8 +1891,8 @@ fn nico_rack_groups_use_at_least_half_their_area_for_resources() {
         .unwrap(),
     );
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.groups.len(), 2);
     assert_rack_boxes(&scene);
     for group in &scene.groups {
@@ -1811,7 +1945,7 @@ fn upstream_tier_uses_group_connectivity_instead_of_names_or_singleton_presidenc
         edge.from = mapping[&edge.from].clone();
         edge.to = mapping[&edge.to].clone();
     }
-    let presidents = layout::presidents(&t);
+    let presidents = layout::presidents(&t, &t.nic_counts());
     assert!(
         presidents.values().any(|id| id == &service),
         "singleton presidency remains valid"
@@ -1821,8 +1955,8 @@ fn upstream_tier_uses_group_connectivity_instead_of_names_or_singleton_presidenc
         BTreeSet::from([tor.clone()])
     );
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     for group in &scene.groups {
         assert!(scene.cards[&tor].bottom() < group.bounds.top());
         assert!(!group.bounds.contains(scene.cards[&service].center()));
@@ -1847,8 +1981,8 @@ fn multiple_upstream_hubs_sort_by_nics_and_work_with_a_single_rack() {
     t.edges
         .retain(|e| keep.contains(e.from.as_str()) && keep.contains(e.to.as_str()));
     let mut g = Graph::default();
-    g.sync(&t);
-    let scene = g.scene(&t);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
     assert_eq!(scene.groups.len(), 1);
     assert_eq!(
         g.upstream_nodes,
@@ -1861,22 +1995,22 @@ fn multiple_upstream_hubs_sort_by_nics_and_work_with_a_single_rack() {
     t.nodes.reverse();
     t.edges.reverse();
     g.reset();
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, positions);
     // A network membership edit removes the only grouped member on network b.
     // Its hub still leads a singleton network, but must leave the upstream tier.
     t.edges
         .retain(|e| !(e.kind == EdgeKind::Nic && e.from == "vm:one-control"));
-    g.sync(&t);
+    g.sync(&t, &t.nic_counts());
     assert_eq!(g.upstream_nodes, BTreeSet::from(["vm:z-hub".into()]));
     assert_eq!(g.positions["vm:a-hub"].y, 0.0);
     assert!(g.positions["vm:z-hub"].y < g.positions["vm:a-hub"].y);
-    let scene = g.scene(&t);
+    let scene = g.scene(&t, &t.nic_counts());
     assert_rack_boxes(&scene);
     g.set_visible(&ResourceId::new(ResourceKind::Device, "shared"), false);
     g.set_visible(&ResourceId::new(ResourceKind::Vm, "one-control"), false);
     let visible = g.visible_topology(&t);
-    g.sync(&visible);
+    g.sync(&visible, &t.nic_counts());
     assert!(
         g.upstream_nodes.is_empty(),
         "no rack remains to justify an upstream tier"

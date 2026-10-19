@@ -147,8 +147,13 @@ jobs:
       # Unix fixtures create executable helpers; concurrent fork/exec can inherit
       # a writer briefly and cause intermittent ETXTBSY failures on Linux.
       - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }} -- --test-threads=1
-      - name: Build executables
-        run: cargo build --locked ${{ inputs.release && '--release' || '' }} -p vmctl-viz-cli -p vmctl-viz-server --target ${{ matrix.target }}
+      # Match the test feature set so normal CI reuses its compiled dependencies.
+      - name: Build development executables
+        if: ${{ !inputs.release }}
+        run: cargo build --locked --workspace --all-features --target ${{ matrix.target }}
+      - name: Build release executables
+        if: inputs.release
+        run: cargo build --locked --release -p vmctl-viz-cli -p vmctl-viz-server --target ${{ matrix.target }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: inputs.release
         with:

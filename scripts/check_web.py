@@ -82,8 +82,14 @@ try:
         page.wait_for_timeout(200)
 
         def click(x, y):
-            page.mouse.click(x, y)
+            page.mouse.click(x, y, delay=50)
             page.wait_for_timeout(200)
+            # Downloads can fire before egui paints the closed dialog. Wait for
+            # the renderer before clicking the next menu on a busy CI runner.
+            page.evaluate(
+                "() => new Promise(resolve => requestAnimationFrame("
+                "() => requestAnimationFrame(resolve)))"
+            )
 
         def drop(name, text):
             data = page.evaluate_handle(
@@ -104,8 +110,12 @@ try:
             return download_at(130, 170, name)  # Topology JSON
 
         def download_at(x, y, name):
-            with page.expect_download(timeout=15000) as result:
-                click(x, y)
+            try:
+                with page.expect_download(timeout=15000) as result:
+                    click(x, y)
+            except Exception:
+                page.screenshot(path=str(OUT / f"failed-{name}.png"))
+                raise
             d = result.value
             assert d.failure() is None
             d.save_as(OUT / name)

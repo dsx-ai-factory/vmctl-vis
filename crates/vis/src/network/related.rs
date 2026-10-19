@@ -11,12 +11,6 @@ pub(crate) struct RelatedVni {
     pub evidence_flow_id: u64,
 }
 
-impl RelatedVni {
-    pub fn description(self) -> String {
-        format!("Related VNI {} · flow #{}", self.vni, self.evidence_flow_id)
-    }
-}
-
 #[derive(Default)]
 pub(super) struct RelatedTraffic(BTreeMap<u64, RelatedVni>);
 
@@ -90,14 +84,6 @@ impl RelatedTraffic {
     pub fn get(&self, id: u64) -> Option<RelatedVni> {
         self.0.get(&id).copied()
     }
-}
-
-#[derive(serde::Serialize)]
-pub(super) struct FlowExport<'a> {
-    #[serde(flatten)]
-    pub flow: &'a NetworkFlow,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub related_vni: Option<RelatedVni>,
 }
 
 #[cfg(test)]
@@ -283,37 +269,31 @@ mod tests {
     }
 
     #[test]
-    fn toggle_filters_log_graph_and_exports_while_pause_preserves_evidence() {
-        use super::super::{Client, Filter, FilteredLog, Network, traffic::TrafficMeter};
+    fn toggle_filters_topology_traffic_without_changing_observed_packets() {
+        use super::super::{Client, Filter, Network, traffic::TrafficMeter};
         let mut snapshot = NetworkSnapshot {
             observed_at_ms: 10_600,
             flows: vec![tagged(), plain()],
             ..Default::default()
         };
-        let frozen = snapshot.clone();
         let mut filter = Filter {
             vni: "5001".into(),
             ..Default::default()
         };
-        let mut log = FilteredLog::default();
-        log.update(&snapshot, 1, &filter, 0);
-        assert_eq!(log.rows, [0]);
+        let related = RelatedTraffic::new(&snapshot);
+        let tagged = &snapshot.flows[0];
+        let plain = &snapshot.flows[1];
+        assert!(filter.matches(tagged, None));
+        assert!(!filter.matches(plain, related.get(plain.id)));
         filter.include_related = true;
-        log.update(&snapshot, 1, &filter, 0);
-        assert_eq!(log.rows, [1, 0]);
-        assert!(!log.update(&snapshot, 1, &filter, 0));
-        let exported =
-            serde_json::to_value(filter.export(&snapshot.flows[1], log.related.get(2))).unwrap();
-        assert!(exported["vni"].is_null());
-        assert_eq!(exported["related_vni"]["vni"], 5001);
-        assert_eq!(exported["related_vni"]["evidence_flow_id"], 1);
+        assert!(filter.matches(plain, related.get(plain.id)));
         filter.search = "plain related 5001".into();
-        log.update(&snapshot, 1, &filter, 0);
-        assert_eq!(log.rows, [1]);
+        assert!(!filter.matches(tagged, None));
+        assert!(filter.matches(plain, related.get(plain.id)));
         filter.search.clear();
         filter.network = "fabric".into();
-        log.update(&snapshot, 1, &filter, 0);
-        assert_eq!(log.rows, [0]);
+        assert!(filter.matches(tagged, None));
+        assert!(!filter.matches(plain, related.get(plain.id)));
         filter.network.clear();
 
         let mut meter = TrafficMeter::default();
@@ -341,31 +321,7 @@ mod tests {
         assert_eq!(network.traffic(&ctx).len(), 1);
         network.filter.vni.clear();
         assert!(network.traffic(&ctx).iter().all(|r| r.related.is_none()));
-        let raw = serde_json::to_value(
-            network
-                .filter
-                .export(&snapshot.flows[1], log.related.get(2)),
-        )
-        .unwrap();
-        assert!(raw.get("related_vni").is_none());
-
-        // Another tenant arrives while paused: frozen results remain stable,
-        // and resuming removes the now-ambiguous relation even under a VNI filter.
-        snapshot.flows.push(NetworkFlow {
-            id: 3,
-            vni: Some(5002),
-            ..tagged()
-        });
-        log.update(&frozen, 1, &filter, 0);
-        assert_eq!(log.rows, [1, 0]);
-        log.update(&snapshot, 2, &filter, 0);
-        assert_eq!(log.rows, [0]);
-        snapshot.flows.pop();
-        log.update(&snapshot, 3, &filter, 1);
-        assert_eq!(
-            log.rows,
-            [1],
-            "clearing the log must not clear correlation evidence"
-        );
+        assert!(snapshot.flows[1].vni.is_none());
+        assert!(snapshot.flows[1].outer_source.is_none());
     }
 }

@@ -137,19 +137,19 @@ try:
         # Modal geometry for diagram export.
         click(590, 90)
         page.screenshot(path=str(OUT / "export-dialog.png"))
-        svg = download_at(75, 187, "demo.svg")
+        svg = download_at(75, 149, "demo.svg")
         assert b"<svg" in svg and b"<text" not in svg
         click(590, 90)
         click(120, 70)
         click(105, 132)
         page.screenshot(path=str(OUT / "png-dialog.png"))
-        png = download_at(75, 213, "demo.png")
+        png = download_at(75, 175, "demo.png")
         assert png.startswith(b"\x89PNG\r\n\x1a\n")
         click(590, 90)
         click(120, 70)
         click(105, 163)
         page.screenshot(path=str(OUT / "mermaid-dialog.png"))
-        mmd = download_at(75, 187, "demo.mmd")
+        mmd = download_at(75, 149, "demo.mmd")
         assert b"flowchart" in mmd
         # Edit the stack name, then try replacing the dirty document.
         click(1330, 180)

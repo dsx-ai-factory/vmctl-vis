@@ -5,6 +5,8 @@ Clippy with warnings denied, Rust tests, and optimized native/browser builds on
 pushes and pull requests. The six native jobs run on the corresponding OS and
 CPU, including ARM64. Each job extracts and smoke-tests its release ZIP, including
 the browser launcher and its static assets, before uploading it as a CI artifact.
+The browser job also exercises file imports, YAML/JSON/diagram downloads, invalid
+input, unsaved changes, undo/redo, and large topologies in headless Chromium.
 Artifacts remain available for seven days. CI can also be started manually.
 
 | ZIP suffix | Runner | Rust target |
@@ -21,6 +23,7 @@ Windows builds link the Visual C++ runtime statically. ARM means 64-bit ARM.
 The Python supervisor tests and shutdown integration checks run on Linux; Unix
 shell/PTY fixtures run on Linux and macOS. Platform-independent Rust tests run
 on all six platforms. The ignored live-vmctl integration test remains opt-in.
+The ignored navigation profiling benchmark also remains opt-in.
 Hardware-backed VM operations are not exercised by hosted CI.
 
 ## Publish a release

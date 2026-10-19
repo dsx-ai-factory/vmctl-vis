@@ -30,6 +30,8 @@ jobs:
   build:
     needs: version
     uses: ./.github/workflows/ci.yml
+    with:
+      release: true
 
   publish:
     name: Publish release

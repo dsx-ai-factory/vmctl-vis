@@ -1,13 +1,38 @@
 # CI and releases
 
-GitHub Actions runs formatting, workflow lint, Python tests, example validation,
-Clippy with warnings denied, Rust tests, and optimized native/browser builds on
-pushes to `main` and pull requests. The six native jobs run on the corresponding OS and
-CPU, including ARM64. Each job extracts and smoke-tests its release ZIP, including
-the browser launcher and its static assets, before uploading it as a CI artifact.
-The browser job also exercises file imports, YAML/JSON/diagram downloads, invalid
-input, unsaved changes, undo/redo, and large topologies in headless Chromium.
-Artifacts remain available for seven days. CI can also be started manually.
+Pull requests and pushes to `main` run formatting, workflow lint, Python tests,
+example validation, Clippy with warnings denied, Rust tests, and debug executable
+builds on Linux x64, Windows x64, and Apple Silicon. The browser release build and
+headless Chromium tests run alongside the native jobs. Browser tests cover file
+imports, YAML/JSON/diagram downloads, invalid input, unsaved changes, undo/redo,
+and large topologies.
+
+Release tags enable all six native platforms and optimized executables. A separate
+packaging stage combines the native artifacts with the single browser build,
+extracts each ZIP, and smoke-tests its executables, browser launcher, and static
+assets on the matching OS and CPU. ZIP artifacts remain available for seven days.
+To exercise this entire process without publishing, run **Actions → CI → Run
+workflow** with **Build and smoke-test all six release ZIPs** checked.
+
+## Build speed and caches
+
+Rust caches include downloaded crates and compiled dependency artifacts, keyed
+by platform, Rust toolchain, Cargo manifests/lockfile, and compiler settings.
+Ordinary commits reuse those dependencies; Cargo rebuilds changed application
+code. Dependencies are saved even when a later test fails. Normal checks and
+optimized release builds use separate cache keys. Trunk is a checksum-verified
+prebuilt binary, and its downloaded tools are cached. The browser assets are built
+once and passed to the six packaging jobs as a workflow artifact.
+
+GitHub allows pull requests and tags to restore caches from `main`, but a cache
+created inside a pull request is only reusable by that pull request; tag caches
+are likewise scoped to that tag. Main builds warm the normal-check caches. Run
+CI manually on `main` with release ZIPs enabled to warm all six optimized caches
+before releasing, especially after changing Rust or dependencies. Caches can be
+evicted, so every job also works with an empty cache. See GitHub's
+[cache access restrictions](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+
+## Supported release targets
 
 | ZIP suffix | Runner | Rust target |
 | --- | --- | --- |

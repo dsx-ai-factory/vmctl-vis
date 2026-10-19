@@ -18,7 +18,8 @@ workflow** with **Build and smoke-test all six release ZIPs** checked.
 
 Rust caches include downloaded crates and compiled dependency artifacts, keyed
 by platform, Rust toolchain, Cargo manifests/lockfile, and compiler settings.
-Ordinary commits reuse those dependencies; Cargo rebuilds changed application
+Unused runner toolchains are removed before computing the cache key, so unrelated
+preinstalled Rust updates do not invalidate it. Ordinary commits reuse those dependencies; Cargo rebuilds changed application
 code. Dependencies are saved even when a later test fails. Normal checks and
 optimized release builds use separate cache keys. Trunk is a checksum-verified
 prebuilt binary, and its downloaded tools are cached. The browser assets are built

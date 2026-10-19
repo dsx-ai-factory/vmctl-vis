@@ -23,7 +23,9 @@ preinstalled Rust updates do not invalidate it. Ordinary commits reuse those dep
 code. Dependencies are saved even when a later test fails. Normal checks and
 optimized release builds use separate cache keys. Trunk is a checksum-verified
 prebuilt binary, and its downloaded tools are cached. The browser assets are built
-once and passed to the six packaging jobs as a workflow artifact.
+once and passed to the six packaging jobs as a workflow artifact. Required artifact
+uploads retry once after ten seconds if GitHub's artifact service fails; a second
+failure fails the job. The retry reuses the files already built on that runner.
 
 GitHub allows pull requests and tags to restore caches from `main`, but a cache
 created inside a pull request is only reusable by that pull request; tag caches

@@ -107,11 +107,10 @@ jobs:
           name: browser-test-output
           path: artifacts/web-check/
           retention-days: 7
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: ./.github/actions/upload-artifact
         with:
           name: web-dist
           path: dist/
-          if-no-files-found: error
           retention-days: 7
 
   native:
@@ -181,14 +180,13 @@ jobs:
       - name: Build release executables
         if: inputs.release
         run: cargo build --locked --release -p vmctl-viz-cli -p vmctl-viz-server --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: ./.github/actions/upload-artifact
         if: inputs.release
         with:
           name: native-${{ matrix.platform }}
           path: |
             target/${{ matrix.target }}/release/vmctl-viz${{ matrix.ext }}
             target/${{ matrix.target }}/release/vmctl-viz-server${{ matrix.ext }}
-          if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
@@ -224,10 +222,9 @@ jobs:
         run: python scripts/package_release.py build --platform ${{ matrix.platform }} --binaries binaries --dist dist --output artifacts/release
       - name: Test extracted ZIP
         run: python scripts/smoke_release.py artifacts/release/*.zip
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: ./.github/actions/upload-artifact
         with:
           name: package-${{ matrix.platform }}
           path: artifacts/release/*.zip
-          if-no-files-found: error
           compression-level: 0
           retention-days: 7

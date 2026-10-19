@@ -1,0 +1,45 @@
+name: Upload artifact with retry
+description: Retry one failed upload without repeating the build.
+
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Files to upload
+    required: true
+  retention-days:
+    description: Artifact retention in days
+    default: '7'
+  compression-level:
+    description: ZIP compression level
+    default: '6'
+
+runs:
+  using: composite
+  steps:
+    - name: Upload artifact
+      id: upload
+      continue-on-error: true
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        compression-level: ${{ inputs.compression-level }}
+    - name: Wait before retry
+      if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+      shell: bash
+      run: sleep 10
+    - name: Retry artifact upload
+      if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error
+        retention-days: ${{ inputs.retention-days }}
+        compression-level: ${{ inputs.compression-level }}
+        # A failed transfer may already have created an incomplete artifact.
+        overwrite: true

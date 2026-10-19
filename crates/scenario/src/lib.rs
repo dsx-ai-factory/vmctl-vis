@@ -3,12 +3,14 @@
 pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+mod playback;
 mod script;
 #[cfg(test)]
 mod tests;
 
 use anyhow::{Result, bail, ensure};
 use config::{Action, Config, Pacing, Panel, Step};
+use playback::{Mode, Playback};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use vmctl_viz_vis::automation::{Controls, Driver, Panel as ToolPanel, TerminalId, TrafficFilter};
@@ -42,6 +44,7 @@ pub(crate) struct Runner {
     start: Option<f64>,
     index: usize,
     entered: Option<f64>,
+    active_entered: f64,
     applied: bool,
     settle_until: f64,
     terminals: BTreeMap<String, Terminal>,
@@ -52,19 +55,21 @@ pub(crate) struct Runner {
     finishing: Option<f64>,
     submitted: bool,
     cleanup_started: bool,
-    paused: bool,
+    playback: Playback,
     done: bool,
     last_wait: String,
 }
 impl Runner {
     pub(crate) fn new(config: Config, artifacts: Box<dyn Artifacts>, nonce: String) -> Self {
         Self {
+            playback: Playback::new(config.presentation.start_paused),
             config,
             artifacts,
             nonce,
             start: None,
             index: 0,
             entered: None,
+            active_entered: 0.,
             applied: false,
             settle_until: 0.,
             terminals: BTreeMap::new(),
@@ -75,7 +80,6 @@ impl Runner {
             finishing: None,
             submitted: false,
             cleanup_started: false,
-            paused: false,
             done: false,
             last_wait: String::new(),
         }
@@ -86,33 +90,96 @@ impl Runner {
         }
     }
     pub(crate) fn controls(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::top("scenario_controls").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong(&self.config.name);
-                ui.label(if self.finishing.is_some() {
-                    "Finishing".into()
-                } else if self.paused {
-                    "Paused".into()
-                } else {
-                    format!(
-                        "Running {}/{}",
-                        (self.index + 1).min(self.config.steps.len()),
-                        self.config.steps.len()
-                    )
-                });
-                if self.finishing.is_none() {
-                    if ui
-                        .button(if self.paused { "Resume" } else { "Pause" })
-                        .clicked()
-                    {
-                        self.paused = !self.paused;
-                    }
-                    if ui.button("Stop").clicked() {
-                        self.stop();
-                    }
+        let paused = self.playback.mode == Mode::Paused;
+        if self.finishing.is_none() {
+            let now = ui.input(|i| i.time);
+            ui.menu_button("...", |ui| {
+                if ui
+                    .add_enabled(paused, egui::Button::new("Run to end"))
+                    .clicked()
+                {
+                    self.change_mode(Mode::RunToEnd, now);
+                    ui.close();
                 }
-            });
-        });
+                if ui.button("Stop").clicked() {
+                    self.stop();
+                    ui.close();
+                }
+            })
+            .response
+            .on_hover_text("Scenario controls");
+            if ui
+                .small_button(if paused { "Continue" } else { "Break" })
+                .clicked()
+            {
+                self.change_mode(if paused { Mode::Continue } else { Mode::Paused }, now);
+            }
+            if ui
+                .add_enabled(
+                    paused && self.index < self.config.steps.len(),
+                    egui::Button::new("Next").small(),
+                )
+                .clicked()
+            {
+                self.change_mode(Mode::Next, now);
+            }
+            ui.separator();
+        }
+        ui.small(self.progress());
+        let index = if self.entered.is_none() && paused {
+            self.index.checked_sub(1)
+        } else {
+            Some(self.index.min(self.config.steps.len() - 1))
+        };
+        let description = index.map_or_else(
+            || self.config.name.clone(),
+            |index| {
+                let step = &self.config.steps[index];
+                match &step.id {
+                    Some(id) => format!("{id} · {}", step.action.name()),
+                    None => step.action.name().to_owned(),
+                }
+            },
+        );
+        ui.add_sized(
+            egui::vec2(ui.available_width().min(240.), ui.spacing().interact_size.y),
+            egui::Label::new(egui::RichText::new(description).small()).truncate(),
+        );
+    }
+    fn progress(&self) -> String {
+        let (state, count) = if self.finishing.is_some() {
+            ("Finishing", self.rows.len())
+        } else if self.playback.mode == Mode::Paused {
+            if self.entered.is_some() {
+                ("Paused at", self.index + 1)
+            } else if self.index == 0 {
+                ("Ready", 0)
+            } else {
+                ("Paused after", self.index)
+            }
+        } else {
+            ("Running", (self.index + 1).min(self.config.steps.len()))
+        };
+        format!("{state} {count}/{}", self.config.steps.len())
+    }
+    fn playback_event(&mut self, elapsed: f64) {
+        if let Err(error) = self.artifacts.event(&json!({
+            "event":"playback_changed", "time":elapsed,
+            "mode":self.playback.mode.name(), "completed_steps":self.index,
+            "active_step":self.entered.map(|_| self.index + 1),
+        })) {
+            self.failure.get_or_insert_with(|| error.to_string());
+        }
+    }
+    fn change_mode(&mut self, mode: Mode, now: f64) {
+        self.playback.set_mode(mode, now);
+        // Explicit advancement should not wait for an inter-step demo delay.
+        if mode != Mode::Paused {
+            self.settle_until = self.playback.time(now);
+        }
+        if let Some(start) = self.start {
+            self.playback_event(now - start);
+        }
     }
     fn update(&mut self, host: &mut dyn Controls, ui: &egui::Ui) {
         if self.done {
@@ -120,8 +187,12 @@ impl Runner {
         }
         let ctx = ui.ctx();
         let now = ctx.input(|i| i.time);
+        if self.start.is_none() {
+            self.playback_event(0.);
+        }
         let start = *self.start.get_or_insert(now);
         let elapsed = now - start;
+        let active_time = self.playback.time(now);
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(
             1. / f64::from(self.config.recording.fps),
         ));
@@ -133,7 +204,7 @@ impl Runner {
             self.finalize(host, elapsed);
             return;
         }
-        if self.failure.is_some() || self.index == self.config.steps.len() {
+        if self.failure.is_some() {
             self.begin_finish(host, ctx, elapsed);
             return;
         }
@@ -147,11 +218,20 @@ impl Runner {
             }
             return;
         }
+        if self.playback.mode == Mode::Paused {
+            return;
+        }
+        if self.index == self.config.steps.len() {
+            self.begin_finish(host, ctx, elapsed);
+            return;
+        }
         let step = self.config.steps[self.index].clone();
-        if let Some(entered) = self.entered {
+        if self.entered.is_some() {
             let deadline = step.timeout.unwrap_or(self.config.defaults.timeout).0;
             // Presentation holds are explicit durations, independent of action deadlines.
-            if !matches!(step.action, Action::Hold(_)) && elapsed - entered > deadline {
+            if !matches!(step.action, Action::Hold(_))
+                && active_time - self.active_entered > deadline
+            {
                 self.fail_step(
                     &step,
                     elapsed,
@@ -160,18 +240,19 @@ impl Runner {
                 return;
             }
         }
-        if self.paused || elapsed < self.settle_until {
+        if active_time < self.settle_until {
             return;
         }
         if self.entered.is_none() {
             self.entered = Some(elapsed);
+            self.active_entered = active_time;
             self.last_wait = format!("waiting for {}", step.action.name());
             if let Err(error) = self.artifacts.event(&json!({"event":"step_started", "time":elapsed, "step":self.index + 1, "id":step.id, "action":step.action.name()})) {
                 self.fail_step(&step, elapsed, error.to_string());
                 return;
             }
         }
-        match self.execute(host, &step.action, elapsed) {
+        match self.execute(host, &step.action, active_time) {
             Ok(true) => {
                 let row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"passed", "started":self.entered, "finished":elapsed});
                 if let Err(error) = self
@@ -185,12 +266,17 @@ impl Runner {
                 self.index += 1;
                 self.entered = None;
                 self.applied = false;
-                self.settle_until = elapsed
+                self.settle_until = active_time
                     + if self.config.presentation.pacing == Pacing::Demo {
                         0.25
                     } else {
                         0.
                     };
+                if (step.breakpoint && self.playback.mode != Mode::RunToEnd)
+                    || self.playback.mode == Mode::Next
+                {
+                    self.change_mode(Mode::Paused, now);
+                }
             }
             Ok(false) => {}
             Err(error) => self.fail_step(&step, elapsed, format!("{error:#}")),
@@ -349,7 +435,12 @@ impl Runner {
         host.terminal_ready(terminal.id)?;
         Ok(false)
     }
-    fn execute(&mut self, host: &mut dyn Controls, action: &Action, elapsed: f64) -> Result<bool> {
+    fn execute(
+        &mut self,
+        host: &mut dyn Controls,
+        action: &Action,
+        active_time: f64,
+    ) -> Result<bool> {
         let first = !self.applied;
         match action {
             Action::Focus(v) => {
@@ -579,7 +670,7 @@ impl Runner {
             }
             Action::Hold(duration) => {
                 return Ok(self.config.presentation.pacing == Pacing::Test
-                    || elapsed - self.entered.unwrap() >= duration.0);
+                    || active_time - self.active_entered >= duration.0);
             }
             Action::Screenshot(name) => {
                 if first {
@@ -623,8 +714,10 @@ fn set_property(root: &mut Value, path: &str, value: Value) -> Result<()> {
 
 impl Driver for Runner {
     fn tick(&mut self, host: &mut dyn Controls, ui: &mut egui::Ui) {
-        self.controls(ui);
         self.update(host, ui);
+    }
+    fn controls(&mut self, ui: &mut egui::Ui) {
+        Runner::controls(self, ui);
     }
     fn cancel(&mut self) {
         self.stop();

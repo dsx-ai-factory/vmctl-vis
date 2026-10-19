@@ -65,13 +65,70 @@ duplicated frame counts are reported separately.
 
 `pacing: demo` inserts a short pause between steps and honors `hold` steps.
 `pacing: test` removes those presentation delays. Both wait for the same observed
-conditions and preserve action deadlines. Pause stops advancing instructions;
-running commands, traffic capture, recording, and deadlines continue. Stop,
-window close, and termination signals finalize a failed run and release sessions.
+conditions and preserve action deadlines. Manual pauses suspend action deadlines
+and presentation timers; running commands, traffic capture, and recording
+continue. Stop, window close, and termination signals finalize a failed run and
+release sessions.
+
+## Live demos and stepping
+
+Start with `presentation.start_paused: true` to inspect the workspace before
+the first action. The default is `false`, so existing scenarios run unattended.
+Compact controls sit at the bottom right, beside the step indicator:
+
+| Control | Behavior |
+| --- | --- |
+| **Break** | Pause instruction execution immediately, including during a wait. |
+| **Next** | Resume or execute one step, wait for its completion, then pause. |
+| **Continue** | Resume until the next configured breakpoint or the end. |
+| **⋯ → Run to end** | Resume through all remaining steps, ignoring breakpoints. |
+| **⋯ → Stop** | Cancel and finalize a failed run. |
+
+Break and Continue share one button, which changes with the playback state.
+
+Add `break: true` to any step to pause **after** that step succeeds. Breakpoints
+do not add to the step count. Repeated **Next** clicks let you stop after every
+step without adding breakpoints to the file. After stepping through the final
+action, the app stays open for inspection; **Continue** finalizes the successful
+run. **Next** is disabled at that point.
+
+The bottom bar shows progress and the step's ID and action. `Ready 0/10` means no
+step has started; `Paused at 5/10` means step 5 is in progress; `Paused after 5/10`
+means step 5 finished. The rest of the app remains interactive while paused.
+Terminal processes and traffic are not suspended, and recording includes the
+inspection time. A pending action resumes with its remaining timeout budget.
+An asynchronous `terminal.run` with `wait: false` finishes its step after sending
+the command; use `terminal.wait` to step through the command's completion.
+
+```yaml
+presentation:
+  start_paused: true
+steps:
+  - id: inspect-client
+    view.focus:
+      resource: {kind: vm, name: client}
+    break: true
+  - hold: 3s
+  - terminal.open:
+      resource: {kind: vm, name: client}
+      as: client
+```
+
+For a **timed pause after any action**, follow it with `hold: 3s` (or another
+duration such as `500ms` or `2m`). Each hold is a step and contributes to the
+counter. Demo pacing records the full hold; test pacing skips it. **Run to end**
+still honors holds in demo pacing. A manual Break during a hold freezes its
+remaining duration until Next or Continue.
+
+Try the [live editor example](../examples/scenarios/live-editor.yaml):
+
+```sh
+cargo run --release -- --scenario examples/scenarios/live-editor.yaml
+```
 
 ## Actions
 
-Every step has exactly one action, plus optional `id` and `timeout` fields.
+Every step has exactly one action, plus optional `id`, `timeout`, and `break` fields.
 Resource selectors use `kind` (`vm`, `network`, `device`, `volume`, `image`) and
 the declaration's `name`.
 
@@ -199,6 +256,8 @@ artifact finalization. Failures return a nonzero exit code with the step ID and
 reason. `result.json` records step timings, bounded terminal transcripts, errors,
 and recording statistics. A running placeholder is replaced on finalization.
 `final.png` and `failure.png` are reserved checkpoint names.
+`events.jsonl` also records playback mode changes and completed-step counts;
+all artifact timestamps include manual inspection time.
 
 Recording starts before instructions execute. Checkpoints wait for a subsequent
 rendered frame and its successful PNG write. The bounded worker queue drops video

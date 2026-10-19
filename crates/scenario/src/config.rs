@@ -98,6 +98,7 @@ pub struct Presentation {
     pub viewport: [u32; 2],
     pub theme: Theme,
     pub pacing: Pacing,
+    pub start_paused: bool,
 }
 impl Default for Presentation {
     fn default() -> Self {
@@ -105,6 +106,7 @@ impl Default for Presentation {
             viewport: viewport(),
             theme: Theme::default(),
             pacing: Pacing::default(),
+            start_paused: false,
         }
     }
 }
@@ -129,6 +131,7 @@ impl Default for Recording {
 pub struct Step {
     pub id: Option<String>,
     pub timeout: Option<Seconds>,
+    pub breakpoint: bool,
     pub action: Action,
 }
 impl<'de> Deserialize<'de> for Step {
@@ -144,6 +147,12 @@ impl<'de> Deserialize<'de> for Step {
             .map(serde_json::from_value)
             .transpose()
             .map_err(serde::de::Error::custom)?;
+        let breakpoint = fields
+            .remove("break")
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(serde::de::Error::custom)?
+            .unwrap_or(false);
         if fields.len() != 1 {
             return Err(serde::de::Error::custom(
                 "each step requires exactly one action",
@@ -154,6 +163,7 @@ impl<'de> Deserialize<'de> for Step {
         Ok(Self {
             id,
             timeout,
+            breakpoint,
             action,
         })
     }

@@ -577,9 +577,9 @@ impl eframe::App for App {
             .observe(self.live.network.observed_vnis());
         self.graph.traffic = self.live.network.traffic(ui.ctx());
         self.toolbar(ui, &mut t, &live_state);
-        if !self.status.is_empty() || !t.diagnostics.is_empty() {
+        if self.driver.is_some() || !self.status.is_empty() || !t.diagnostics.is_empty() {
             egui::Panel::bottom("footer").show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                let status = |ui: &mut egui::Ui| {
                     if self.pending.is_some() || self.diagram_pending.is_some() {
                         ui.spinner();
                     }
@@ -591,7 +591,15 @@ impl eframe::App for App {
                         },
                         &self.status,
                     );
-                });
+                };
+                if let Some(driver) = &mut self.driver {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        driver.controls(ui);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), status);
+                    });
+                } else {
+                    ui.horizontal_wrapped(status);
+                }
                 if !t.diagnostics.is_empty() {
                     egui::CollapsingHeader::new(format!("{} topology issues", t.diagnostics.len()))
                         .default_open(true)

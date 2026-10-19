@@ -78,12 +78,16 @@ impl Service {
         let closing = self.closing.lock().unwrap();
         ensure!(
             !*closing,
-            "Backend is closing; cancel closing before starting another operation."
+            ApiError::unavailable(
+                "Backend is closing; cancel closing before starting another operation."
+            )
         );
         self.actions
             .clone()
             .try_acquire_owned()
-            .context("another stack operation is still running")
+            .context(ApiError::conflict(
+                "another stack operation is still running",
+            ))
     }
 
     pub fn request_shutdown(&self) {

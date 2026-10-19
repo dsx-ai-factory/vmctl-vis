@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use vmctl_viz_api::Resource;
+use vmctl_viz_api::{ManifestStatus, Resource, ResourceKind};
 use vmctl_viz_core::Document;
 
 #[derive(Clone, Debug)]
@@ -10,7 +10,7 @@ pub struct Deployment {
     pub name: String,
     pub path: Option<String>,
     pub networks: Vec<String>,
-    pub manifest_status: String,
+    pub manifest_status: ManifestStatus,
 }
 
 // Go's tabwriter aligns columns by Unicode character count. Slice by the
@@ -57,7 +57,9 @@ pub fn catalog(text: &str) -> Result<Vec<Deployment>> {
                 name,
                 path: (path != "-").then_some(path),
                 networks: Vec::new(),
-                manifest_status: field(offsets[2], offsets[3]),
+                manifest_status: serde_json::from_value(Value::String(field(
+                    offsets[2], offsets[3],
+                )))?,
             })
         })
         .collect()
@@ -82,7 +84,7 @@ pub fn networks(text: &str) -> Result<BTreeMap<String, Resource>> {
             Ok((
                 cells[1].to_owned(),
                 Resource {
-                    kind: "Network".into(),
+                    kind: ResourceKind::Network,
                     name: cells[1].into(),
                     state: "present".into(),
                     detail: format!(
@@ -150,18 +152,25 @@ pub fn resources(
     deployment: Option<&Deployment>,
     inv: &Inventory,
 ) -> Vec<Resource> {
-    let mut resources = BTreeMap::<(String, String), Resource>::new();
+    let mut resources = BTreeMap::<(ResourceKind, String), Resource>::new();
     for (kind, result) in [
-        ("VM", &inv.machines),
-        ("Device", &inv.devices),
-        ("Volume", &inv.volumes),
+        (ResourceKind::Vm, &inv.machines),
+        (ResourceKind::Device, &inv.devices),
+        (ResourceKind::Volume, &inv.volumes),
     ] {
         if let Ok(values) = result {
             for v in values.iter().filter(|v| string(v, "stack") == name) {
                 let resource_name = string(v, "name").to_owned();
-                let state = string(v, if kind == "VM" { "state" } else { "phase" });
+                let state = string(
+                    v,
+                    if kind == ResourceKind::Vm {
+                        "state"
+                    } else {
+                        "phase"
+                    },
+                );
                 // Whitelist display fields: never return guest environment values.
-                let detail = if kind == "VM" {
+                let detail = if kind == ResourceKind::Vm {
                     let health = v
                         .get("health_observation")
                         .map(|v| string(v, "status"))
@@ -173,7 +182,7 @@ pub fn resources(
                         v["memory_mib"],
                         health
                     )
-                } else if kind == "Volume" {
+                } else if kind == ResourceKind::Volume {
                     format!(
                         "{} bytes · attached to {}",
                         v["size_bytes"],
@@ -183,14 +192,14 @@ pub fn resources(
                     string(v, "image").to_owned()
                 };
                 resources.insert(
-                    (kind.into(), resource_name.clone()),
+                    (kind, resource_name.clone()),
                     Resource {
-                        kind: kind.into(),
+                        kind,
                         name: resource_name,
                         state: if state.is_empty() { "unknown" } else { state }.into(),
                         detail,
                         declared: false,
-                        observed: Some(if kind == "VM" {
+                        observed: Some(if kind == ResourceKind::Vm {
                             [("cpus", "CPUs"), ("memory_mib", "Memory (MiB)")]
                                 .into_iter()
                                 .filter_map(|(key, label)| {
@@ -211,22 +220,24 @@ pub fn resources(
     if let (Some(deployment), Ok(networks)) = (deployment, &inv.networks) {
         for name in &deployment.networks {
             if let Some(r) = networks.get(name) {
-                resources.insert(("Network".into(), name.clone()), r.clone());
+                resources.insert((ResourceKind::Network, name.clone()), r.clone());
             }
         }
     }
     if let Some(doc) = doc {
         for id in doc.resources() {
             let (kind, actual, available, detail) = match id.kind {
-                vmctl_viz_core::ResourceKind::Vm => ("VM", id.name, inv.machines.is_ok(), ""),
+                vmctl_viz_core::ResourceKind::Vm => {
+                    (ResourceKind::Vm, id.name, inv.machines.is_ok(), "")
+                }
                 vmctl_viz_core::ResourceKind::Device => (
-                    "Device",
+                    ResourceKind::Device,
                     format!("{name}/{}", id.name),
                     inv.devices.is_ok(),
                     "",
                 ),
                 vmctl_viz_core::ResourceKind::Volume => (
-                    "Volume",
+                    ResourceKind::Volume,
                     format!("{name}/{}", id.name),
                     inv.volumes.is_ok(),
                     "",
@@ -234,16 +245,16 @@ pub fn resources(
                 vmctl_viz_core::ResourceKind::Network => {
                     let network = &doc.config.networks[&id.name];
                     (
-                        "Network",
+                        ResourceKind::Network,
                         network.name.clone().unwrap_or(id.name),
                         inv.networks.is_ok(),
                         "",
                     )
                 }
-                vmctl_viz_core::ResourceKind::Image => ("Image", id.name, false, ""),
+                vmctl_viz_core::ResourceKind::Image => (ResourceKind::Image, id.name, false, ""),
             };
-            let key = (kind.into(), actual.clone());
-            let observed = if kind == "Network" {
+            let key = (kind, actual.clone());
+            let observed = if kind == ResourceKind::Network {
                 inv.networks
                     .as_ref()
                     .ok()
@@ -254,7 +265,7 @@ pub fn resources(
             };
             let r = resources.entry(key).or_insert_with(|| {
                 observed.unwrap_or(Resource {
-                    kind: kind.into(),
+                    kind,
                     name: actual,
                     state: if available { "absent" } else { "unknown" }.into(),
                     detail: if !available && detail.is_empty() {
@@ -274,10 +285,13 @@ pub fn resources(
 }
 
 pub fn stack_state(resources: &[Resource]) -> String {
-    let vms: Vec<_> = resources.iter().filter(|r| r.kind == "VM").collect();
+    let vms: Vec<_> = resources
+        .iter()
+        .filter(|r| r.kind == ResourceKind::Vm)
+        .collect();
     let state = if resources
         .iter()
-        .any(|r| r.state == "unknown" && r.kind != "Image")
+        .any(|r| r.state == "unknown" && r.kind != ResourceKind::Image)
     {
         "unknown"
     } else if !vms.is_empty() && vms.iter().all(|r| r.state == "running") {

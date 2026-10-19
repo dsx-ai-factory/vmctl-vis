@@ -303,7 +303,7 @@ impl Output {
 
 fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Result<Vec<Target>> {
     // Validate the same public table contract as ordinary inventory reads.
-    observe::networks(networks)?;
+    observe::networks(networks).context(ApiError::unavailable("Network inventory unavailable"))?;
     let bridges: BTreeMap<_, _> = networks
         .lines()
         .skip(1)
@@ -315,7 +315,7 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
     let mut selected: std::collections::BTreeSet<String> = stack
         .resources
         .iter()
-        .filter(|r| r.kind == "Network")
+        .filter(|r| r.kind == ResourceKind::Network)
         .map(|r| r.name.clone())
         .collect();
     for m in machines
@@ -330,7 +330,9 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
     }
     ensure!(
         selected.len() <= LINK_LIMIT,
-        "stack exceeds the {LINK_LIMIT}-network capture limit"
+        ApiError::conflict(format!(
+            "stack exceeds the {LINK_LIMIT}-network capture limit"
+        ))
     );
     let mut result = Vec::new();
     for network in selected {
@@ -414,7 +416,10 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
         }
     }
     result.extend(counters::targets(stack, machines));
-    ensure!(result.len() <= 256, "stack exceeds 256 capture attachments");
+    ensure!(
+        result.len() <= 256,
+        ApiError::conflict("stack exceeds 256 capture attachments")
+    );
     Ok(result)
 }
 
@@ -640,22 +645,22 @@ pub(super) async fn create(
     );
     let targets = targets(
         &stack,
-        &observe::json_list(&machines?, Some("machines"))?,
+        &observe::json_list(&machines?, Some("machines"))
+            .context(ApiError::unavailable("VM inventory unavailable"))?,
         &networks?,
     )?;
     if targets.is_empty() {
-        return Err(anyhow::anyhow!("this stack has no observed networks").into());
+        return Err(ApiError::conflict("this stack has no observed networks"));
     }
     let mut captures = service.captures.0.lock().await;
     if service.stop.is_cancelled() {
-        return Err(anyhow::anyhow!("Backend is shutting down.").into());
+        return Err(ApiError::unavailable("Backend is shutting down."));
     }
     captures.retain(|_, c| now().saturating_sub(c.touched) < IDLE_SECONDS);
     if captures.len() >= 4 {
-        return Err(anyhow::anyhow!(
-            "four captures are already open; stop an existing capture first"
-        )
-        .into());
+        return Err(ApiError::conflict(
+            "four captures are already open; stop an existing capture first",
+        ));
     }
     let mut capture = Capture {
         stack: stack.id,
@@ -675,9 +680,9 @@ pub(super) async fn read(
     ApiPath(id): ApiPath<String>,
 ) -> ApiResult<NetworkSnapshot> {
     let mut captures = service.captures.0.lock().await;
-    let capture = captures
-        .get_mut(&id)
-        .context("capture closed or expired; start capture again")?;
+    let capture = captures.get_mut(&id).context(ApiError::not_found(
+        "capture closed or expired; start capture again",
+    ))?;
     capture.touched = now();
     let snapshot = capture.output.lock().unwrap().snapshot();
     Ok(Json(snapshot))

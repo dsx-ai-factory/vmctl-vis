@@ -2,7 +2,7 @@
 use crate::{Palette, live::LiveResource};
 use eframe::egui::{self, RichText};
 use std::collections::{BTreeMap, BTreeSet};
-use vmctl_viz_api::{Resource, Stack};
+use vmctl_viz_api::{JobState, ManifestStatus, Resource, Stack};
 use vmctl_viz_core::{Node, NodeKind, ResourceId, ResourceKind, Topology};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl LiveResource {
 pub(super) fn not_deployed(stack: &Stack) -> bool {
     // Absence is expected before deployment. A known deployment whose resources
     // have disappeared must still report drift.
-    stack.manifest_status == "not applied" && stack.state == "not deployed"
+    stack.manifest_status == ManifestStatus::NotApplied && stack.state == "not deployed"
 }
 
 pub(super) fn tooltip(ui: &mut egui::Ui, state: &crate::live::State, revision: &str) {
@@ -116,7 +116,7 @@ pub(super) fn has_changes(state: &crate::live::State, revision: &str) -> bool {
     runtime_changed(state)
         || state.stack.as_ref().is_some_and(|s| {
             s.revision.as_deref().is_some_and(|saved| saved != revision)
-                || s.manifest_status == "changed"
+                || s.manifest_status == ManifestStatus::Changed
         })
 }
 
@@ -126,13 +126,13 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
     } else if state
         .stack
         .as_ref()
-        .is_some_and(|s| s.job.as_ref().is_some_and(|j| j.state == "running"))
+        .is_some_and(|s| s.job.as_ref().is_some_and(|j| j.state == JobState::Running))
     {
         "Applying…"
     } else if state.stack.as_ref().is_some_and(|s| {
         s.job.as_ref().is_some_and(|j| {
             j.action == vmctl_viz_api::Action::Restart
-                && matches!(j.state.as_str(), "failed" | "interrupted")
+                && matches!(j.state, JobState::Failed | JobState::Interrupted)
         })
     }) {
         "Apply failed"
@@ -145,7 +145,7 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
     } else if state
         .stack
         .as_ref()
-        .is_some_and(|s| s.revision.is_none() || s.manifest_status != "current")
+        .is_some_and(|s| s.revision.is_none() || s.manifest_status != ManifestStatus::Current)
         || state
             .resources
             .iter()
@@ -363,7 +363,7 @@ mod tests {
         // Missing resources after an application are still a real discrepancy,
         // even when all inventory is now empty.
         stack.discovered = true;
-        stack.manifest_status = "current".into();
+        stack.manifest_status = ManifestStatus::Current;
         let deployed = state(&stack, true);
         assert_eq!(status(&deployed, &revision), "Drift detected");
         assert!(has_changes(&deployed, &revision));
@@ -376,7 +376,7 @@ mod tests {
 
         // A partial deployment must not hide its missing resources either.
         stack.discovered = false;
-        stack.manifest_status = "not applied".into();
+        stack.manifest_status = ManifestStatus::NotApplied;
         stack.state = "partial".into();
         stack.resources[0].state = "running".into();
         stack.resources[0].observed = Some(BTreeMap::from([("CPUs".into(), "2".into())]));
@@ -388,7 +388,7 @@ mod tests {
         let mut doc = doc();
         let saved = vmctl_viz_core::comparison::revision(&doc.config);
         let mut stack = stack();
-        stack.manifest_status = "current".into();
+        stack.manifest_status = ManifestStatus::Current;
         stack.revision = Some(saved.clone());
         let mut state = crate::live::State {
             stack: Some(stack),
@@ -418,7 +418,7 @@ mod tests {
             &state,
             &vmctl_viz_core::comparison::revision(&doc.config)
         ));
-        state.stack.as_mut().unwrap().manifest_status = "changed".into();
+        state.stack.as_mut().unwrap().manifest_status = ManifestStatus::Changed;
         assert_eq!(status(&state, &saved), "Changes to apply");
         assert!(has_changes(&state, &saved));
         state.fresh = false;

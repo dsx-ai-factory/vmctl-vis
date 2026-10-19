@@ -1,5 +1,5 @@
 //! Save the reviewed editor model before the existing restart workflow.
-use super::Service;
+use super::{ApiError, Service};
 use anyhow::{Context, Result, ensure};
 use std::{io::Write, path::Path};
 use vmctl_viz_api::{ApplyRequest, Stack};
@@ -7,35 +7,38 @@ use vmctl_viz_core::{Document, comparison, schema};
 
 impl Service {
     pub(super) async fn save_draft(&self, stack: &Stack, draft: ApplyRequest) -> Result<String> {
-        let path = Path::new(
-            stack
-                .path
-                .as_deref()
-                .context("Connect a host manifest before applying")?,
-        );
-        let path = std::fs::canonicalize(path)?;
-        let original = std::fs::read(&path)?;
+        let path = Path::new(stack.path.as_deref().context(ApiError::conflict(
+            "Connect a host manifest before applying",
+        ))?);
+        let path = std::fs::canonicalize(path).map_err(|e| ApiError::manifest(e.into()))?;
+        let original = std::fs::read(&path).map_err(|e| ApiError::manifest(e.into()))?;
         ensure!(
             original.len() <= 16 * 1024 * 1024,
-            "manifest exceeds 16 MiB"
+            ApiError::conflict("manifest exceeds 16 MiB")
         );
         let current = Document::new(
-            schema::from_yaml(std::str::from_utf8(&original)?)?,
+            schema::from_yaml(
+                std::str::from_utf8(&original)
+                    .context(ApiError::conflict("Host file is not UTF-8"))?,
+            )
+            .context(ApiError::conflict("Host file is invalid"))?,
             path.parent().context("Host file has no parent")?.into(),
         );
         ensure!(
             current.name() == stack.name,
-            "Host file now names another stack; reopen it before applying"
+            ApiError::conflict("Host file now names another stack; reopen it before applying")
         );
         ensure!(
             comparison::revision(&current.config) == draft.expected_revision,
-            "Host file changed since this review. Review the latest state and retry."
+            ApiError::conflict(
+                "Host file changed since this review. Review the latest state and retry."
+            )
         );
-        let config = schema::from_yaml(&draft.yaml)?;
+        let config = schema::from_yaml(&draft.yaml).map_err(ApiError::invalid)?;
         let next = Document::new(config, current.base.clone());
         ensure!(
             next.name() == stack.name,
-            "Applying cannot rename a connected stack"
+            ApiError::invalid("Applying cannot rename a connected stack")
         );
 
         // A sibling file preserves the manifest's relative asset paths and
@@ -59,11 +62,28 @@ impl Service {
             None,
             self.config.read_timeout,
         )
-        .await?;
-        ensure!(!self.stop.is_cancelled(), super::shutdown::INTERRUPTED);
+        .await
+        .map_err(|error| {
+            // vmctl reserves exit 2 for invalid input. Other failures do not
+            // establish that the draft is invalid (e.g. permissions or a crash).
+            if error
+                .downcast_ref::<super::prepare::CommandFailure>()
+                .is_some_and(|failure| failure.status.code() == Some(2))
+            {
+                ApiError::invalid(error)
+            } else if error.downcast_ref::<ApiError>().is_some() {
+                ApiError::from(error)
+            } else {
+                ApiError::unavailable(error)
+            }
+        })?;
         ensure!(
-            std::fs::read(&path)? == original,
-            "Host file changed during validation; no changes were saved"
+            !self.stop.is_cancelled(),
+            ApiError::unavailable(super::shutdown::INTERRUPTED)
+        );
+        ensure!(
+            std::fs::read(&path).map_err(|e| ApiError::manifest(e.into()))? == original,
+            ApiError::conflict("Host file changed during validation; no changes were saved")
         );
         file.persist(path)
             .map_err(|e| anyhow::anyhow!("Could not save host file: {}", e.error))?;

@@ -3,6 +3,72 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ResourceKind {
+    Device,
+    Image,
+    Network,
+    #[serde(rename = "VM")]
+    Vm,
+    Volume,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    Running,
+    Succeeded,
+    Failed,
+    Interrupted,
+}
+
+impl JobState {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn is_finished(self) -> bool {
+        match self {
+            Self::Running => false,
+            Self::Succeeded | Self::Failed | Self::Interrupted => true,
+        }
+    }
+}
+
+/// Status reported by vmctl, plus NotApplied for registered, undeployed stacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManifestStatus {
+    Current,
+    Changed,
+    Missing,
+    Unavailable,
+    Unregistered,
+    Deleting,
+    #[serde(rename = "not applied")]
+    NotApplied,
+    /// A newer vmctl status or failed observation cannot imply a current manifest.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidRequest,
+    PayloadTooLarge,
+    Unauthorized,
+    NotFound,
+    Conflict,
+    Unavailable,
+    Internal,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub observed_at: u64,
@@ -17,7 +83,7 @@ pub struct Stack {
     pub name: String,
     pub path: Option<String>,
     pub discovered: bool,
-    pub manifest_status: String,
+    pub manifest_status: ManifestStatus,
     pub manifest_error: Option<String>,
     #[serde(default)]
     pub revision: Option<String>,
@@ -28,7 +94,7 @@ pub struct Stack {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Resource {
-    pub kind: String,
+    pub kind: ResourceKind,
     pub name: String,
     pub state: String,
     pub detail: String,
@@ -40,7 +106,7 @@ pub struct Resource {
 }
 impl Resource {
     pub fn supports(&self, action: Action) -> bool {
-        self.kind == "VM"
+        self.kind == ResourceKind::Vm
             && match action {
                 Action::Up => self.state == "stopped",
                 Action::Down | Action::Stop => self.state == "running",
@@ -48,7 +114,7 @@ impl Resource {
             }
     }
     pub fn has_terminal(&self) -> bool {
-        self.kind == "VM" && self.state == "running"
+        self.kind == ResourceKind::Vm && self.state == "running"
     }
 }
 
@@ -93,6 +159,7 @@ pub struct RegisterResponse {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ErrorResponse {
+    pub code: ErrorCode,
     pub error: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -105,7 +172,7 @@ pub struct Job {
     pub action: Action,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource: Option<String>,
-    pub state: String,
+    pub state: JobState,
     pub started_at: u64,
     pub finished_at: Option<u64>,
     pub output: String,

@@ -39,7 +39,9 @@ impl Sessions {
             .await
             .get(id)
             .cloned()
-            .context("terminal closed or expired; reconnect to the VM")?;
+            .context(ApiError::not_found(
+                "terminal closed or expired; reconnect to the VM",
+            ))?;
         session.touched.store(now(), Ordering::Relaxed);
         Ok(session)
     }
@@ -91,7 +93,10 @@ impl Output {
         }
     }
     fn read(&self, after: u64) -> Result<TerminalOutput> {
-        ensure!(after <= self.end, "invalid terminal output cursor");
+        ensure!(
+            after <= self.end,
+            ApiError::invalid("invalid terminal output cursor")
+        );
         let start = self.end - self.bytes.len() as u64;
         let from = after.max(start);
         let data: Vec<_> = self
@@ -114,7 +119,7 @@ impl Output {
 fn size(size: TerminalSize) -> Result<PtySize> {
     ensure!(
         (2..=200).contains(&size.rows) && (20..=400).contains(&size.cols),
-        "terminal size must be 2–200 rows and 20–400 columns"
+        ApiError::invalid("terminal size must be 2–200 rows and 20–400 columns")
     );
     Ok(PtySize {
         rows: size.rows,
@@ -133,7 +138,7 @@ fn spawn(config: &Config, vm: &str, dimensions: TerminalSize) -> Result<Session>
     let child = pair
         .slave
         .spawn_command(command)
-        .context("cannot open VM shell")?;
+        .context(ApiError::unavailable("cannot open VM shell"))?;
     drop(pair.slave);
     let output = Arc::new(StdMutex::new(Output {
         bytes: VecDeque::new(),
@@ -204,20 +209,19 @@ fn spawn(config: &Config, vm: &str, dimensions: TerminalSize) -> Result<Session>
 pub(super) async fn create(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Json(request): Json<TerminalCreate>,
+    ApiJson(request): ApiJson<TerminalCreate>,
 ) -> ApiResult<TerminalSession> {
     size(request.size)?;
     let (vm, state) = service.resolve_vm(&id, &request.name).await?;
     if state != "running" {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "start the VM before opening its terminal".into(),
+        return Err(ApiError::conflict(
+            "start the VM before opening its terminal",
         ));
     }
     service.terminals.reap().await;
     let mut sessions = service.terminals.0.lock().await;
     if service.stop.is_cancelled() {
-        return Err(anyhow::anyhow!("Backend is shutting down.").into());
+        return Err(ApiError::unavailable("Backend is shutting down."));
     }
     let config = service.config.clone();
     let session = tokio::task::spawn_blocking(move || spawn(&config, &vm, request.size))
@@ -235,8 +239,9 @@ pub(super) struct Cursor {
 pub(super) async fn read(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Query(cursor): Query<Cursor>,
+    cursor: std::result::Result<Query<Cursor>, axum::extract::rejection::QueryRejection>,
 ) -> ApiResult<TerminalOutput> {
+    let Query(cursor) = cursor.map_err(ApiError::invalid)?;
     let session = service.terminals.get(&id).await?;
     let output = session.output.lock().unwrap().read(cursor.after)?;
     Ok(Json(output))
@@ -244,23 +249,22 @@ pub(super) async fn read(
 pub(super) async fn input(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Json(request): Json<TerminalInput>,
+    ApiJson(request): ApiJson<TerminalInput>,
 ) -> ApiResult<bool> {
     if request.data.len() > 4096 {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            "terminal input exceeds 4096 bytes".into(),
-        ));
+        return Err(ApiError::invalid("terminal input exceeds 4096 bytes"));
     }
     let dimensions = request.size.map(size).transpose()?;
     let session = service.terminals.get(&id).await?;
     tokio::task::spawn_blocking(move || -> Result<()> {
         ensure!(
             session.output.lock().unwrap().running,
-            "terminal process has exited"
+            ApiError::conflict("terminal process has exited")
         );
         let mut guard = session.io.lock().unwrap();
-        let io = guard.as_mut().context("terminal closed")?;
+        let io = guard
+            .as_mut()
+            .context(ApiError::conflict("terminal closed"))?;
         if let Some(dimensions) = dimensions {
             io.master.resize(dimensions)?;
         }

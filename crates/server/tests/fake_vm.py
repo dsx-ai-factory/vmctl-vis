@@ -18,7 +18,7 @@ if len(args) == 4 and args[:3] == ["stack", "validate", "-f"] and (args[3] == so
         time.sleep(float((root / "validation-delay").read_text()))
     if (root / "invalid").exists():
         print("fixture validation failed", file=sys.stderr)
-        sys.exit(1)
+        sys.exit(2)
     print(f"{source} is valid")
 elif args == ["image", "layers", "--", "fixture/app:latest"]:
     print("sha256:" + "a" * 64)

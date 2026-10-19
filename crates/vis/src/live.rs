@@ -8,7 +8,7 @@ use super::{
 };
 use eframe::egui::{self, RichText};
 use std::{collections::BTreeMap, sync::mpsc::Receiver};
-use vmctl_viz_api::{Action, Resource, Stack};
+use vmctl_viz_api::{Action, JobState, Resource, ResourceKind as ApiResourceKind, Stack};
 use vmctl_viz_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
 
 #[derive(Clone)]
@@ -24,19 +24,20 @@ pub(super) struct LiveResource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmctl_viz_api::ManifestStatus;
     #[test]
     fn runtime_names_map_to_declarations_and_stale_state_disables_actions() {
         let config = vmctl_viz_core::schema::from_yaml("version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: existing-lan\nvolumes:\n  data:\n    size: 1GiB\ndevices:\n  chip:\n    image: device\nvms:\n  app:\n    image: vm\n").unwrap();
         let doc = Document::new(config, ".".into());
         let resources = [
-            ("VM", "app", "running"),
-            ("Network", "existing-lan", "present"),
-            ("Device", "lab/chip", "ready"),
-            ("Volume", "lab/data", "ready"),
+            (ApiResourceKind::Vm, "app", "running"),
+            (ApiResourceKind::Network, "existing-lan", "present"),
+            (ApiResourceKind::Device, "lab/chip", "ready"),
+            (ApiResourceKind::Volume, "lab/data", "ready"),
         ]
         .into_iter()
         .map(|(kind, name, state)| Resource {
-            kind: kind.into(),
+            kind,
             name: name.into(),
             state: state.into(),
             detail: String::new(),
@@ -49,7 +50,7 @@ mod tests {
             name: "lab".into(),
             path: Some("/vm.yaml".into()),
             discovered: true,
-            manifest_status: "current".into(),
+            manifest_status: ManifestStatus::Current,
             manifest_error: None,
             revision: None,
             state: "running".into(),
@@ -114,7 +115,7 @@ impl State {
             && !snapshot.is_some_and(|s| {
                 s.stacks
                     .iter()
-                    .any(|s| s.job.as_ref().is_some_and(|j| j.state == "running"))
+                    .any(|s| s.job.as_ref().is_some_and(|j| j.state == JobState::Running))
             });
         let resources = stack
             .as_ref()
@@ -141,17 +142,23 @@ pub(super) fn map_resources(
         .into_iter()
         .map(|id| {
             let (kind, name) = match id.kind {
-                ResourceKind::Vm => ("VM", id.name.clone()),
-                ResourceKind::Device => ("Device", format!("{}/{}", stack.name, id.name)),
-                ResourceKind::Volume => ("Volume", format!("{}/{}", stack.name, id.name)),
+                ResourceKind::Vm => (ApiResourceKind::Vm, id.name.clone()),
+                ResourceKind::Device => (
+                    ApiResourceKind::Device,
+                    format!("{}/{}", stack.name, id.name),
+                ),
+                ResourceKind::Volume => (
+                    ApiResourceKind::Volume,
+                    format!("{}/{}", stack.name, id.name),
+                ),
                 ResourceKind::Network => (
-                    "Network",
+                    ApiResourceKind::Network,
                     doc.config.networks[&id.name]
                         .name
                         .clone()
                         .unwrap_or_else(|| id.name.clone()),
                 ),
-                ResourceKind::Image => ("Image", id.name.clone()),
+                ResourceKind::Image => (ApiResourceKind::Image, id.name.clone()),
             };
             let resource = stack
                 .resources
@@ -159,7 +166,7 @@ pub(super) fn map_resources(
                 .find(|r| r.kind == kind && r.name == name)
                 .cloned()
                 .unwrap_or_else(|| Resource {
-                    kind: kind.into(),
+                    kind,
                     name,
                     state: "unknown".into(),
                     detail: String::new(),
@@ -188,12 +195,12 @@ pub(super) fn map_resources(
         {
             continue;
         }
-        let kind = match resource.kind.as_str() {
-            "VM" => ResourceKind::Vm,
-            "Network" => ResourceKind::Network,
-            "Device" => ResourceKind::Device,
-            "Volume" => ResourceKind::Volume,
-            _ => continue,
+        let kind = match resource.kind {
+            ApiResourceKind::Vm => ResourceKind::Vm,
+            ApiResourceKind::Network => ResourceKind::Network,
+            ApiResourceKind::Device => ResourceKind::Device,
+            ApiResourceKind::Volume => ResourceKind::Volume,
+            ApiResourceKind::Image => continue,
         };
         // Keep runtime identity separate from local aliases, which can collide
         // with a different network's actual name.
@@ -553,14 +560,14 @@ impl EditorLive {
         }
         if let Some(job) = state.stack.as_ref().and_then(|s| s.job.as_ref()) {
             ui.horizontal(|ui| {
-                if job.state == "running" {
+                if job.state == JobState::Running {
                     ui.spinner();
                 }
                 ui.strong(format!(
                     "{} {} · {}",
                     job.action.label(),
                     job.resource.as_deref().unwrap_or("stack"),
-                    job.state
+                    job.state.label()
                 ));
             });
             egui::ScrollArea::both()

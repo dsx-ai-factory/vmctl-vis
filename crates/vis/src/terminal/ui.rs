@@ -388,7 +388,10 @@ impl Terminals {
         let available: Vec<_> = stack
             .into_iter()
             .flat_map(|s| &s.resources)
-            .filter(|vm| vm.kind == "VM" && !self.sessions.values().any(|s| s.name == vm.name))
+            .filter(|vm| {
+                vm.kind == vmctl_viz_api::ResourceKind::Vm
+                    && !self.sessions.values().any(|s| s.name == vm.name)
+            })
             .collect();
         if !available.is_empty() {
             if !self.sessions.is_empty() {
@@ -478,7 +481,7 @@ fn vm_menu(
     for vm in stack
         .into_iter()
         .flat_map(|s| &s.resources)
-        .filter(|r| r.kind == "VM")
+        .filter(|r| r.kind == vmctl_viz_api::ResourceKind::Vm)
     {
         if ui
             .add_enabled(

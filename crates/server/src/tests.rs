@@ -1,10 +1,194 @@
 use super::*;
 use axum::{
     body::{Body, to_bytes},
-    http::Request as HttpRequest,
+    http::{Request as HttpRequest, StatusCode},
 };
 use std::os::unix::fs::PermissionsExt;
 use tower::ServiceExt;
+
+fn assert_api_error(
+    response: (StatusCode, serde_json::Value),
+    status: StatusCode,
+    code: ErrorCode,
+) {
+    assert_eq!(response.0, status, "{}", response.1);
+    let error: ErrorResponse = serde_json::from_value(response.1).unwrap();
+    assert_eq!(error.code, code);
+    assert!(!error.error.is_empty());
+}
+
+#[tokio::test]
+async fn http_errors_distinguish_invalid_input_conflicts_missing_resources_and_outages() {
+    let f = Fixture::new().await;
+    let stack = f.service.stack(&id("lab")).await.unwrap();
+    let path = Path::new(stack.path.as_deref().unwrap());
+    let original = std::fs::read_to_string(path).unwrap();
+    let apply = format!("/api/stacks/{}/apply", stack.id);
+    let actions = format!("/api/stacks/{}/actions", stack.id);
+    let resources = format!("/api/stacks/{}/resources/actions", stack.id);
+    let valid = serde_json::json!({"yaml":original, "expected_revision":stack.revision});
+    assert_api_error(
+        f.api("POST", &apply, valid.clone(), false).await,
+        StatusCode::UNAUTHORIZED,
+        ErrorCode::Unauthorized,
+    );
+    for (body, status, code) in [
+        (
+            serde_json::json!({"yaml":"invalid: [", "expected_revision":stack.revision}),
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+        ),
+        (
+            serde_json::json!({"yaml":original, "expected_revision":"old"}),
+            StatusCode::CONFLICT,
+            ErrorCode::Conflict,
+        ),
+        (
+            serde_json::json!({"yaml":original.replace("name: lab", "name: other"), "expected_revision":stack.revision}),
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+        ),
+    ] {
+        assert_api_error(f.api("POST", &apply, body, true).await, status, code);
+    }
+    assert_api_error(
+        f.api(
+            "GET",
+            "/api/stacks/unknown/manifest",
+            serde_json::Value::Null,
+            true,
+        )
+        .await,
+        StatusCode::NOT_FOUND,
+        ErrorCode::NotFound,
+    );
+    assert_api_error(
+        f.api(
+            "GET",
+            "/api/terminals/unknown?after=bad",
+            serde_json::Value::Null,
+            true,
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+        ErrorCode::InvalidRequest,
+    );
+
+    let duplicate = f.dir.path().join("duplicate.yaml");
+    std::fs::write(&duplicate, &original).unwrap();
+    assert_api_error(
+        f.api(
+            "POST",
+            "/api/stacks",
+            serde_json::json!({"path":duplicate}),
+            true,
+        )
+        .await,
+        StatusCode::CONFLICT,
+        ErrorCode::Conflict,
+    );
+
+    // All operation routes share the atomic admission check, including Apply.
+    let requests = [
+        (&apply, valid.clone()),
+        (&actions, serde_json::json!({"action":"up"})),
+        (
+            &resources,
+            serde_json::json!({"name":"app", "action":"stop"}),
+        ),
+    ];
+    let permit = f.service.acquire_action().unwrap();
+    for (route, body) in &requests {
+        assert_api_error(
+            f.api("POST", route, body.clone(), true).await,
+            StatusCode::CONFLICT,
+            ErrorCode::Conflict,
+        );
+    }
+    drop(permit);
+    f.service.prepare_close();
+    for (route, body) in &requests {
+        assert_api_error(
+            f.api("POST", route, body.clone(), true).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            ErrorCode::Unavailable,
+        );
+    }
+    f.service.cancel_close();
+
+    std::fs::write(f.dir.path().join("invalid"), "").unwrap();
+    assert_api_error(
+        f.api("POST", &apply, valid.clone(), true).await,
+        StatusCode::BAD_REQUEST,
+        ErrorCode::InvalidRequest,
+    );
+    std::fs::remove_file(f.dir.path().join("invalid")).unwrap();
+
+    // Read the authoritative VM state at admission, rather than using the snapshot.
+    std::fs::write(f.dir.path().join("state"), "stopped").unwrap();
+    assert_api_error(
+        f.api(
+            "POST",
+            &resources,
+            serde_json::json!({"name":"app", "action":"stop"}),
+            true,
+        )
+        .await,
+        StatusCode::CONFLICT,
+        ErrorCode::Conflict,
+    );
+    assert_api_error(
+        f.api(
+            "POST",
+            &format!("/api/stacks/{}/terminals", stack.id),
+            serde_json::json!({"name":"app", "size":{"rows":24,"cols":80}}),
+            true,
+        )
+        .await,
+        StatusCode::CONFLICT,
+        ErrorCode::Conflict,
+    );
+    std::fs::remove_file(&f.service.config.vm_bin).unwrap();
+    assert_api_error(
+        f.api(
+            "POST",
+            &resources,
+            serde_json::json!({"name":"app", "action":"up"}),
+            true,
+        )
+        .await,
+        StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::Unavailable,
+    );
+    assert_api_error(
+        f.api("POST", &apply, valid, true).await,
+        StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::Unavailable,
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    assert!(!f.dir.path().join("actions").exists());
+    assert!(f.service.data.lock().await.jobs.is_empty());
+
+    std::fs::remove_file(path).unwrap();
+    assert_api_error(
+        f.api(
+            "GET",
+            &format!("/api/stacks/{}/manifest", stack.id),
+            serde_json::Value::Null,
+            true,
+        )
+        .await,
+        StatusCode::NOT_FOUND,
+        ErrorCode::NotFound,
+    );
+    f.service.request_shutdown();
+    assert_api_error(
+        f.api("GET", "/api/snapshot", serde_json::Value::Null, true)
+            .await,
+        StatusCode::SERVICE_UNAVAILABLE,
+        ErrorCode::Unavailable,
+    );
+}
 
 #[tokio::test]
 async fn external_manifest_edits_refresh_snapshots_without_running_actions() {
@@ -122,7 +306,7 @@ async fn apply_saves_the_current_model_and_restarts_using_the_original_host_path
         std::fs::metadata(path).unwrap().permissions().mode(),
         permissions
     );
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let actions: Vec<Vec<String>> = std::fs::read_to_string(f.dir.path().join("actions"))
         .unwrap()
         .lines()
@@ -235,7 +419,7 @@ async fn applying_a_registered_but_undeployed_model_does_not_try_to_stop_missing
     std::fs::write(f.dir.path().join("state"), "absent").unwrap();
     f.service.observe().await;
     let stack = f.service.stack(&id("lab")).await.unwrap();
-    assert_eq!(stack.manifest_status, "not applied");
+    assert_eq!(stack.manifest_status, ManifestStatus::NotApplied);
     f.service
         .start_with_draft(
             &stack.id,
@@ -247,7 +431,7 @@ async fn applying_a_registered_but_undeployed_model_does_not_try_to_stop_missing
         )
         .await
         .unwrap();
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let actions = std::fs::read_to_string(f.dir.path().join("actions")).unwrap();
     assert_eq!(actions.lines().count(), 1);
     assert_eq!(
@@ -275,7 +459,7 @@ async fn failed_restart_keeps_the_saved_model_and_does_not_run_up_after_failed_s
         )
         .await
         .unwrap();
-    assert_eq!(f.finish().await.state, "failed");
+    assert_eq!(f.finish().await.state, JobState::Failed);
     assert_eq!(document(path).unwrap().config, config);
     assert_eq!(
         std::fs::read_to_string(f.dir.path().join("actions"))
@@ -299,7 +483,7 @@ async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
                 true,
             )
             .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
     assert!(!f.dir.path().join("actions").exists());
     let (status, _) = f
@@ -313,7 +497,7 @@ async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
     assert_eq!(status, StatusCode::OK);
     let job = f.finish().await;
     assert_eq!(job.resource.as_deref(), Some("app"));
-    assert_eq!(job.state, "succeeded");
+    assert_eq!(job.state, JobState::Succeeded);
     assert_eq!(
         std::fs::read_to_string(f.dir.path().join("state")).unwrap(),
         "stopped"
@@ -327,7 +511,7 @@ async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let (status, _) = f
         .api(
             "POST",
@@ -337,7 +521,7 @@ async fn resource_down_preserves_disk_and_restart_targets_only_member_vm() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let actions: Vec<Vec<String>> = std::fs::read_to_string(f.dir.path().join("actions"))
         .unwrap()
         .lines()
@@ -372,7 +556,7 @@ async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_cl
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::NOT_FOUND
     );
     let (status, session) = f.api("POST", &route, body, true).await;
     assert_eq!(status, StatusCode::OK, "{session}");
@@ -451,7 +635,7 @@ async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_cl
         f.api("GET", &terminal, serde_json::Value::Null, true)
             .await
             .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::NOT_FOUND
     );
     #[cfg(target_os = "linux")]
     assert!(
@@ -531,7 +715,7 @@ async fn terminals_support_many_simultaneous_shells_with_independent_io_and_clos
             f.api("GET", terminal, serde_json::Value::Null, true)
                 .await
                 .0,
-            StatusCode::BAD_REQUEST
+            StatusCode::NOT_FOUND
         );
     }
     assert!(!f.dir.path().join("actions").exists());
@@ -563,12 +747,12 @@ async fn closing_freezes_new_actions_waits_for_admitted_work_and_can_be_cancelle
     f.service.start(&id("lab"), Action::Restart).await.unwrap();
     assert!(f.service.prepare_close());
     assert!(f.service.start(&id("lab"), Action::Down).await.is_err());
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     assert!(!f.service.prepare_close());
     assert!(f.service.start(&id("lab"), Action::Down).await.is_err());
     f.service.cancel_close();
     f.service.start(&id("lab"), Action::Stop).await.unwrap();
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     f.service.shutdown().await.unwrap();
     f.service.cancel_close();
     assert!(f.service.start(&id("lab"), Action::Up).await.is_err());
@@ -610,7 +794,7 @@ async fn shutdown_reaps_stubborn_cli_and_shell_without_rolling_back_vm_changes()
     f.service.shutdown().await.unwrap();
     assert_reaped(pids);
     let job = f.finish().await;
-    assert_eq!(job.state, "interrupted");
+    assert_eq!(job.state, JobState::Interrupted);
     assert!(job.output.contains("completed VM changes remain"));
     assert_eq!(
         std::fs::read_to_string(f.dir.path().join("state")).unwrap(),
@@ -677,6 +861,11 @@ impl Fixture {
         })
         .unwrap();
         service.observe().await;
+        let warnings = service.data.lock().await.snapshot.warnings.clone();
+        assert!(
+            warnings.is_empty(),
+            "fixture observation failed: {warnings:?}"
+        );
         Self { dir, service }
     }
 
@@ -715,7 +904,7 @@ impl Fixture {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 if let Some(job) = self.service.data.lock().await.jobs.get(&id("lab")).cloned()
-                    && job.state != "running"
+                    && job.state.is_finished()
                 {
                     return job;
                 }
@@ -736,7 +925,7 @@ async fn reads_and_operations_use_vmctl_defaults() {
         "running"
     );
     f.service.start(&id("lab"), Action::Restart).await.unwrap();
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let invocations = std::fs::read_to_string(f.dir.path().join("invocations")).unwrap();
     let invocations: Vec<Vec<String>> = invocations
         .lines()
@@ -802,7 +991,7 @@ async fn authenticated_api_rejects_unknown_actions_and_cross_origin_calls() {
         )
         .await
         .0,
-        StatusCode::UNPROCESSABLE_ENTITY
+        StatusCode::BAD_REQUEST
     );
     assert_eq!(
         f.api("POST", &route, serde_json::json!({"action":"up"}), false)
@@ -847,7 +1036,7 @@ async fn restart_serializes_streams_and_preserves_literal_path_arguments() {
     let output = f.service.data.lock().await.jobs[&id("lab")].output.clone();
     assert!(output.contains("begin stop"));
     let job = f.finish().await;
-    assert_eq!(job.state, "succeeded");
+    assert_eq!(job.state, JobState::Succeeded);
     let actions = std::fs::read_to_string(f.dir.path().join("actions")).unwrap();
     let actions: Vec<Vec<String>> = actions
         .lines()
@@ -869,7 +1058,7 @@ async fn failed_stop_aborts_restart_and_timeout_releases_lock() {
     std::fs::write(f.dir.path().join("fail"), "stop").unwrap();
     f.service.start(&id("lab"), Action::Restart).await.unwrap();
     let job = f.finish().await;
-    assert_eq!(job.state, "failed");
+    assert_eq!(job.state, JobState::Failed);
     assert!(job.output.contains("fixture stop failed"));
     assert_eq!(
         std::fs::read_to_string(f.dir.path().join("actions"))
@@ -902,7 +1091,7 @@ async fn missing_manifest_still_shows_owned_resources_and_supports_named_down() 
     assert_eq!(stack.resources.len(), 4);
     assert!(f.service.start(&id("lab"), Action::Up).await.is_err());
     f.service.start(&id("lab"), Action::Down).await.unwrap();
-    assert_eq!(f.finish().await.state, "succeeded");
+    assert_eq!(f.finish().await.state, JobState::Succeeded);
     let line = std::fs::read_to_string(f.dir.path().join("actions")).unwrap();
     assert_eq!(
         serde_json::from_str::<Vec<String>>(line.trim()).unwrap(),
@@ -954,7 +1143,7 @@ async fn stack_capture_requires_auth_collects_all_links_and_closes_workers() {
         )
         .await
         .0,
-        StatusCode::BAD_REQUEST
+        StatusCode::NOT_FOUND
     );
     let (status, capture) = f.api("POST", &route, serde_json::json!({}), true).await;
     assert_eq!(status, StatusCode::OK, "{capture}");
@@ -1023,6 +1212,6 @@ async fn stack_capture_requires_auth_collects_all_links_and_closes_workers() {
     .unwrap();
     assert_eq!(
         f.api("GET", &route, serde_json::Value::Null, true).await.0,
-        StatusCode::BAD_REQUEST
+        StatusCode::NOT_FOUND
     );
 }

@@ -1,5 +1,6 @@
 //! Local host service for the shared launcher UI.
 mod apply;
+mod error;
 mod network;
 mod observe;
 mod prepare;
@@ -10,11 +11,12 @@ use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path as ApiPath, Request, State},
-    http::{HeaderValue, Method, StatusCode, header},
+    http::{HeaderValue, Method, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use error::{ApiError, ApiJson};
 pub use shutdown::ShutdownSignals;
 use std::{
     collections::BTreeMap,
@@ -96,10 +98,13 @@ fn id(name: &str) -> String {
 }
 fn document(path: &Path) -> Result<Document> {
     ensure!(
-        std::fs::metadata(path)?.len() <= 16 * 1024 * 1024,
-        "manifest exceeds 16 MiB"
+        std::fs::metadata(path)
+            .map_err(|e| ApiError::manifest(e.into()))?
+            .len()
+            <= 16 * 1024 * 1024,
+        ApiError::invalid("manifest exceeds 16 MiB")
     );
-    Document::load(path)
+    Document::load(path).map_err(|e| ApiError::manifest(e).into())
 }
 
 impl Service {
@@ -205,15 +210,17 @@ impl Service {
         let name = doc.name();
         ensure!(
             !name.is_empty() && !name.starts_with('-'),
-            "invalid stack name"
+            ApiError::invalid("invalid stack name")
         );
         let path = doc.source.context("manifest has no source")?;
         let mut data = self.data.lock().await;
         if let Some(existing) = data.paths.get(&name) {
             ensure!(
                 existing == &path,
-                "stack {name} is already registered from {}; use a distinct stack name",
-                existing.display()
+                ApiError::conflict(format!(
+                    "stack {name} is already registered from {}; use a distinct stack name",
+                    existing.display()
+                ))
             );
         }
         if let Some(existing) = data
@@ -225,7 +232,9 @@ impl Service {
         {
             ensure!(
                 Path::new(source) == path,
-                "existing deployment {name} uses {source}; register that manifest to manage it"
+                ApiError::conflict(format!(
+                    "existing deployment {name} uses {source}; register that manifest to manage it"
+                ))
             );
         }
         data.paths.insert(name.clone(), path);
@@ -237,6 +246,7 @@ impl Service {
     async fn read(&self, args: &[&str]) -> Result<String> {
         self.command(args, None, None, self.config.read_timeout)
             .await
+            .context(ApiError::unavailable("vmctl observation unavailable"))
     }
 
     async fn observe(&self) {
@@ -331,14 +341,13 @@ impl Service {
                 revision: doc.map(|doc| vmctl_viz_core::comparison::revision(&doc.config)),
                 manifest_status: deployments
                     .get(&name)
-                    .map(|d| d.manifest_status.clone())
+                    .map(|d| d.manifest_status)
                     .unwrap_or_else(|| {
                         if discovery_available {
-                            "not applied"
+                            ManifestStatus::NotApplied
                         } else {
-                            "unknown"
+                            ManifestStatus::Unknown
                         }
-                        .into()
                     }),
                 state: if warnings.is_empty() {
                     observe::stack_state(&resources)
@@ -371,7 +380,7 @@ impl Service {
             .iter()
             .find(|s| s.id == stack_id)
             .cloned()
-            .context("stack not found; refresh the library")
+            .ok_or_else(|| ApiError::not_found("stack not found; refresh the library").into())
     }
 
     async fn start(self: &Arc<Self>, stack_id: &str, action: Action) -> Result<Job> {
@@ -391,13 +400,12 @@ impl Service {
         // Re-read identity at the operation boundary; external edits cannot
         // silently make a displayed stack operate on another deployment.
         if action != Action::Down {
-            let doc = document(
-                path.as_deref()
-                    .context("this operation needs the original manifest")?,
-            )?;
+            let doc = document(path.as_deref().context(ApiError::conflict(
+                "this operation needs the original manifest",
+            ))?)?;
             ensure!(
                 doc.name() == stack.name,
-                "manifest stack name has changed; refresh before operating"
+                ApiError::conflict("manifest stack name has changed; refresh before operating")
             );
             // Keep a connected deployment in the library after it is taken down.
             self.register(path.as_deref().context("manifest path is unavailable")?)
@@ -415,7 +423,7 @@ impl Service {
         let job = Job {
             action,
             resource: None,
-            state: "running".into(),
+            state: JobState::Running,
             started_at: now(),
             finished_at: None,
             output: String::new(),
@@ -433,14 +441,13 @@ impl Service {
             if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
                 job.finished_at = Some(now());
                 match result {
-                    Ok(()) => job.state = "succeeded".into(),
+                    Ok(()) => job.state = JobState::Succeeded,
                     Err(error) => {
                         job.state = if service.stop.is_cancelled() {
-                            "interrupted"
+                            JobState::Interrupted
                         } else {
-                            "failed"
-                        }
-                        .into();
+                            JobState::Failed
+                        };
                         append(&mut job.output, &format!("\n{error:#}\n"));
                     }
                 }
@@ -457,16 +464,21 @@ impl Service {
         let machines = observe::json_list(
             &self.read(&["ps", "--format", "json"]).await?,
             Some("machines"),
-        )?;
+        )
+        .context(ApiError::unavailable("VM inventory unavailable"))?;
         let vm = machines
             .iter()
             .find(|v| v["stack"] == stack.name && v["name"] == name)
-            .context("VM is not an existing member of this stack; use stack Up to provision it")?;
+            .context(ApiError::not_found(
+                "VM is not an existing member of this stack; use stack Up to provision it",
+            ))?;
         let id = vm["id"]
             .as_str()
             .filter(|s| !s.is_empty() && !s.starts_with('-'))
-            .context("VM inventory omitted a usable ID")?;
-        let state = vm["state"].as_str().context("VM inventory omitted state")?;
+            .context(ApiError::unavailable("VM inventory omitted a usable ID"))?;
+        let state = vm["state"]
+            .as_str()
+            .context(ApiError::unavailable("VM inventory omitted state"))?;
         Ok((id.into(), state.into()))
     }
 
@@ -479,7 +491,7 @@ impl Service {
         let permit = self.acquire_action()?;
         let (vm, state) = self.resolve_vm(stack_id, &request.name).await?;
         let resource = Resource {
-            kind: "VM".into(),
+            kind: ResourceKind::Vm,
             name: request.name.clone(),
             state,
             detail: String::new(),
@@ -488,13 +500,15 @@ impl Service {
         };
         ensure!(
             resource.supports(request.action),
-            "operation is unavailable while VM is {}",
-            resource.state
+            ApiError::conflict(format!(
+                "operation is unavailable while VM is {}",
+                resource.state
+            ))
         );
         let job = Job {
             action: request.action,
             resource: Some(request.name),
-            state: "running".into(),
+            state: JobState::Running,
             started_at: now(),
             finished_at: None,
             output: String::new(),
@@ -533,14 +547,13 @@ impl Service {
             if let Some(job) = service.data.lock().await.jobs.get_mut(&stack_id) {
                 job.finished_at = Some(now());
                 match result {
-                    Ok(()) => job.state = "succeeded".into(),
+                    Ok(()) => job.state = JobState::Succeeded,
                     Err(error) => {
                         job.state = if service.stop.is_cancelled() {
-                            "interrupted"
+                            JobState::Interrupted
                         } else {
-                            "failed"
-                        }
-                        .into();
+                            JobState::Failed
+                        };
                         append(&mut job.output, &format!("\n{error:#}\n"));
                     }
                 }
@@ -566,7 +579,7 @@ impl Service {
         let steps: &[&str] = match action {
             Action::Up => &["up"],
             Action::Stop => &["stop"],
-            Action::Restart if stack.manifest_status == "not applied" => &["up"],
+            Action::Restart if stack.manifest_status == ManifestStatus::NotApplied => &["up"],
             Action::Restart => &["stop", "up"],
             Action::Down => &["down"],
         };
@@ -646,7 +659,10 @@ impl Service {
         // admitted command. Waiting for desktop close still permits reads and
         // the remaining steps of the already-admitted operation.
         let _tracked = self.tasks.token();
-        ensure!(!self.stop.is_cancelled(), shutdown::INTERRUPTED);
+        ensure!(
+            !self.stop.is_cancelled(),
+            ApiError::unavailable(shutdown::INTERRUPTED)
+        );
         let mut command = Command::new(&self.config.vm_bin);
         command
             .args(args)
@@ -659,9 +675,9 @@ impl Service {
         if let Some(cwd) = cwd {
             command.current_dir(cwd);
         }
-        let mut child = command
-            .spawn()
-            .with_context(|| format!("cannot run {}", self.config.vm_bin.display()))?;
+        let mut child = command.spawn().with_context(|| {
+            ApiError::unavailable(format!("cannot run {}", self.config.vm_bin.display()))
+        })?;
         let stdout = child.stdout.take().context("stdout unavailable")?;
         let stderr = child.stderr.take().context("stderr unavailable")?;
         let result = tokio::select! {
@@ -691,15 +707,15 @@ impl Service {
             }
             Some(Err(_)) => {
                 shutdown::stop_child(&mut child).await?;
-                bail!(
+                bail!(ApiError::unavailable(format!(
                     "vm {} exceeded {} seconds; inspect live state before retrying (changes are not rolled back)",
                     args.join(" "),
                     deadline.as_secs()
-                )
+                )))
             }
             None => {
                 shutdown::stop_child(&mut child).await?;
-                bail!(shutdown::INTERRUPTED)
+                bail!(ApiError::unavailable(shutdown::INTERRUPTED))
             }
         }
     }
@@ -717,17 +733,6 @@ fn append(output: &mut String, text: &str) {
 }
 
 type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
-struct ApiError(StatusCode, String);
-impl From<anyhow::Error> for ApiError {
-    fn from(e: anyhow::Error) -> Self {
-        Self(StatusCode::BAD_REQUEST, format!("{e:#}"))
-    }
-}
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (self.0, Json(ErrorResponse { error: self.1 })).into_response()
-    }
-}
 async fn authenticate(
     State(service): State<Arc<Service>>,
     request: Request,
@@ -741,18 +746,14 @@ async fn authenticate(
         .and_then(|v| v.to_str().ok())
         != Some(expected.as_str())
     {
-        return ApiError(
-            StatusCode::UNAUTHORIZED,
-            "Enter the connection token printed by the launcher service.".into(),
+        return ApiError::new(
+            ErrorCode::Unauthorized,
+            "Enter the connection token printed by the launcher service.",
         )
         .into_response();
     }
     if service.stop.is_cancelled() {
-        return ApiError(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Backend is shutting down.".into(),
-        )
-        .into_response();
+        return ApiError::unavailable("Backend is shutting down.").into_response();
     }
     next.run(request).await
 }
@@ -767,7 +768,7 @@ async fn snapshot(State(service): State<Arc<Service>>) -> Json<Snapshot> {
 }
 async fn register(
     State(service): State<Arc<Service>>,
-    Json(request): Json<RegisterRequest>,
+    ApiJson(request): ApiJson<RegisterRequest>,
 ) -> ApiResult<RegisterResponse> {
     let id = service.register(Path::new(&request.path)).await?;
     Ok(Json(RegisterResponse { id }))
@@ -777,31 +778,27 @@ async fn manifest(
     ApiPath(id): ApiPath<String>,
 ) -> ApiResult<Manifest> {
     let stack = service.stack(&id).await?;
-    let path = stack.path.context("stack has no recorded manifest")?;
+    let path = stack
+        .path
+        .context(ApiError::not_found("stack has no recorded manifest"))?;
     document(Path::new(&path))?;
     Ok(Json(Manifest {
-        yaml: std::fs::read_to_string(&path).map_err(anyhow::Error::from)?,
+        yaml: std::fs::read_to_string(&path).map_err(|e| ApiError::manifest(e.into()))?,
         path,
     }))
 }
 async fn action(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Json(request): Json<ActionRequest>,
+    ApiJson(request): ApiJson<ActionRequest>,
 ) -> ApiResult<Job> {
-    if service.actions.available_permits() == 0 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Another stack operation is running.".into(),
-        ));
-    }
     Ok(Json(service.start(&id, request.action).await?))
 }
 
 async fn apply(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Json(request): Json<ApplyRequest>,
+    ApiJson(request): ApiJson<ApplyRequest>,
 ) -> ApiResult<Job> {
     Ok(Json(
         service
@@ -813,14 +810,8 @@ async fn apply(
 async fn resource_action(
     State(service): State<Arc<Service>>,
     ApiPath(id): ApiPath<String>,
-    Json(request): Json<ResourceActionRequest>,
+    ApiJson(request): ApiJson<ResourceActionRequest>,
 ) -> ApiResult<Job> {
-    if service.actions.available_permits() == 0 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Another stack operation is running.".into(),
-        ));
-    }
     Ok(Json(service.start_resource(&id, request).await?))
 }
 

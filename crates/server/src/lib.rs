@@ -869,7 +869,8 @@ impl Drop for Embedded {
     }
 }
 
-#[cfg(test)]
+// These service fixtures execute Unix shell/Python helpers and exercise PTYs.
+#[cfg(all(test, unix))]
 mod tests;
 
 /// Internal subprocess entry point, shared by the desktop and standalone backend.

@@ -177,6 +177,7 @@ async fn worker_reports_missing_dependency_without_claiming_capture() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn capture_reconfigures_when_members_or_namespaces_change() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
@@ -302,6 +303,7 @@ async fn guest_records_preserve_connection_direction_and_use_backend_clock() {
 }
 
 #[tokio::test]
+#[cfg(unix)]
 async fn guest_packet_failure_falls_back_to_counters_with_explicit_reason() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();

@@ -493,10 +493,10 @@ impl eframe::App for App {
                 .send_viewport_cmd(egui::ViewportCommand::Title(title));
         }
         #[cfg(target_arch = "wasm32")]
-        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-            if document.title() != title {
-                document.set_title(&title);
-            }
+        if let Some(document) = web_sys::window().and_then(|window| window.document())
+            && document.title() != title
+        {
+            document.set_title(&title);
         }
         self.sync_workspace();
         if let Some(result) = self.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {

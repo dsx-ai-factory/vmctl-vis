@@ -99,11 +99,13 @@ mod tests {
     #[tokio::test]
     async fn watches_writes_replacements_and_recreation_without_read_feedback() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("vm.yaml");
+        // Match Document::load, including macOS's /var -> /private/var alias.
+        let directory = dir.path().canonicalize().unwrap();
+        let path = directory.join("vm.yaml");
         std::fs::write(&path, "original").unwrap();
         let mut watcher = Manifests::new();
         watcher.sync(std::iter::once(path.clone()));
-        assert!(watcher.directories.contains(dir.path()));
+        assert!(watcher.directories.contains(&directory));
         for change in ["write", "rename", "remove", "recreate"] {
             match change {
                 "write" | "recreate" => std::fs::write(&path, change).unwrap(),

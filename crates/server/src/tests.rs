@@ -619,6 +619,7 @@ async fn terminal_requires_auth_and_membership_and_supports_pty_io_resize_and_cl
         StatusCode::OK
     );
     wait_text(&f, &terminal, "^C").await;
+    #[cfg(target_os = "linux")]
     let pid = std::fs::read_to_string(f.dir.path().join("shell-pid")).unwrap();
     assert_eq!(
         f.api(
@@ -726,6 +727,7 @@ struct Fixture {
     service: Arc<Service>,
 }
 
+#[cfg(target_os = "linux")]
 async fn fixture_pid(f: &Fixture, file: &str) -> u32 {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -758,6 +760,7 @@ async fn closing_freezes_new_actions_waits_for_admitted_work_and_can_be_cancelle
     assert!(f.service.start(&id("lab"), Action::Up).await.is_err());
 }
 
+#[cfg(target_os = "linux")]
 async fn start_shutdown_fixture(f: &Fixture) -> (u32, u32) {
     let (status, _) = f
         .api(
@@ -843,7 +846,8 @@ impl Fixture {
     }
 
     async fn with_poll_interval(poll_interval: Duration) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        // vmctl records canonical host paths; macOS's temp root can be a symlink.
+        let dir = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
         let manifest = dir.path().join("space ; literal.yaml");
         std::fs::write(&manifest, "version: '0.6'\nname: lab\nnetworks:\n  lan: {}\ndevices:\n  chip:\n    image: fixture/chip:latest\nvolumes:\n  data:\n    size: 1GiB\nvms:\n  app:\n    image: fixture/app:latest\n").unwrap();
         // A real subprocess with the same CLI contract, but no VM side effects.

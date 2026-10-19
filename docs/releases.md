@@ -2,7 +2,7 @@
 
 GitHub Actions runs formatting, workflow lint, Python tests, example validation,
 Clippy with warnings denied, Rust tests, and optimized native/browser builds on
-pushes and pull requests. The six native jobs run on the corresponding OS and
+pushes to `main` and pull requests. The six native jobs run on the corresponding OS and
 CPU, including ARM64. Each job extracts and smoke-tests its release ZIP, including
 the browser launcher and its static assets, before uploading it as a CI artifact.
 The browser job also exercises file imports, YAML/JSON/diagram downloads, invalid

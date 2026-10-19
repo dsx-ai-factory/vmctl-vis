@@ -240,10 +240,7 @@ fn presence_actions(
     }
     let present = value.get(key).is_some_and(|v| !v.is_null());
     if !present {
-        let set = ui
-            .small_button("Set")
-            .on_hover_text("Set an explicit value")
-            .clicked();
+        let set = ui.small_button("Set").clicked();
         ui.label(RichText::new("Default").small().weak());
         if set {
             value[key] = seed(field, root);
@@ -252,13 +249,7 @@ fn presence_actions(
     }
     let mut changed = false;
     ui.menu_button("...", |ui| {
-        if ui
-            .button("Use default (unset)")
-            .on_hover_text(
-                "Remove this explicit value from the document and use the vmctl default.",
-            )
-            .clicked()
-        {
+        if ui.button("Use default (unset)").clicked() {
             if let Some(map) = value.as_object_mut() {
                 map.remove(key);
                 changed = true;
@@ -687,12 +678,6 @@ fn edit(
                     ui.push_id(key, |ui| {
                         let colors = Palette::of(ui);
                         let label = field_label(key);
-                        let description = field
-                            .get("description")
-                            .or_else(|| resolve(field, root).get("description"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        let tooltip = format!("{key}\n{description}");
                         if !structured_value(field, root, value.get(key)) {
                             ui.horizontal(|ui| {
                                 let label_width = (ui.available_width() * 0.34).clamp(90.0, 128.0);
@@ -702,7 +687,7 @@ fn edit(
                                     |ui| {
                                         ui.set_min_width(label_width);
                                         ui.add(egui::Label::new(&label).truncate())
-                                            .on_hover_text(tooltip.trim());
+                                            .on_hover_text(key);
                                     },
                                 );
                                 ui.with_layout(
@@ -777,7 +762,7 @@ fn edit(
                                             .color(colors.text),
                                         true,
                                     )
-                                    .on_hover_text(tooltip.trim())
+                                    .on_hover_text(key)
                                     .clicked()
                                     {
                                         disclosure.toggle(ui);

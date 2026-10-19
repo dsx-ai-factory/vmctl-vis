@@ -245,7 +245,6 @@ impl Graph {
         self.traffic_lines
             .retain(|_, line| line.bytes > 0. || line.opacity > 0.001);
         let colors = Palette::of(ui);
-        let mut drawn = false;
         let mut hover: Option<(f32, Vec<String>)> = None;
         for (key, line) in &mut self.traffic_lines {
             if line.focus != self.focused
@@ -291,7 +290,6 @@ impl Graph {
                 view.zoom,
                 p.clip_rect(),
             )));
-            drawn = true;
             if let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
                 && p.clip_rect().contains(pointer)
             {
@@ -304,14 +302,16 @@ impl Graph {
                         .as_ref()
                         .is_none_or(|(previous, _)| distance < *previous)
                 {
-                    let label = key.vni.map_or_else(|| "untagged".into(), |vni| {
-                        if key.related {
-                            format!("Related to VNI {vni} · inferred from connection · no on-packet VNI")
-                        } else {
-                            format!("VNI {vni}")
-                        }
-                    });
-                    let retired = edge.is_none();
+                    let label = key.vni.map_or_else(
+                        || "untagged".into(),
+                        |vni| {
+                            if key.related {
+                                format!("Related VNI {vni}")
+                            } else {
+                                format!("VNI {vni}")
+                            }
+                        },
+                    );
                     hover = Some((
                         distance,
                         vec![
@@ -321,15 +321,6 @@ impl Graph {
                                 Direction::Inbound => format!("{} → {}", line.network, line.vm),
                             },
                             format!("{} · {:.0} packets/s", byte_rate(line.bytes), line.packets),
-                            "Measured attachment traffic · native host links use guest NIC counters · no end-to-end route is inferred".into(),
-                            if retired {
-                                "Removed attachment · recent traffic"
-                            } else if line.bytes == 0. {
-                                "Recent traffic · fading"
-                            } else {
-                                "Pulses show throughput and direction · speed is not latency"
-                            }
-                            .into(),
                         ],
                     ));
                 }
@@ -347,15 +338,6 @@ impl Graph {
                     ui.label(line);
                 }
             });
-        }
-        if drawn {
-            let color_key = match self.traffic_color_mode {
-                TrafficColorMode::Network => "network",
-                TrafficColorMode::Vni => "VNI (including related when enabled) · unassigned = gray",
-            };
-            p.text(p.clip_rect().left_top() + vec2(12., 12.), Align2::LEFT_TOP,
-                format!("Observed traffic · pulses show direction and throughput · color = {color_key} · hover for rate / VNI"),
-                FontId::proportional(11.), colors.muted);
         }
         if !self.traffic_lines.is_empty() {
             ui.ctx()

@@ -145,7 +145,7 @@ impl Workspace {
         }
         if self.dock.iter_all_tabs().next().is_none() {
             ui.centered_and_justified(|ui| {
-                ui.label("Open a panel from the View menu, or choose Reset layout.");
+                ui.label("No panels open");
             });
             return;
         }
@@ -206,9 +206,6 @@ impl<F: FnMut(&mut egui::Ui, &Panel)> TabViewer for Viewer<'_, F> {
         [false, false]
     }
     fn on_tab_button(&mut self, tab: &mut Panel, response: &egui::Response) {
-        response.clone().on_hover_text(
-            "Drag to dock or split · Double-click to maximize · Close hides the panel",
-        );
         if response.double_clicked() {
             *self.maximized = Some(tab.clone());
         }

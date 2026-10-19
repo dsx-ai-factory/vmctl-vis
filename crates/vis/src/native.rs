@@ -89,15 +89,20 @@ impl App {
         let busy = (self.lifecycle.prepare_close)();
         let dirty = self.doc.dirty();
         egui::Modal::new(egui::Id::new("close_app")).show(ctx, |ui| {
-            ui.heading(if self.waiting_for_operation { "Waiting for the operation to finish" }
-                else if busy { "An operation is still running" }
-                else if dirty { "Unexported changes" } else { "Close application" });
+            ui.heading(if self.waiting_for_operation {
+                "Waiting for the operation to finish"
+            } else if busy {
+                "An operation is still running"
+            } else if dirty {
+                "Unexported changes"
+            } else {
+                "Close application"
+            });
             if dirty {
                 ui.label("Export your stack before closing to keep your edits.");
             }
             if busy {
-                ui.label("Closing interrupts the operation. Completed VM changes remain; inspect live state before retrying.");
-                ui.label("Deployed VMs are left running. New operations are paused while closing.");
+                ui.label("Closing interrupts the operation. VMs stay running.");
             }
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Keep editing").clicked() {
@@ -105,9 +110,16 @@ impl App {
                     self.waiting_for_operation = false;
                     (self.lifecycle.cancel_close)();
                 }
-                if busy && !self.waiting_for_operation && ui.button(if dirty {
-                    "Discard edits, wait and close"
-                } else { "Wait and close" }).clicked() {
+                if busy
+                    && !self.waiting_for_operation
+                    && ui
+                        .button(if dirty {
+                            "Discard edits, wait and close"
+                        } else {
+                            "Wait and close"
+                        })
+                        .clicked()
+                {
                     self.waiting_for_operation = true;
                 }
                 let label = match (busy, dirty) {

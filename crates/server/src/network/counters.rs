@@ -192,9 +192,8 @@ pub(super) async fn collect(
             match result {
                 Ok(current) => {
                     out.links[index].state = "capturing".into();
-                    out.links[index].detail = format!(
-                        "Measured guest NIC counters · no packet/VNI attribution · packet capture unavailable: {packet_error}"
-                    );
+                    out.links[index].detail =
+                        format!("Guest NIC counters · packet capture unavailable: {packet_error}");
                     if let Some(previous) = previous {
                         ingest(&mut out, &target, index, current, previous, now_ms());
                     }

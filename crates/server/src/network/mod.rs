@@ -491,10 +491,11 @@ async fn records(
         let mut output = output.lock().unwrap();
         output.links[index].state = "capturing".into();
         output.links[index].detail = if target.guest {
-            "Guest NIC packet observations · MAC matched to native binding · arrival timestamps · offloads may combine packets · capture loss not measured"
+            "Guest NIC packets"
         } else {
-            "Attachment observations · both ends counted separately · payloads discarded · capture loss not measured"
-        }.into();
+            "Attachment packets"
+        }
+        .into();
     }
     loop {
         let mut record = [0; 16];

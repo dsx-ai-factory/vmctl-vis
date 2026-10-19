@@ -345,9 +345,6 @@ impl Network {
                     self.snapshot.is_some(),
                     egui::Button::new(if paused { "Resume log" } else { "Pause log" }),
                 )
-                .on_hover_text(
-                    "Freeze the table for inspection. Capture and graph animation continue.",
-                )
                 .clicked()
             {
                 self.frozen = if paused { None } else { self.snapshot.clone() };
@@ -400,57 +397,128 @@ impl Network {
                         }
                     },
                 );
-            } else {
-                ui.weak("Entire stack").on_hover_text(
-                    "Captures attachment packets and native NIC counters across the entire stack.",
-                );
             }
         });
         if !self.error.is_empty() {
             ui.colored_label(colors.red, &self.error);
         }
         if stack.is_none() {
-            ui.weak("Open a live stack to capture traffic on its backend host.");
+            ui.weak("No stack connected");
         }
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.filter.search).desired_width(200.).hint_text("Search VM, IP, port, VNI…"))
-                .on_hover_text("Space-separated terms must all match. Searches inner and outer addresses, MACs, VM names, ports, protocol, network, and VNI.");
-            let networks: BTreeSet<_> = self.snapshot.as_ref().into_iter().flat_map(|s| s.links.iter().map(|l| l.network.clone())).collect();
-            egui::ComboBox::from_id_salt("traffic_network_filter").selected_text(if self.filter.network.is_empty() { "All networks" } else { &self.filter.network }).width(125.).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.filter.network, String::new(), "All networks");
-                for n in networks { ui.selectable_value(&mut self.filter.network, n.clone(), n); }
-            });
-            let protocols: BTreeSet<_> = self.snapshot.as_ref().into_iter().flat_map(|s| s.flows.iter().map(|f| f.protocol.clone())).collect();
-            egui::ComboBox::from_id_salt("traffic_protocol_filter").selected_text(if self.filter.protocol.is_empty() { "All protocols" } else { &self.filter.protocol }).width(100.).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.filter.protocol, String::new(), "All protocols");
-                for n in protocols { ui.selectable_value(&mut self.filter.protocol, n.clone(), n); }
-            });
-            ui.add(egui::TextEdit::singleline(&mut self.filter.vni).desired_width(70.).hint_text("VNI"));
-            ui.checkbox(&mut self.filter.include_related, "Include related traffic")
-                .on_hover_text("Include plain TCP/UDP traffic with the same IPs and ports, in either direction, within 2 seconds of a captured VXLAN flow. Requires a single matching VNI across all retained traffic. Associations are inferred; overlapping tenants, NAT, separate connections, and NIC counters may remain unassigned.");
-            if ui.small_button("Reset filters").clicked() { self.filter = Filter::default(); }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.filter.search)
+                    .desired_width(200.)
+                    .hint_text("Search VM, IP, port, VNI…"),
+            );
+            let networks: BTreeSet<_> = self
+                .snapshot
+                .as_ref()
+                .into_iter()
+                .flat_map(|s| s.links.iter().map(|l| l.network.clone()))
+                .collect();
+            egui::ComboBox::from_id_salt("traffic_network_filter")
+                .selected_text(if self.filter.network.is_empty() {
+                    "All networks"
+                } else {
+                    &self.filter.network
+                })
+                .width(125.)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.filter.network, String::new(), "All networks");
+                    for n in networks {
+                        ui.selectable_value(&mut self.filter.network, n.clone(), n);
+                    }
+                });
+            let protocols: BTreeSet<_> = self
+                .snapshot
+                .as_ref()
+                .into_iter()
+                .flat_map(|s| s.flows.iter().map(|f| f.protocol.clone()))
+                .collect();
+            egui::ComboBox::from_id_salt("traffic_protocol_filter")
+                .selected_text(if self.filter.protocol.is_empty() {
+                    "All protocols"
+                } else {
+                    &self.filter.protocol
+                })
+                .width(100.)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.filter.protocol, String::new(), "All protocols");
+                    for n in protocols {
+                        ui.selectable_value(&mut self.filter.protocol, n.clone(), n);
+                    }
+                });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.filter.vni)
+                    .desired_width(70.)
+                    .hint_text("VNI"),
+            );
+            ui.checkbox(&mut self.filter.include_related, "Include related traffic");
+            if ui.small_button("Reset filters").clicked() {
+                self.filter = Filter::default();
+            }
         });
         let Some(snapshot) = self.frozen.as_ref().or(self.snapshot.as_ref()) else {
             ui.add_space(10.);
-            ui.label("Start capture, then curl or ping between VMs. Observed packets appear here and light up graph links.");
-            ui.weak("VNIs identify observed VXLAN traffic; plain traffic has no VNI. Capture does not prove reachability.");
+            ui.weak("No capture");
             return;
         };
         if self.show_links {
-            egui::ScrollArea::vertical().id_salt("capture_coverage").max_height(100.).show(ui, |ui| {
-                for link in &snapshot.links {
-                    ui.horizontal_wrapped(|ui| {
-                        let state = if self.capture.is_none() { "stopped" } else { &link.state };
-                        ui.colored_label(if state == "capturing" { colors.green } else { colors.warning }, state);
-                        if ui.selectable_label(self.filter.network == link.network, &link.network).clicked() { self.filter.network = link.network.clone(); }
-                        ui.weak(format!("{} · {} packets · {} bytes", link.interface, link.packets, link.bytes));
-                        for v in &link.vnis {
-                            if ui.add(egui::Button::new(RichText::new(format!("VNI {}", v.vni)).color(vni_colors.color(colors, v.vni)))).on_hover_text("Seen in the last 60 seconds; click to filter").clicked() { self.filter.vni = v.vni.to_string(); }
+            egui::ScrollArea::vertical()
+                .id_salt("capture_coverage")
+                .max_height(100.)
+                .show(ui, |ui| {
+                    for link in &snapshot.links {
+                        ui.horizontal_wrapped(|ui| {
+                            let state = if self.capture.is_none() {
+                                "stopped"
+                            } else {
+                                &link.state
+                            };
+                            ui.colored_label(
+                                if state == "capturing" {
+                                    colors.green
+                                } else {
+                                    colors.warning
+                                },
+                                state,
+                            );
+                            if ui
+                                .selectable_label(
+                                    self.filter.network == link.network,
+                                    &link.network,
+                                )
+                                .clicked()
+                            {
+                                self.filter.network = link.network.clone();
+                            }
+                            ui.weak(format!(
+                                "{} · {} packets · {} bytes",
+                                link.interface, link.packets, link.bytes
+                            ));
+                            for v in &link.vnis {
+                                if ui
+                                    .add(egui::Button::new(
+                                        RichText::new(format!("VNI {}", v.vni))
+                                            .color(vni_colors.color(colors, v.vni)),
+                                    ))
+                                    .clicked()
+                                {
+                                    self.filter.vni = v.vni.to_string();
+                                }
+                            }
+                        })
+                        .response
+                        .on_hover_text(format!(
+                            "{}\n{} undecoded frames",
+                            link.detail, link.undecoded
+                        ));
+                        if link.state == "error" || link.state == "unavailable" {
+                            ui.label(RichText::new(&link.detail).small().color(colors.warning));
                         }
-                    }).response.on_hover_text(format!("{}\n{} undecoded frames. VNI inventory: up to 256 recent VNIs per link.", link.detail, link.undecoded));
-                    if link.state == "error" || link.state == "unavailable" { ui.label(RichText::new(&link.detail).small().color(colors.warning)); }
-                }
-            });
+                    }
+                });
         }
         self.log.update(
             snapshot,
@@ -465,7 +533,7 @@ impl Network {
         let flows: Vec<_> = self.log.rows.iter().map(|&i| &snapshot.flows[i]).collect();
         ui.horizontal_wrapped(|ui| {
             ui.weak(format!(
-                "{} matching / {} retained · newest first · 1s flow buckets",
+                "{} matching / {} retained",
                 flows.len(),
                 self.log.retained
             ));
@@ -474,7 +542,7 @@ impl Network {
                     .iter()
                     .filter(|f| self.log.related.get(f.id).is_some())
                     .count();
-                ui.weak(format!("{count} related · ~VNI = inferred"));
+                ui.weak(format!("{count} related"));
             }
             if snapshot.evicted_flows > 0 {
                 ui.weak(format!("{} older rows evicted", snapshot.evicted_flows));
@@ -528,7 +596,7 @@ impl Network {
         }
         if flows.is_empty() {
             ui.weak(if snapshot.flows.is_empty() {
-                "No packets observed yet. Check Coverage / VNIs for capture errors."
+                "No packets"
             } else {
                 "No traffic matches these filters."
             });
@@ -688,22 +756,26 @@ fn endpoint(e: &NetworkEndpoint) -> String {
 fn traffic_color_control(ui: &mut egui::Ui, color_mode: &mut TrafficColorMode) {
     let colors = Palette::of(ui);
     // Keep the label and both choices together when a docked panel narrows.
-    ui.allocate_ui_with_layout(egui::vec2(190., ui.spacing().interact_size.y + 6.),
-            egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    ui.allocate_ui_with_layout(
+        egui::vec2(190., ui.spacing().interact_size.y + 6.),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
             ui.label("Pulse color");
             egui::Frame::new()
                 .fill(colors.canvas)
-                .stroke(egui::Stroke::new(1., crate::theme::tint(colors.panel, colors.border, 0.5)))
+                .stroke(egui::Stroke::new(
+                    1.,
+                    crate::theme::tint(colors.panel, colors.border, 0.5),
+                ))
                 .corner_radius(5)
                 .inner_margin(2)
                 .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 2.;
-                ui.selectable_value(color_mode, TrafficColorMode::Network, "Network")
-                    .on_hover_text("All traffic pulses match their network line's color.");
-                ui.selectable_value(color_mode, TrafficColorMode::Vni, "VNI")
-                    .on_hover_text("The same VNI uses the same pulse color across every network. Related plain traffic shares that color when enabled; unassigned packets are gray.");
-            });
-        });
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    ui.selectable_value(color_mode, TrafficColorMode::Network, "Network");
+                    ui.selectable_value(color_mode, TrafficColorMode::Vni, "VNI");
+                });
+        },
+    );
 }
 
 #[cfg(test)]

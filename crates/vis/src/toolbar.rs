@@ -168,8 +168,19 @@ impl App {
                     .unwrap_or_else(|| "Unsaved document".into())
             ));
         ui.add_space(6.0);
-        ui.label(RichText::new(if self.doc.dirty() { "Draft · unexported" } else { "Draft" }).small().color(if self.doc.dirty() { colors.warning } else { colors.muted }))
-            .on_hover_text("You are editing a draft. Exporting saves a copy; it does not apply it. Apply & restart saves this draft to the connected host file and restarts the stack.");
+        ui.label(
+            RichText::new(if self.doc.dirty() {
+                "Draft · unexported"
+            } else {
+                "Draft"
+            })
+            .small()
+            .color(if self.doc.dirty() {
+                colors.warning
+            } else {
+                colors.muted
+            }),
+        );
     }
 
     fn connection_button(&mut self, ui: &mut egui::Ui, state: &live::State) {

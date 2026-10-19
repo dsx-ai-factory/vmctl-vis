@@ -318,9 +318,6 @@ impl Graph {
                 .filter(|n| is_network(n.kind));
             if ui
                 .add_enabled(network.is_some(), egui::Button::new("Focus network"))
-                .on_hover_text(
-                    "Select a network in Resources, or double-click a cable, to see its member VMs.",
-                )
                 .clicked()
             {
                 self.focus(&network.unwrap().id, t);
@@ -338,18 +335,14 @@ impl Graph {
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut layout, NetworkLayout::Compact, "Compact networks");
                 ui.selectable_value(&mut layout, NetworkLayout::Buses, "Network buses");
-            })
-            .response
-            .on_hover_text("Network rendering · keeps card placement and rack groups. Network focus shows the same member detail in either mode.");
+            });
         self.set_network_layout(layout);
         if layout == NetworkLayout::Buses && self.focused.is_none() {
             let mut show_all = self.show_all_networks;
-            ui.checkbox(&mut show_all, "Show all networks")
-                .on_hover_text("By default, show networks shared by at least two VMs. Show all adds single-VM networks beside their VM and empty networks as bars. All networks remain available in Resources and network focus.");
+            ui.checkbox(&mut show_all, "Show all networks");
             self.set_show_all_networks(show_all);
         }
-        ui.checkbox(&mut self.show_dependencies, "Show depends on")
-            .on_hover_text("Show declared VM dependency links.");
+        ui.checkbox(&mut self.show_dependencies, "Show depends on");
     }
 
     fn set_show_all_networks(&mut self, show_all: bool) {
@@ -523,7 +516,6 @@ impl Graph {
             if hit.dragged() {
                 self.move_rack_group(group, &scene, ui.input(|i| i.pointer.delta()) / view.zoom);
             }
-            hit.on_hover_text("Power targets and shared devices · drag to move the group");
             if !painter.clip_rect().intersects(r) {
                 continue;
             }
@@ -723,30 +715,6 @@ impl Graph {
                     colors.muted,
                 );
             }
-            hit.on_hover_ui(|ui| {
-                node_tooltip(ui, node);
-                if let Some(live) = live {
-                    ui.horizontal(|ui| crate::live::badge(ui, live.state()));
-                    ui.label(&live.resource.detail);
-                    ui.label(format!("Draft comparison: {}", live.difference().label()));
-                }
-                ui.label(format!("{count} member VMs · {nics} NIC attachments"));
-                ui.label("Declared shared L2 segment · cables show manifest attachments");
-                for e in t
-                    .edges
-                    .iter()
-                    .filter(|e| e.kind == EdgeKind::Link && &e.from == id)
-                {
-                    if let Some(n) = t.node(&e.to) {
-                        ui.label(format!("Host link: {}", n.name));
-                    }
-                }
-                ui.label(if focused {
-                    "Click to edit · double-click to focus · drag to arrange"
-                } else {
-                    "Click to edit · double-click to focus · drag down to add spacing"
-                });
-            });
         }
         if let Some((network, focus)) = self.draw_edges(ui, &painter, t, &scene, view) {
             selection_clicked = true;
@@ -855,33 +823,6 @@ impl Graph {
                 FontId::monospace((9.0 * view.zoom).max(6.0)),
                 live.map(|live| live.color(colors)).unwrap_or(accent),
             );
-            hit.on_hover_ui(|ui| {
-                node_tooltip(ui, n);
-                if let Some(owner) = scene.network_owners.get(id) {
-                    ui.label(format!(
-                        "Declared network · one member VM: {}",
-                        t.node(owner).unwrap().name
-                    ));
-                    ui.label("Click to inspect · double-click to focus · drag to move with its VM");
-                }
-                for (network, president) in &scene.presidents {
-                    if president == id {
-                        ui.label(format!(
-                            "Layout anchor for {} (NIC-count heuristic)",
-                            t.node(network).unwrap().name
-                        ));
-                        ui.label(
-                            "Shared membership does not establish forwarding through this VM.",
-                        );
-                    }
-                }
-                if let Some(live) = live {
-                    ui.separator();
-                    crate::live::badge(ui, live.state());
-                    ui.label(&live.resource.detail);
-                    ui.label(format!("Draft comparison: {}", live.difference().label()));
-                }
-            });
         }
         for port in &scene.ports {
             let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();
@@ -933,10 +874,7 @@ impl Graph {
                 FontId::monospace(font),
                 c,
             );
-            hit.on_hover_ui(|ui| {
-                edge_tooltip(ui, e, t);
-                ui.label("Click to inspect network · double-click to focus");
-            });
+            hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
         }
         if t.nodes.is_empty() {
             painter.text(
@@ -1104,14 +1042,7 @@ impl Graph {
             }
         }
         if let Some((_, edge, hit)) = hovered {
-            hit.on_hover_ui(|ui| {
-                edge_tooltip(ui, edge, t);
-                if let Some(president) = scene.presidents.get(&edge.to).and_then(|id| t.node(id)) {
-                    ui.label(format!("Layout anchor: {} (NIC-count heuristic)", president.name));
-                    ui.label("This cable represents shared membership, not an observed route through the anchor.");
-                }
-                ui.label("Click to inspect network · double-click to focus");
-            });
+            hit.on_hover_ui(|ui| edge_tooltip(ui, edge, t));
         }
         selection
     }
@@ -1219,28 +1150,8 @@ fn ellipsize(text: &str, width: f32, font: f32) -> String {
         format!("{}…", text.chars().take(count - 1).collect::<String>())
     }
 }
-fn node_tooltip(ui: &mut egui::Ui, n: &vmctl_viz_core::Node) {
-    ui.strong(&n.name);
-    ui.label(n.kind.label());
-    for f in &n.fields {
-        ui.label(format!("{}: {}", f.label, f.value));
-    }
-    if n.resources.is_empty() {
-        ui.label("Derived reference; edit attachments in the owning VM.");
-    }
-}
 fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_viz_core::Edge, t: &Topology) {
     ui.strong(&e.label);
-    ui.label(match e.kind {
-        EdgeKind::Nic => "Declared NIC attachment · manifest network reference",
-        EdgeKind::Link => "Declared host link · manifest network configuration",
-        EdgeKind::Egress => "Declared egress · manifest network configuration",
-        EdgeKind::Power => "Declared power target · manifest VM configuration",
-        EdgeKind::Dependency => "Declared dependency · manifest VM configuration",
-        EdgeKind::Device => "Declared device binding · manifest VM configuration",
-        EdgeKind::Volume => "Declared volume attachment · manifest VM configuration",
-        EdgeKind::Image => "Declared image reference · manifest VM configuration",
-    });
     ui.label(format!(
         "{} → {}",
         t.node(&e.from).map(|n| n.name.as_str()).unwrap_or(&e.from),

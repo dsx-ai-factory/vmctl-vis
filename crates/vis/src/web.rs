@@ -209,10 +209,7 @@ impl App {
         if result.is_ok() {
             self.doc.mark_exported(self.doc.config.clone());
         }
-        self.report(
-            result,
-            "YAML draft download started · validate with vmctl before deployment",
-        );
+        self.report(result, "YAML download started");
     }
 
     pub(super) fn start_diagram_export(&mut self) {

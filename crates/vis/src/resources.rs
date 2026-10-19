@@ -49,16 +49,11 @@ fn visibility_controls(
             Control::Node => format!("{action} {target} in topology"),
             Control::Links => format!("{action} connections to and from {target}"),
         };
-        let tooltip = if mixed {
-            format!("{label}\nSome are hidden; click to show all.")
-        } else {
-            label.clone()
-        };
         let (_, rect) = ui.allocate_space(vec2(24.0, ROW_HEIGHT));
         let response = ui
             .interact(rect, id.with(control), egui::Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(tooltip);
+            .on_hover_text(&label);
         response.widget_info(|| {
             if mixed {
                 egui::WidgetInfo::labeled(egui::WidgetType::Checkbox, ui.is_enabled(), &label)
@@ -236,9 +231,17 @@ pub(crate) fn show(
                                         );
                                         if let Some(live) = graph.live.get(id) {
                                             let difference = live.difference();
-                                            if matches!(difference, crate::drift::Difference::Missing | crate::drift::Difference::Changed | crate::drift::Difference::Extra) {
-                                                ui.label(RichText::new(difference.label()).small().color(difference.color(colors)))
-                                                    .on_hover_text("Compared with the editor draft. Select this resource to see values in Properties.");
+                                            if matches!(
+                                                difference,
+                                                crate::drift::Difference::Missing
+                                                    | crate::drift::Difference::Changed
+                                                    | crate::drift::Difference::Extra
+                                            ) {
+                                                ui.label(
+                                                    RichText::new(difference.label())
+                                                        .small()
+                                                        .color(difference.color(colors)),
+                                                );
                                             }
                                         }
                                         let text = RichText::new(&id.name).color(

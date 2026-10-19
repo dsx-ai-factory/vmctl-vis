@@ -107,15 +107,15 @@ The editor provides a single workspace for editing and operating a stack:
   Resource cards show status only after deployment.
   It compares the complete model with the host manifest and vmctl's last-application
   status, plus runtime resource presence and explicit CPU, memory, and MTU values.
-  Other runtime properties and inherited defaults are not compared; hover for scope.
+  Other runtime properties and inherited defaults are not compared.
   Exporting a copy does not clear unapplied changes. Stale or unavailable inventory
   cannot report a match.
 - **Missing**, **Changed**, and **Runtime only** labels appear directly in the tree
   and graph. Select a resource to compare model and runtime values in Properties.
   Runtime-only resources are read-only; their connections are not inferred.
 - Connected resources show a compact status dot in each single-line tree row
-  and state labels in the graph, including network bands. Hover for details;
-  lost connections show **stale**.
+  and state labels in the graph, including network bands. Hover the tree's status
+  dot for details; lost connections show **stale**.
 - A VM row's **...** menu, beside its status dot before the name, provides
   **Up / Down / Restart** for existing VMs. Individual **Down stops the VM and
   preserves its disk**. Stack Down still deletes VMs and their disks.
@@ -292,7 +292,7 @@ request and response traffic light up their graph connections.
   match must identify a single VNI across all retained observations, before
   applying view filters; conflicting VNIs leave the plain traffic unassigned.
   Related rows show `~5001` and share that VNI's pulse color in VNI mode. Row
-  details and pulse tooltips label the association as inferred. Copied JSON
+  details and pulse tooltips identify the association as **Related VNI**. Copied JSON
   preserves `vni: null` and adds `related_vni` with the associated VNI and the
   evidence flow ID. Pausing freezes table associations with the log; capture and
   graph rates continue. Evidence is bounded by capture retention and is never
@@ -648,15 +648,16 @@ be inspected or removed by name in their original vmctl catalog.
   member. **Focus network** arranges members inside a network rectangle. NIC
   labels beneath each VM preserve its connections to other networks; click a
   label to inspect that network or double-click to focus it. **All topology**
-  restores the overview's layout and camera. Hover cables for their relationship
-  type and manifest evidence; compact-mode anchor tooltips explain the heuristic.
+  restores the overview's layout and camera. Hover cables for their endpoints
+  and configured attachment values.
 - Drag cards, rack group headers, or network headers, pan empty canvas, scroll
   to zoom, or use **Fit/Layout**. Dragging a rack header or member moves the whole
   rack; racks containing network hubs stay anchored to the top row. Dragging only changes the drawing, never network membership.
   A focused network's header moves all its member cards together. **Layout**
   rearranges the current view. Resource kinds have different geometry, icons,
-  and labels, as well as colors. Hover cards, NIC dots, and connection labels
-  for detail. **YAML preview** shows the current document.
+  and labels, as well as colors. Select cards for details in **Properties**;
+  NIC dots and connection labels show attachment values on hover.
+  **YAML preview** shows the current document.
 - Set an output path and select **Export YAML** (Ctrl+S). The editor runs
   `vm stack validate -f` on a temporary file in the destination directory, then
   atomically creates the requested file. Existing files are never overwritten.

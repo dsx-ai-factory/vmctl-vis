@@ -1,5 +1,5 @@
 use super::client::Reply;
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use std::sync::mpsc::Receiver;
 use vmctl_viz_api::{Manifest, Snapshot};
 
@@ -133,7 +133,6 @@ impl Launcher {
                 .open(&mut open)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.label("The backend runs on the machine that owns the VMs.");
                     if !self.error.is_empty() {
                         ui.colored_label(super::Palette::of(ui).warning, &self.error);
                     }
@@ -146,12 +145,6 @@ impl Launcher {
                         egui::TextEdit::singleline(&mut self.draft_token)
                             .password(true)
                             .desired_width(430.),
-                    );
-                    ui.label(
-                        RichText::new(
-                            "Use the token printed by vmctl-viz-server. It stays in memory.",
-                        )
-                        .small(),
                     );
                     if ui
                         .add_enabled(

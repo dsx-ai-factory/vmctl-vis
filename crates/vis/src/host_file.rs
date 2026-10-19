@@ -69,7 +69,7 @@ impl HostFile {
             return false;
         };
         if let Some(error) = &stack.manifest_error {
-            self.error = format!("Host file unavailable: {error}. Keeping the editor model.");
+            self.error = format!("Host file unavailable: {error}");
             self.pending = None;
             self.incoming = None;
             self.changed = true;
@@ -160,11 +160,11 @@ impl HostFile {
                     if !self.error.is_empty() {
                         ui.colored_label(super::Palette::of(ui).warning, &self.error);
                     } else if self.incoming.is_some() {
-                        ui.label("Host file changed. Your editor changes are preserved.");
-                        if ui.button("Reload host file").on_hover_text("Replace the editor model with the host file. Undo restores your draft.").clicked() {
+                        ui.label("Host file changed");
+                        if ui.button("Reload host file").clicked() {
                             reloaded = self.reload(doc);
                         }
-                        if ui.button("Keep editor changes").on_hover_text("Keep this draft for review. Apply & restart will overwrite the host file with it.").clicked() {
+                        if ui.button("Keep editor changes").clicked() {
                             self.keep(doc);
                         }
                     } else {

@@ -186,35 +186,54 @@ impl App {
             return;
         }
         let mut open = true;
-        egui::Window::new("Export diagram").open(&mut open).resizable(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Format");
-                let previous = self.diagram_format;
-                egui::ComboBox::from_id_salt("diagram_format").selected_text(self.diagram_format.label()).show_ui(ui, |ui| {
-                    for format in [export::Format::Svg, export::Format::Png, export::Format::Mermaid] {
-                        ui.selectable_value(&mut self.diagram_format, format, format.label());
+        egui::Window::new("Export diagram")
+            .open(&mut open)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Format");
+                    let previous = self.diagram_format;
+                    egui::ComboBox::from_id_salt("diagram_format")
+                        .selected_text(self.diagram_format.label())
+                        .show_ui(ui, |ui| {
+                            for format in [
+                                export::Format::Svg,
+                                export::Format::Png,
+                                export::Format::Mermaid,
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.diagram_format,
+                                    format,
+                                    format.label(),
+                                );
+                            }
+                        });
+                    if previous != self.diagram_format {
+                        self.diagram_path = PathBuf::from(&self.diagram_path)
+                            .with_extension(self.diagram_format.extension())
+                            .display()
+                            .to_string();
                     }
                 });
-                if previous != self.diagram_format {
-                    self.diagram_path = PathBuf::from(&self.diagram_path).with_extension(self.diagram_format.extension()).display().to_string();
-                }
-            });
-            if self.diagram_format == export::Format::Mermaid {
-                ui.label("Complete topology with connection labels; Mermaid chooses the layout.");
-            } else {
-                ui.label("Current layout, resource and link visibility, network focus, and theme; full drawing beyond the viewport.");
                 if self.diagram_format == export::Format::Png {
                     ui.add(egui::Slider::new(&mut self.png_scale, 0.25..=4.0).text("PNG scale"));
                 }
-            }
-            ui.label(if cfg!(target_arch = "wasm32") { "Download filename" } else { "Save to" });
-            ui.add(egui::TextEdit::singleline(&mut self.diagram_path).desired_width(560.0));
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.label("Existing files are never overwritten.");
-            if ui.add_enabled(self.diagram_pending.is_none(), egui::Button::new("Export diagram")).clicked() {
-                self.start_diagram_export();
-            }
-        });
+                ui.label(if cfg!(target_arch = "wasm32") {
+                    "Download filename"
+                } else {
+                    "Save to"
+                });
+                ui.add(egui::TextEdit::singleline(&mut self.diagram_path).desired_width(560.0));
+                if ui
+                    .add_enabled(
+                        self.diagram_pending.is_none(),
+                        egui::Button::new("Export diagram"),
+                    )
+                    .clicked()
+                {
+                    self.start_diagram_export();
+                }
+            });
         self.diagram_open &= open;
     }
 
@@ -280,23 +299,29 @@ impl App {
                     ui.menu_button("...", |ui| {
                         ui.label("Resource name");
                         ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(200.0));
-                        if ui.add_enabled(self.rename != id.name, egui::Button::new("Rename")).clicked() {
+                        if ui
+                            .add_enabled(self.rename != id.name, egui::Button::new("Rename"))
+                            .clicked()
+                        {
                             rename = true;
                             ui.close();
                         }
                         ui.separator();
-                        if ui.button("Delete resource")
-                            .on_hover_text("Referenced resources must be detached first. Undo restores deletions.")
-                            .clicked() {
+                        if ui.button("Delete resource").clicked() {
                             delete = true;
                             ui.close();
                         }
-                    }).response.on_hover_text("Resource options");
+                    })
+                    .response
+                    .on_hover_text("Resource options");
                     ui.label(RichText::new(id.kind.label()).small().color(colors.muted));
                     ui.allocate_ui_with_layout(
                         egui::vec2(ui.available_width().max(0.0), 22.0),
                         egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| { ui.add(egui::Label::new(RichText::new(&id.name).size(17.0)).truncate()).on_hover_text(&id.name); },
+                        |ui| {
+                            ui.add(egui::Label::new(RichText::new(&id.name).size(17.0)).truncate())
+                                .on_hover_text(&id.name);
+                        },
                     );
                 });
             });
@@ -365,9 +390,6 @@ impl App {
                 ui.strong(&field.label);
                 ui.label(&field.value);
             }
-            ui.add_space(12.0);
-            ui.label(RichText::new("Derived reference").color(colors.muted))
-                .on_hover_text("Edit the owning resource to change this reference.");
         } else {
             ui.heading("Stack settings");
             // The stack form edits two fields. Keep all resource data and the
@@ -466,7 +488,7 @@ impl eframe::App for App {
                 self.sidebar_reveal = None;
                 self.rename.clear();
             }
-            self.report(Ok(()), "Reloaded host file. Runtime status updates independently; no restart was requested.");
+            self.report(Ok(()), "Reloaded host file");
         }
         let title = format!("vmctl -- {}", self.doc.name());
         #[cfg(not(target_arch = "wasm32"))]
@@ -493,7 +515,7 @@ impl eframe::App for App {
                     self.status = if result.config == self.doc.config {
                         "vmctl validation passed"
                     } else {
-                        "Validation passed for the previous revision; the document has changed"
+                        "Previous revision validated"
                     }
                     .into();
                     self.status_error = false;
@@ -604,8 +626,6 @@ impl eframe::App for App {
                     "Export to"
                 });
                 ui.add(egui::TextEdit::singleline(&mut self.output).desired_width(520.));
-                #[cfg(not(target_arch = "wasm32"))]
-                ui.label("Validates with vmctl. Existing files are never overwritten.");
                 if ui
                     .add_enabled(self.pending.is_none(), egui::Button::new("Export"))
                     .clicked()

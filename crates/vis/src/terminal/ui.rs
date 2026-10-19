@@ -73,9 +73,9 @@ impl Terminals {
                     ui.centered_and_justified(|ui| {
                         ui.label(
                             RichText::new(if stack.is_some() {
-                                "Select a VM or use + to open a terminal"
+                                "No terminal open"
                             } else {
-                                "Open a live stack to connect to its VMs"
+                                "No stack connected"
                             })
                             .color(Color32::GRAY),
                         );
@@ -152,11 +152,7 @@ impl Terminals {
                             }
                         }
                     });
-                    if ui
-                        .button("Close")
-                        .on_hover_text("Close terminal and end its SSH session")
-                        .clicked()
-                    {
+                    if ui.button("Close").on_hover_text("Close terminal").clicked() {
                         command = active.map(|(id, _)| Command::Close(id));
                     }
                     dropdown(ui, |ui| {
@@ -185,9 +181,7 @@ impl Terminals {
                         active.is_some_and(|(_, s)| Self::can_open(stack, &s.name, fresh));
                     if ui
                         .add_enabled(can_split, egui::Button::new("Split"))
-                        .on_hover_text(
-                            "Create another shell for this VM beside the active terminal",
-                        )
+                        .on_hover_text("Split right")
                         .clicked()
                         && let Some((id, session)) = active
                     {
@@ -239,29 +233,95 @@ impl Terminals {
                     let response = ui.interact(body, row_id(id), egui::Sense::click_and_drag());
                     let colors = Palette::of(ui);
                     if self.active == Some(id) || response.hovered() {
-                        ui.painter().rect_filled(rect, 2.0, if self.active == Some(id) { ui.visuals().selection.bg_fill } else { colors.raised });
+                        ui.painter().rect_filled(
+                            rect,
+                            2.0,
+                            if self.active == Some(id) {
+                                ui.visuals().selection.bg_fill
+                            } else {
+                                colors.raised
+                            },
+                        );
                     }
-                    if response.has_focus() { ui.painter().rect_stroke(rect, 2.0, egui::Stroke::new(1.0, colors.accent), egui::StrokeKind::Inside); }
+                    if response.has_focus() {
+                        ui.painter().rect_stroke(
+                            rect,
+                            2.0,
+                            egui::Stroke::new(1.0, colors.accent),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                     let prefix = if ids.len() > 1 { "   >_" } else { ">_" };
-                    let title = if session.running { session.title() } else { format!("{} · {}", session.title(), session.status()) };
-                    ui.painter_at(body.shrink2(vec2(3.0, 0.0))).text(body.left_center() + vec2(3.0, 0.0), egui::Align2::LEFT_CENTER,
-                        format!("{prefix} {title}"), FontId::proportional(13.0), if session.failed { colors.warning } else { colors.text });
+                    let title = if session.running {
+                        session.title()
+                    } else {
+                        format!("{} · {}", session.title(), session.status())
+                    };
+                    ui.painter_at(body.shrink2(vec2(3.0, 0.0))).text(
+                        body.left_center() + vec2(3.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        format!("{prefix} {title}"),
+                        FontId::proportional(13.0),
+                        if session.failed {
+                            colors.warning
+                        } else {
+                            colors.text
+                        },
+                    );
                     if ids.len() > 1 {
                         let x = rect.left() + 5.0;
                         let y = rect.center().y;
                         let stroke = egui::Stroke::new(1.0, colors.muted);
-                        ui.painter().line_segment([egui::pos2(x, if i == 0 { y } else { rect.top() - 3.0 }), egui::pos2(x, if i + 1 == ids.len() { y } else { rect.bottom() + 3.0 })], stroke);
-                        ui.painter().line_segment([egui::pos2(x, y), egui::pos2(x + 6.0, y)], stroke);
+                        ui.painter().line_segment(
+                            [
+                                egui::pos2(x, if i == 0 { y } else { rect.top() - 3.0 }),
+                                egui::pos2(
+                                    x,
+                                    if i + 1 == ids.len() {
+                                        y
+                                    } else {
+                                        rect.bottom() + 3.0
+                                    },
+                                ),
+                            ],
+                            stroke,
+                        );
+                        ui.painter()
+                            .line_segment([egui::pos2(x, y), egui::pos2(x + 6.0, y)], stroke);
                     }
-                    if response.clicked() { response.request_focus(); *command = Some(Command::Select(id, false)); }
-                    if response.double_clicked() { *command = Some(Command::Select(id, true)); }
+                    if response.clicked() {
+                        response.request_focus();
+                        *command = Some(Command::Select(id, false));
+                    }
+                    if response.double_clicked() {
+                        *command = Some(Command::Select(id, true));
+                    }
                     if response.has_focus() {
-                        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)) { *command = Some(Command::Close(id)); }
-                        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) { *command = Some(Command::Select(id, true)); }
-                        let delta = if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)) { -1 }
-                            else if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)) { 1 } else { 0 };
-                        if delta != 0 && let Some(index) = order.iter().position(|&other| other == id) {
-                            let next = order[(index as isize + delta).clamp(0, order.len() as isize - 1) as usize];
+                        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete))
+                        {
+                            *command = Some(Command::Close(id));
+                        }
+                        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+                        {
+                            *command = Some(Command::Select(id, true));
+                        }
+                        let delta = if ui
+                            .input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp))
+                        {
+                            -1
+                        } else if ui.input_mut(|i| {
+                            i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+                        }) {
+                            1
+                        } else {
+                            0
+                        };
+                        if delta != 0
+                            && let Some(index) = order.iter().position(|&other| other == id)
+                        {
+                            let next = order[(index as isize + delta)
+                                .clamp(0, order.len() as isize - 1)
+                                as usize];
                             ui.ctx().memory_mut(|m| m.request_focus(row_id(next)));
                             *command = Some(Command::Select(next, false));
                         }
@@ -269,19 +329,59 @@ impl Terminals {
                     response.dnd_set_drag_payload(DragTerminal::Session(id));
                     let can_open = Self::can_open(stack, &session.name, fresh);
                     response.context_menu(|ui| {
-                        for (label, direction) in [("Split terminal", Split::Right), ("Split down", Split::Below)] {
-                            if ui.add_enabled(can_open, egui::Button::new(label)).clicked() { *command = Some(Command::New(session.name.clone(), Some((id, direction)))); ui.close(); }
+                        for (label, direction) in [
+                            ("Split terminal", Split::Right),
+                            ("Split down", Split::Below),
+                        ] {
+                            if ui.add_enabled(can_open, egui::Button::new(label)).clicked() {
+                                *command =
+                                    Some(Command::New(session.name.clone(), Some((id, direction))));
+                                ui.close();
+                            }
                         }
-                        if ids.len() > 1 && ui.button("Unsplit terminal").clicked() { *command = Some(Command::Unsplit(id)); ui.close(); }
-                        if ui.add_enabled(can_open && !session.running && !session.busy(), egui::Button::new("Relaunch terminal")).clicked() { *command = Some(Command::Relaunch(id)); ui.close(); }
+                        if ids.len() > 1 && ui.button("Unsplit terminal").clicked() {
+                            *command = Some(Command::Unsplit(id));
+                            ui.close();
+                        }
+                        if ui
+                            .add_enabled(
+                                can_open && !session.running && !session.busy(),
+                                egui::Button::new("Relaunch terminal"),
+                            )
+                            .clicked()
+                        {
+                            *command = Some(Command::Relaunch(id));
+                            ui.close();
+                        }
                         ui.separator();
-                        if ui.button("Close terminal").clicked() { *command = Some(Command::Close(id)); ui.close(); }
+                        if ui.button("Close terminal").clicked() {
+                            *command = Some(Command::Close(id));
+                            ui.close();
+                        }
                     });
-                    response.on_hover_text(format!("{} · {}\n{}\nDrag to split. Delete closes the selected terminal. Enter focuses its shell.", session.title(), session.status(), session.notice));
-                    let split_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - 47.0, rect.top()), egui::pos2(rect.right() - 24.0, rect.bottom()));
-                    if action_icon(ui, split_rect, Icon::Split, can_open, "Split terminal").clicked() { *command = Some(Command::New(session.name.clone(), Some((id, Split::Right)))); }
-                    let close_rect = egui::Rect::from_min_max(egui::pos2(rect.right() - 23.0, rect.top()), rect.max);
-                    if action_icon(ui, close_rect, Icon::Trash, true, "Close terminal").clicked() { *command = Some(Command::Close(id)); }
+                    response.on_hover_text(format!(
+                        "{} · {}\n{}",
+                        session.title(),
+                        session.status(),
+                        session.notice
+                    ));
+                    let split_rect = egui::Rect::from_min_max(
+                        egui::pos2(rect.right() - 47.0, rect.top()),
+                        egui::pos2(rect.right() - 24.0, rect.bottom()),
+                    );
+                    if action_icon(ui, split_rect, Icon::Split, can_open, "Split terminal")
+                        .clicked()
+                    {
+                        *command =
+                            Some(Command::New(session.name.clone(), Some((id, Split::Right))));
+                    }
+                    let close_rect = egui::Rect::from_min_max(
+                        egui::pos2(rect.right() - 23.0, rect.top()),
+                        rect.max,
+                    );
+                    if action_icon(ui, close_rect, Icon::Trash, true, "Close terminal").clicked() {
+                        *command = Some(Command::Close(id));
+                    }
                 });
             }
         }
@@ -309,7 +409,7 @@ impl Terminals {
                     *command = Some(Command::New(vm.name.clone(), None));
                 }
                 response.dnd_set_drag_payload(DragTerminal::Vm(vm.name.clone()));
-                response.on_hover_text("Open this VM's terminal, or drag into a split");
+                response.on_hover_text("Open terminal");
             }
         }
     }
@@ -392,7 +492,7 @@ fn vm_menu(
         }
     }
     if stack.is_none() {
-        ui.label("Open a live stack to connect to its VMs.");
+        ui.label("No stack connected");
     }
 }
 

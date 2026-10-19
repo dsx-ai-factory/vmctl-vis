@@ -141,8 +141,6 @@ impl App {
             self.graph.layout_control(ui);
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Editor model").small().color(colors.muted))
-                .on_hover_text("Connections come from the draft. Runtime-only resources are read-only and have no inferred connections. Apply & restart saves this model to the connected host file.");
             ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
                     .hint_text("Highlight resources...")

@@ -3,7 +3,7 @@ use crate::{Palette, live::LiveResource};
 use eframe::egui::{self, RichText};
 use std::collections::{BTreeMap, BTreeSet};
 use vmctl_viz_api::{Resource, Stack};
-use vmctl_viz_core::{Field, Node, NodeKind, ResourceId, ResourceKind, Topology};
+use vmctl_viz_core::{Node, NodeKind, ResourceId, ResourceKind, Topology};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Difference {
@@ -92,18 +92,6 @@ pub(super) fn not_deployed(stack: &Stack) -> bool {
     stack.manifest_status == "not applied" && stack.state == "not deployed"
 }
 
-pub(super) fn applied_status(stack: &Stack, fresh: bool) -> String {
-    if !fresh {
-        return "Last Up: status unavailable while disconnected.".into();
-    }
-    match stack.manifest_status.as_str() {
-        "current" => "Host file is unchanged since the last Up. Runtime may still differ.".into(),
-        "changed" => "Host file has changed since the last Up.".into(),
-        "not applied" => "This host file has not been applied.".into(),
-        other => format!("Last Up: cannot compare the host file ({other})."),
-    }
-}
-
 pub(super) fn tooltip(ui: &mut egui::Ui, state: &crate::live::State, revision: &str) {
     let colors = Palette::of(ui);
     let label = status(state, revision);
@@ -113,10 +101,6 @@ pub(super) fn tooltip(ui: &mut egui::Ui, state: &crate::live::State, revision: &
         _ => colors.muted,
     };
     ui.label(RichText::new(label).color(color));
-    if let Some(stack) = &state.stack {
-        ui.label(applied_status(stack, state.fresh));
-    }
-    ui.small(LIMITS);
 }
 
 fn runtime_changed(state: &crate::live::State) -> bool {
@@ -173,24 +157,11 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
     }
 }
 
-const LIMITS: &str = "Checks explicit CPU, memory and network MTU values. Other settings and inherited defaults are not compared. Present means found in inventory, not fully in sync.";
-
 pub(super) fn properties(ui: &mut egui::Ui, live: &LiveResource) {
     let colors = Palette::of(ui);
-    ui.horizontal_wrapped(|ui| {
-        ui.colored_label(live.color(colors), live.label());
-        ui.label(
-            RichText::new("Compared with current model")
-                .small()
-                .color(colors.muted),
-        );
-    });
-    ui.label(&live.resource.detail).on_hover_text(LIMITS);
-    if !live.in_draft {
-        ui.label("Read only: this resource is not in the editor model.");
-    }
-    if !live.fresh {
-        ui.label("Showing the last observation; comparison is unavailable.");
+    ui.colored_label(live.color(colors), live.label());
+    if !live.resource.detail.is_empty() {
+        ui.label(&live.resource.detail);
     }
     let keys: BTreeSet<_> = live
         .draft
@@ -218,11 +189,6 @@ pub(super) fn properties(ui: &mut egui::Ui, live: &LiveResource) {
                     ui.end_row();
                 }
             });
-        ui.label(
-            RichText::new("— = not specified or not observed")
-                .small()
-                .color(colors.muted),
-        );
     }
 }
 
@@ -257,10 +223,7 @@ pub(super) fn augment_topology(
                 ResourceKind::Image => NodeKind::Image,
             },
             resources: vec![id.clone()],
-            fields: vec![
-                Field::new("Source", "Runtime inventory; not in editor model"),
-                Field::new("Connections", "Not shown; draft has no declaration"),
-            ],
+            fields: Vec::new(),
         });
     }
 }
@@ -305,10 +268,6 @@ mod tests {
         assert_eq!(app.draft["CPUs"], "8");
         assert_eq!(app.resource.observed.as_ref().unwrap()["CPUs"], "2");
         assert_eq!(app.difference(), Difference::Changed);
-        assert_eq!(
-            applied_status(&stack, true),
-            "Host file has changed since the last Up."
-        );
         // Undoing the model edit matches inventory.
         doc.undo();
         let mapped = map_resources(&doc, &stack, true, true);
@@ -355,7 +314,6 @@ mod tests {
                     && r.state() == "stale"
                     && !r.enabled)
         );
-        assert!(applied_status(&stack, false).contains("unavailable"));
     }
 
     #[test]

@@ -44,10 +44,7 @@ fn external_network(name: String) -> Node {
         name,
         NodeKind::ExternalNetwork,
         Vec::new(),
-        vec![Field::new(
-            "Reference",
-            "Undeclared; must exist at deployment",
-        )],
+        Vec::new(),
     )
 }
 
@@ -101,7 +98,7 @@ pub fn topology(doc: &Document) -> Topology {
                         if kind == NodeKind::Network {
                             "1500 (default)".into()
                         } else {
-                            "external / unspecified".into()
+                            "—".into()
                         }
                     }),
                 )],
@@ -128,10 +125,7 @@ pub fn topology(doc: &Document) -> Topology {
                     link.interface.clone(),
                     NodeKind::Interface,
                     vec![res],
-                    vec![Field::new(
-                        "Host interface",
-                        "Required at deployment; not discovered",
-                    )],
+                    Vec::new(),
                 ));
             }
             t.edges.push(edge(
@@ -199,14 +193,14 @@ pub fn topology(doc: &Document) -> Topology {
                     vm.cpus
                         .filter(|n| *n > 0)
                         .map(|v| v.to_string())
-                        .unwrap_or_else(|| "image / runtime default".into()),
+                        .unwrap_or_else(|| "Default".into()),
                 ),
                 Field::new(
                     "Memory MiB",
                     vm.memory_mib
                         .filter(|n| *n > 0)
                         .map(|v| v.to_string())
-                        .unwrap_or_else(|| "image / runtime default".into()),
+                        .unwrap_or_else(|| "Default".into()),
                 ),
                 Field::new(
                     "Managed NICs",
@@ -244,11 +238,8 @@ pub fn topology(doc: &Document) -> Topology {
                 format!("NIC {slot}"),
                 vec![
                     Field::new("Network reference", &nic.network),
-                    Field::new("IP intent", nic.ip.as_deref().unwrap_or("unspecified")),
-                    Field::new(
-                        "MAC",
-                        nic.mac.as_deref().unwrap_or("assigned at deployment"),
-                    ),
+                    Field::new("IP", nic.ip.as_deref().unwrap_or("—")),
+                    Field::new("MAC", nic.mac.as_deref().unwrap_or("Automatic")),
                 ],
             ));
         }
@@ -281,16 +272,10 @@ pub fn topology(doc: &Document) -> Topology {
                 format!("device:{}", d.source),
                 EdgeKind::Device,
                 format!("{binding}:{}", d.port),
-                vec![
-                    Field::new(
-                        "PCI address",
-                        d.pci_address.as_deref().unwrap_or("automatic"),
-                    ),
-                    Field::new(
-                        "Ports",
-                        "Only declared bindings are shown; device package is not resolved",
-                    ),
-                ],
+                vec![Field::new(
+                    "PCI address",
+                    d.pci_address.as_deref().unwrap_or("automatic"),
+                )],
             ));
         }
         for (i, v) in vm.volumes.iter().enumerate() {
@@ -332,10 +317,7 @@ pub fn topology(doc: &Document) -> Topology {
         }
         if vm.allow_egress == Some(true) {
             let egress = format!("egress:{key}");
-            let mut fields = vec![Field::new(
-                "Scope",
-                "Per-VM host-mediated egress; not a shared L2 segment",
-            )];
+            let mut fields = Vec::new();
             for p in &vm.publish {
                 fields.push(Field::new(
                     "TCP publication",

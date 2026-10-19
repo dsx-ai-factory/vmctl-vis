@@ -13,10 +13,7 @@ pub(crate) struct RelatedVni {
 
 impl RelatedVni {
     pub fn description(self) -> String {
-        format!(
-            "Related to VNI {} · inferred from matching TCP/UDP IPs and ports in either direction within 2 seconds of captured flow #{} · this packet has no VNI",
-            self.vni, self.evidence_flow_id
-        )
+        format!("Related VNI {} · flow #{}", self.vni, self.evidence_flow_id)
     }
 }
 

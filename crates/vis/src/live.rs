@@ -162,7 +162,7 @@ pub(super) fn map_resources(
                     kind: kind.into(),
                     name,
                     state: "unknown".into(),
-                    detail: "Not in the host file; inventory presence has not been checked.".into(),
+                    detail: String::new(),
                     declared: false,
                     observed: None,
                 });
@@ -226,12 +226,6 @@ pub(super) fn state_color(colors: Palette, state: &str) -> egui::Color32 {
         _ => colors.muted,
     }
 }
-pub(super) fn badge(ui: &mut egui::Ui, state: &str) {
-    let color = state_color(Palette::of(ui), state);
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(8., 14.), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 3., color);
-    ui.label(RichText::new(state).small().color(color));
-}
 pub(super) fn status_dot(ui: &mut egui::Ui, state: &str, detail: &str) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(10., 24.), egui::Sense::hover());
     ui.painter()
@@ -254,9 +248,9 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
         ui.strong(&live.resource.name);
         for action in [Action::Up, Action::Down, Action::Restart] {
             let hint = match action {
-                Action::Down => "Stop this VM and preserve its disk, networks, and volumes.",
-                Action::Up => "Start this existing VM. Use the stack button to create missing VMs.",
-                _ => "Stop and start this VM; preserve its disk.",
+                Action::Down => "Stop VM",
+                Action::Up => "Start VM",
+                _ => "Restart VM",
             };
             if ui
                 .add_enabled(
@@ -280,9 +274,6 @@ pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<Re
         {
             command = Some(ResourceCommand::Terminal(live.resource.name.clone()));
             ui.close();
-        }
-        if live.resource.state == "absent" {
-            ui.label("Use the stack button to create this VM from the model.");
         }
     });
     response.on_hover_text("VM actions");
@@ -348,7 +339,7 @@ impl EditorLive {
                         doc.mark_exported(config.clone());
                         saved = Some(config);
                     }
-                    "Operation accepted. Live state and output update below.".into()
+                    "Operation accepted".into()
                 }
                 Err(error) => {
                     self.pending_saved = None;
@@ -376,7 +367,6 @@ impl EditorLive {
                 for stack in snapshot.stacks {
                     if ui
                         .add_enabled(!doc.dirty() && state.fresh, egui::Button::new(&stack.name))
-                        .on_hover_text("Open this backend manifest in the editor")
                         .clicked()
                     {
                         launcher.open_manifest(ui.ctx(), &stack.id);
@@ -387,7 +377,7 @@ impl EditorLive {
                     ui.label("Export your draft before replacing this document.");
                 }
             } else {
-                ui.label("Connect to a backend to see its stacks.");
+                ui.label("No backend connected");
             }
         });
         if state.stack.is_none()
@@ -396,9 +386,6 @@ impl EditorLive {
                 .add_enabled(
                     state.fresh && self.pending.is_none(),
                     egui::Button::new("Live connect"),
-                )
-                .on_hover_text(
-                    "Register this saved manifest on the backend host; no resources are started.",
                 )
                 .clicked()
         {
@@ -425,7 +412,6 @@ impl EditorLive {
         .ui(ui, |ui| {
             ui.set_min_width(200.0);
             ui.strong("Stack actions");
-            ui.label(RichText::new("Operates on the connected stack").small());
             ui.separator();
             for action in [Action::Stop, Action::Down] {
                 if action == Action::Down {
@@ -446,7 +432,7 @@ impl EditorLive {
             ],
             egui::Stroke::new(1.5, Palette::of(ui).text),
         ));
-        response.on_hover_text("More stack actions: Stop, Down");
+        response.on_hover_text("Stack actions");
         let action = if crate::drift::has_changes(state, &self.model_revision) {
             Action::Restart
         } else {
@@ -490,33 +476,31 @@ impl EditorLive {
             egui::Button::new(format!("{}…", action.label()))
         };
         let hint = if state.stack.is_none() {
-            "Open a live stack or register the saved manifest from File → Live connect."
+            "Connect a stack from File → Live connect"
         } else if !state.fresh {
-            "The backend is stale or unavailable. Reconnect before running stack actions."
+            "Reconnect to the backend"
         } else if primary && state.host_file_changed {
-            "Resolve the host file update before applying the editor model."
+            "Resolve the host file conflict"
         } else if !state.enabled || self.pending.is_some() {
-            "Wait for the current operation to finish."
-        } else if apply {
-            "Save the current editor model to the connected host file, then restart the stack with these changes."
-        } else if primary {
-            "Create or start the stack using the saved host file."
+            "Operation in progress"
         } else {
-            "Review this action before running it on the connected stack."
+            ""
         };
         let tooltip = |ui: &mut egui::Ui| {
             if primary {
                 crate::drift::tooltip(ui, state, &self.model_revision);
-                ui.separator();
             }
-            ui.label(hint);
+            if !hint.is_empty() {
+                ui.label(hint);
+            }
         };
-        if ui
-            .add_enabled(available, button)
-            .on_hover_ui(tooltip)
-            .on_disabled_hover_ui(tooltip)
-            .clicked()
-        {
+        let response = ui.add_enabled(available, button);
+        let response = if primary || !hint.is_empty() {
+            response.on_hover_ui(tooltip).on_disabled_hover_ui(tooltip)
+        } else {
+            response
+        };
+        if response.clicked() {
             let stack = state.stack.as_ref().unwrap();
             self.confirm = Some(Operation {
                 stack: stack.id.clone(),
@@ -578,7 +562,6 @@ impl EditorLive {
                     job.resource.as_deref().unwrap_or("stack"),
                     job.state
                 ));
-                ui.label(RichText::new("Latest operation").small());
             });
             egui::ScrollArea::both()
                 .id_salt("editor_activity_output")
@@ -590,7 +573,7 @@ impl EditorLive {
                     );
                 });
         } else {
-            ui.label("No operations in this session. Changes made with vmctl appear in the live resource indicators.");
+            ui.label("No operations");
         }
     }
     pub fn dialogs(&mut self, ctx: &egui::Context, client: &Client, state: &State, dirty: bool) {
@@ -601,20 +584,19 @@ impl EditorLive {
                 let label = if operation.draft.is_some() { "Apply & restart" } else { operation.action.label() };
                 ui.heading(format!("{label} {target}?"));
                 if operation.draft.is_some() {
-                    ui.label("Save the current editor model to:");
+                    ui.label("Save changes to:");
                     ui.monospace(state.stack.as_ref().and_then(|s| s.path.as_deref()).unwrap_or("Host file unavailable"));
-                    ui.label("Then restart the stack with these changes. Running VMs will stop; their in-memory state will be lost. Disks and named volumes are preserved.");
-                    ui.label("vmctl determines resource changes during apply; the inventory comparison is not an execution plan.");
+                    ui.label("Restart all VMs. In-memory state is lost; disks are kept.");
                 } else {
                     ui.label(match (&operation.resource, operation.action) {
-                        (Some(_), Action::Down | Action::Stop) => "Stop this VM. Its disk, networks, and volumes are preserved.",
-                        (Some(_), Action::Up) => "Start this existing VM using its current configuration.",
-                        (Some(_), _) => "Stop and start this VM. Its disk is preserved.",
-                        (None, Action::Up) => "Create or start the stack using the saved host file.",
-                        (None, Action::Down) => "Delete this stack's VMs and their disks, and remove owned networks. Named volumes are retained.",
-                        _ => "Stop all VMs in this stack and preserve their disks.",
+                        (Some(_), Action::Down | Action::Stop) => "Stop VM. Disk is kept.",
+                        (Some(_), Action::Up) => "Start VM.",
+                        (Some(_), _) => "Restart VM. Disk is kept.",
+                        (None, Action::Up) => "Start stack from the saved host file.",
+                        (None, Action::Down) => "Delete stack VMs, disks, and owned networks. Named volumes are kept.",
+                        _ => "Stop all VMs. Disks are kept.",
                     });
-                    if dirty { ui.label("Editor changes are not applied by this operation."); }
+                    if dirty { ui.label("Unapplied editor changes"); }
                 }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm = None; }

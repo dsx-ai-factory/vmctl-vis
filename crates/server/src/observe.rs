@@ -240,12 +240,7 @@ pub fn resources(
                         "",
                     )
                 }
-                vmctl_viz_core::ResourceKind::Image => (
-                    "Image",
-                    id.name,
-                    false,
-                    "Build declaration; image cache is not observed",
-                ),
+                vmctl_viz_core::ResourceKind::Image => ("Image", id.name, false, ""),
             };
             let key = (kind.into(), actual.clone());
             let observed = if kind == "Network" {
@@ -263,7 +258,7 @@ pub fn resources(
                     name: actual,
                     state: if available { "absent" } else { "unknown" }.into(),
                     detail: if !available && detail.is_empty() {
-                        "Observation unavailable; see connection diagnostics"
+                        "Observation unavailable"
                     } else {
                         detail
                     }

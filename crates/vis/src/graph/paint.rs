@@ -112,7 +112,6 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
                 r.left_top() + vec2(0.0, 12.0) * z,
                 r.right_bottom() - vec2(0.0, 12.0) * z,
             );
-            p.rect_filled(body, 0.0, fill);
             p.add(egui::Shape::ellipse_filled(
                 r.center_bottom() - vec2(0.0, 12.0) * z,
                 vec2(r.width() / 2.0, 12.0 * z),
@@ -123,6 +122,8 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
                 vec2(r.width() / 2.0, 12.0 * z),
                 stroke,
             ));
+            // Cover the rear half of the base with the opaque body.
+            p.rect_filled(body, 0.0, fill);
             p.line_segment([body.left_top(), body.left_bottom()], stroke);
             p.line_segment([body.right_top(), body.right_bottom()], stroke);
             p.add(egui::Shape::ellipse_filled(

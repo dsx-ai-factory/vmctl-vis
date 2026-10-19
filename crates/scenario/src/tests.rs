@@ -23,6 +23,8 @@ fn config_accepts_multiline_commands_and_rejects_ambiguous_or_unknown_actions() 
         "  - id: duplicate\n    view.fit: {}\n  - id: duplicate\n    view.fit: {}",
         "  - hold: -1s",
         "  - timeout: 0s\n    view.fit: {}",
+        "  - break: 'true'\n    view.fit: {}",
+        "  - break: true",
     ] {
         assert!(super::tests::config(steps).is_err(), "accepted {steps}");
     }
@@ -73,9 +75,12 @@ fn arbitrary_script_arguments_survive_quoting_and_parent_shell_survives_exit() {
 #[derive(Default)]
 struct MemoryArtifacts {
     report: std::sync::Arc<std::sync::Mutex<Option<Value>>>,
+    ticks: std::sync::Arc<std::sync::Mutex<Vec<f64>>>,
+    events: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
 }
 impl Artifacts for MemoryArtifacts {
-    fn tick(&mut self, _: &egui::Context, _: f64) -> Result<()> {
+    fn tick(&mut self, _: &egui::Context, elapsed: f64) -> Result<()> {
+        self.ticks.lock().unwrap().push(elapsed);
         Ok(())
     }
     fn ready(&self) -> bool {
@@ -87,7 +92,8 @@ impl Artifacts for MemoryArtifacts {
     fn screenshot_pending(&self) -> bool {
         false
     }
-    fn event(&mut self, _: &Value) -> Result<()> {
+    fn event(&mut self, event: &Value) -> Result<()> {
+        self.events.lock().unwrap().push(event.clone());
         Ok(())
     }
     fn finish(&mut self, report: Value) -> Result<()> {
@@ -227,4 +233,264 @@ fn stop_prevents_new_actions_and_still_finalizes_artifacts() {
     assert_eq!(host.edits, 0);
     assert_eq!(report.lock().unwrap().as_ref().unwrap()["error"], "Stopped");
     assert!(runner.done);
+}
+
+struct Demo {
+    runner: Runner,
+    host: Host,
+    ctx: egui::Context,
+    now: f64,
+    labels: BTreeMap<String, egui::Pos2>,
+}
+impl Demo {
+    fn new(spec: Config) -> Self {
+        Self {
+            runner: Runner::new(spec, Box::new(MemoryArtifacts::default()), "demo".into()),
+            host: Host {
+                value: json!({"cpus":1}),
+                edits: 0,
+                ready: false,
+            },
+            ctx: egui::Context::default(),
+            now: 0.,
+            labels: BTreeMap::new(),
+        }
+    }
+    fn frame(&mut self, seconds: f64, events: Vec<egui::Event>) {
+        self.now += seconds;
+        let mut output = self.ctx.run_ui(
+            egui::RawInput {
+                time: Some(self.now),
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100., 800.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                self.runner.tick(&mut self.host, ui);
+                egui::Panel::bottom("footer").show(ui, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.runner.controls(ui);
+                    });
+                });
+                if ui.ctx().current_pass_index() == 0 {
+                    ui.ctx().request_discard("test layout retry");
+                }
+            },
+        );
+        fn labels(shape: &egui::Shape, found: &mut BTreeMap<String, egui::Pos2>) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    found.insert(
+                        t.galley.text().into(),
+                        t.galley.rect.translate(t.pos.to_vec2()).center(),
+                    );
+                }
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        labels(shape, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.labels.clear();
+        for shape in output.shapes {
+            labels(&shape.shape, &mut self.labels);
+        }
+        output.textures_delta.clear();
+    }
+    fn tick(&mut self, seconds: f64) {
+        self.frame(seconds, vec![]);
+    }
+    fn click(&mut self, label: &str) {
+        // Use actual egui hit testing, including disabled controls and the menu.
+        for _ in 0..3 {
+            self.tick(0.001);
+        }
+        let pos = self.labels[label];
+        self.frame(0.001, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(
+                0.001,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+    }
+}
+const EDITS: &str = "  - id: first\n    property.set: {resource: {kind: vm, name: app}, path: /cpus, value: 2}\n  - id: second\n    property.set: {resource: {kind: vm, name: app}, path: /cpus, value: 3}";
+
+#[test]
+fn next_runs_one_step_and_keeps_the_last_step_open_for_inspection() {
+    let mut spec = config(EDITS).unwrap();
+    spec.presentation.start_paused = true;
+    let mut demo = Demo::new(spec);
+    demo.tick(0.);
+    demo.tick(120.);
+    assert_eq!(demo.host.edits, 0);
+    assert_eq!(demo.runner.progress(), "Ready 0/2");
+    demo.click("Next");
+    demo.tick(0.1);
+    demo.tick(120.);
+    assert_eq!(demo.host.value["cpus"], 2);
+    assert_eq!(demo.host.edits, 1);
+    assert_eq!(demo.runner.progress(), "Paused after 1/2");
+    assert!(demo.labels.contains_key("first · property.set"));
+    assert!(demo.labels["Next"].x > 800. && demo.labels["Next"].y > 750.);
+    demo.click("Next");
+    demo.tick(0.1);
+    demo.tick(120.);
+    assert_eq!(demo.host.edits, 2);
+    assert_eq!(demo.runner.progress(), "Paused after 2/2");
+    assert!(!demo.runner.done);
+    demo.click("Next"); // Disabled at the end.
+    assert!(!demo.runner.done);
+    demo.click("Continue");
+    demo.tick(0.1);
+    assert!(demo.runner.done);
+    assert!(demo.runner.failure.is_none());
+}
+
+#[test]
+fn continue_honors_breaks_and_run_to_end_skips_them() {
+    let mut spec = Config::parse(&format!(
+        "version: 1\nname: check\nsource: vm.yaml\npresentation: {{start_paused: true, pacing: test}}\nsteps:\n{}",
+        EDITS.replace("    property.set", "    break: true\n    property.set")
+    )).unwrap();
+    assert!(spec.steps.iter().all(|s| s.breakpoint));
+    let mut demo = Demo::new(spec.clone());
+    demo.tick(0.);
+    demo.click("Continue");
+    demo.tick(0.1);
+    demo.tick(120.);
+    assert_eq!(demo.host.edits, 1);
+    assert_eq!(demo.runner.progress(), "Paused after 1/2");
+    demo.click("Continue");
+    demo.tick(0.1);
+    demo.tick(120.);
+    assert_eq!(demo.runner.progress(), "Paused after 2/2");
+
+    // The dropdown also bypasses a breakpoint on the final action.
+    spec.presentation.pacing = Pacing::Demo;
+    let mut demo = Demo::new(spec);
+    demo.tick(0.);
+    demo.click("...");
+    demo.click("Run to end");
+    for _ in 0..10 {
+        demo.tick(0.1);
+    }
+    assert_eq!(demo.host.edits, 2);
+    assert!(demo.runner.done);
+    assert!(demo.runner.failure.is_none());
+}
+
+#[test]
+fn break_freezes_the_remaining_timeout_and_next_waits_for_completion() {
+    let spec = config("  - timeout: 1s\n    wait: {resource: {kind: vm, name: app}, state: running}\n  - property.set: {resource: {kind: vm, name: app}, path: /cpus, value: 4}").unwrap();
+    let mut demo = Demo::new(spec.clone());
+    demo.tick(0.);
+    demo.tick(0.3);
+    demo.click("Break");
+    demo.tick(120.);
+    assert_eq!(demo.runner.progress(), "Paused at 1/2");
+    assert!(demo.runner.failure.is_none());
+    demo.click("Next");
+    demo.tick(0.2);
+    assert_eq!(demo.runner.progress(), "Running 1/2");
+    assert_eq!(demo.host.edits, 0);
+    demo.host.ready = true;
+    demo.tick(0.1);
+    demo.tick(120.);
+    assert_eq!(demo.runner.progress(), "Paused after 1/2");
+    assert!(demo.runner.failure.is_none());
+    assert_eq!(demo.host.edits, 0);
+
+    let mut demo = Demo::new(spec);
+    demo.tick(0.);
+    demo.tick(0.3);
+    demo.click("Break");
+    demo.tick(120.);
+    demo.click("Continue");
+    demo.tick(0.5);
+    assert!(demo.runner.failure.is_none());
+    demo.tick(0.3);
+    assert!(demo.runner.failure.as_ref().unwrap().contains("Timed out"));
+}
+
+#[test]
+fn hold_pauses_its_timer_but_keeps_recording_wall_time() {
+    let spec = config("  - hold: 1s").unwrap();
+    let artifacts = MemoryArtifacts::default();
+    let ticks = artifacts.ticks.clone();
+    let events = artifacts.events.clone();
+    let report = artifacts.report.clone();
+    let mut demo = Demo::new(spec);
+    demo.runner.artifacts = Box::new(artifacts);
+    demo.tick(0.);
+    demo.tick(0.3);
+    demo.click("Break");
+    demo.tick(120.);
+    assert!(ticks.lock().unwrap().last().unwrap() > &120.);
+    demo.click("Next");
+    demo.tick(0.5);
+    assert_eq!(demo.runner.index, 0);
+    demo.tick(0.3);
+    assert_eq!(demo.runner.progress(), "Paused after 1/1");
+    demo.click("Continue");
+    demo.tick(0.1);
+    assert!(demo.runner.done);
+    let report = report.lock().unwrap();
+    let report = report.as_ref().unwrap();
+    assert_eq!(report["status"], "passed");
+    assert!(report["duration_seconds"].as_f64().unwrap() > 121.);
+    assert_eq!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| e["event"] == "playback_changed" && e["mode"] == "paused")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn stop_while_paused_finalizes_without_executing_more_actions() {
+    let mut spec = config(EDITS).unwrap();
+    spec.presentation.start_paused = true;
+    let mut demo = Demo::new(spec);
+    demo.tick(0.);
+    demo.click("Next");
+    demo.tick(0.1);
+    demo.click("...");
+    demo.click("Stop");
+    demo.tick(0.1);
+    assert!(demo.runner.done);
+    assert_eq!(demo.host.edits, 1);
+    assert_eq!(demo.runner.failure.as_deref(), Some("Stopped"));
+}
+
+#[test]
+fn test_pacing_skips_timed_holds_but_next_still_stops_after_one_step() {
+    let mut spec = config("  - hold: 2m\n  - hold: 5s\n  - view.fit: {}").unwrap();
+    spec.presentation.start_paused = true;
+    spec.presentation.pacing = Pacing::Test;
+    let mut demo = Demo::new(spec);
+    demo.tick(0.);
+    demo.click("Next");
+    demo.tick(0.1);
+    assert_eq!(demo.runner.progress(), "Paused after 1/3");
+    demo.click("Continue");
+    for _ in 0..5 {
+        demo.tick(0.1);
+    }
+    assert!(demo.runner.done);
+    assert!(demo.runner.failure.is_none());
 }

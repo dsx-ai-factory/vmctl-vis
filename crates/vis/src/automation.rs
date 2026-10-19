@@ -64,6 +64,8 @@ pub trait Controls {
 /// constructs one, loads executable instructions, or starts a recorder.
 pub trait Driver {
     fn tick(&mut self, controls: &mut dyn Controls, ui: &mut egui::Ui);
+    /// Compact controls hosted at the right of the app footer, in RTL layout.
+    fn controls(&mut self, ui: &mut egui::Ui);
     fn cancel(&mut self);
     fn finished(&self) -> bool;
 }

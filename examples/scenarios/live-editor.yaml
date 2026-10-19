@@ -1,0 +1,28 @@
+version: 1
+name: live-editor
+source: ../../tests/fixtures/editor.yaml
+presentation:
+  start_paused: true
+recording:
+  output: ../../artifacts/scenarios
+steps:
+  - id: overview
+    view.fit: {}
+  - id: controller
+    view.focus:
+      resource: {kind: vm, name: controller}
+    break: true
+  - hold: 2s
+  - id: memory
+    property.set:
+      resource: {kind: vm, name: controller}
+      path: /memory_mib
+      value: 8192
+    break: true
+  - property.expect:
+      resource: {kind: vm, name: controller}
+      path: /memory_mib
+      equals: 8192
+  - hold: 3s
+  - screenshot: properties.png
+  - view.fit: {}

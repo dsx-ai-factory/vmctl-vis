@@ -207,17 +207,12 @@ pub(crate) fn show(
                                 .begin(ui);
                             let mut hovered = false;
                             row.content_ui.horizontal(|ui| {
-                                if let Some(live) = graph.live.get(id).cloned() {
+                                if let Some(live) = graph.live.get(id) {
                                     crate::live::status_dot(
                                         ui,
                                         &live.label(),
                                         &live.resource.detail,
                                     );
-                                    if id.kind == ResourceKind::Vm
-                                        && let Some(command) = crate::live::resource_menu(ui, &live)
-                                    {
-                                        graph.live_command = Some(command);
-                                    }
                                 }
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),

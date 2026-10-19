@@ -263,21 +263,21 @@ mod tests {
         doc.commit(config.clone());
         doc.mark_exported(config);
         assert!(!doc.dirty());
-        let mapped = map_resources(&doc, &stack, true, true);
+        let mapped = map_resources(&doc, &stack, true);
         let app = &mapped[&ResourceId::new(ResourceKind::Vm, "app")];
         assert_eq!(app.draft["CPUs"], "8");
         assert_eq!(app.resource.observed.as_ref().unwrap()["CPUs"], "2");
         assert_eq!(app.difference(), Difference::Changed);
         // Undoing the model edit matches inventory.
         doc.undo();
-        let mapped = map_resources(&doc, &stack, true, true);
+        let mapped = map_resources(&doc, &stack, true);
         let app = &mapped[&ResourceId::new(ResourceKind::Vm, "app")];
         assert_eq!(app.difference(), Difference::Present);
     }
 
     #[test]
     fn distinguishes_missing_unknown_extra_and_aliases_without_inventing_defaults() {
-        let mapped = map_resources(&doc(), &stack(), true, true);
+        let mapped = map_resources(&doc(), &stack(), true);
         for (kind, name, expected) in [
             (ResourceKind::Vm, "app", Difference::Present),
             (ResourceKind::Vm, "missing", Difference::Missing),
@@ -306,13 +306,11 @@ mod tests {
     #[test]
     fn lost_connection_never_claims_missing_or_current() {
         let stack = stack();
-        let mapped = map_resources(&doc(), &stack, false, false);
+        let mapped = map_resources(&doc(), &stack, false);
         assert!(
             mapped
                 .values()
-                .all(|r| r.difference() == Difference::Unknown
-                    && r.state() == "stale"
-                    && !r.enabled)
+                .all(|r| r.difference() == Difference::Unknown && r.state() == "stale")
         );
     }
 
@@ -335,7 +333,7 @@ mod tests {
         .unwrap();
         let state = |stack: &Stack, fresh| crate::live::State {
             stack: Some(stack.clone()),
-            resources: map_resources(&doc, stack, fresh, fresh),
+            resources: map_resources(&doc, stack, fresh),
             fresh,
             enabled: fresh,
             host_file_changed: false,
@@ -429,7 +427,7 @@ mod tests {
     fn runtime_resources_are_selectable_without_mutating_the_draft_or_inventing_edges() {
         let doc = doc();
         let before = vmctl_viz_core::document_yaml(&doc.config).unwrap();
-        let resources = map_resources(&doc, &stack(), true, true);
+        let resources = map_resources(&doc, &stack(), true);
         let mut topology = manifest::topology(&doc);
         let edges = topology.edges.len();
         augment_topology(&mut topology, &resources);

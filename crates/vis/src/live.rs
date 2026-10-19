@@ -15,7 +15,6 @@ use vmctl_viz_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
 pub(super) struct LiveResource {
     pub resource: Resource,
     pub fresh: bool,
-    pub enabled: bool,
     pub not_deployed: bool,
     pub in_draft: bool,
     pub draft: BTreeMap<String, String>,
@@ -26,7 +25,7 @@ mod tests {
     use super::*;
     use vmctl_viz_api::ManifestStatus;
     #[test]
-    fn runtime_names_map_to_declarations_and_stale_state_disables_actions() {
+    fn runtime_names_map_to_declarations_and_stale_state_is_preserved() {
         let config = vmctl_viz_core::schema::from_yaml("version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: existing-lan\nvolumes:\n  data:\n    size: 1GiB\ndevices:\n  chip:\n    image: device\nvms:\n  app:\n    image: vm\n").unwrap();
         let doc = Document::new(config, ".".into());
         let resources = [
@@ -57,7 +56,7 @@ mod tests {
             resources,
             job: None,
         };
-        let live = map_resources(&doc, &stack, true, true);
+        let live = map_resources(&doc, &stack, true);
         assert_eq!(
             live[&ResourceId::new(ResourceKind::Network, "alias")].state(),
             "present"
@@ -70,13 +69,12 @@ mod tests {
             live[&ResourceId::new(ResourceKind::Device, "chip")].state(),
             "ready"
         );
-        assert!(
-            live[&ResourceId::new(ResourceKind::Vm, "app")]
-                .resource
-                .supports(Action::Down)
+        assert_eq!(
+            live[&ResourceId::new(ResourceKind::Vm, "app")].state(),
+            "running"
         );
-        let stale = map_resources(&doc, &stack, false, false);
-        assert!(stale.values().all(|r| r.state() == "stale" && !r.enabled));
+        let stale = map_resources(&doc, &stack, false);
+        assert!(stale.values().all(|r| r.state() == "stale"));
     }
 }
 impl LiveResource {
@@ -119,7 +117,7 @@ impl State {
             });
         let resources = stack
             .as_ref()
-            .map(|stack| map_resources(doc, stack, fresh, enabled))
+            .map(|stack| map_resources(doc, stack, fresh))
             .unwrap_or_default();
         Self {
             stack,
@@ -134,7 +132,6 @@ pub(super) fn map_resources(
     doc: &Document,
     stack: &Stack,
     fresh: bool,
-    enabled: bool,
 ) -> BTreeMap<ResourceId, LiveResource> {
     let not_deployed = crate::drift::not_deployed(stack);
     let mut mapped: BTreeMap<_, _> = doc
@@ -179,7 +176,6 @@ pub(super) fn map_resources(
                 LiveResource {
                     resource,
                     fresh,
-                    enabled,
                     not_deployed,
                     in_draft: true,
                     draft,
@@ -213,7 +209,6 @@ pub(super) fn map_resources(
             LiveResource {
                 resource: resource.clone(),
                 fresh,
-                enabled,
                 not_deployed,
                 in_draft: false,
                 draft: BTreeMap::new(),
@@ -240,58 +235,9 @@ pub(super) fn status_dot(ui: &mut egui::Ui, state: &str, detail: &str) {
     response.on_hover_text(format!("{state}\n{detail}"));
 }
 #[derive(Clone)]
-pub(super) enum ResourceCommand {
-    Action(String, Action),
-    Terminal(String),
-}
-pub(super) fn resource_menu(ui: &mut egui::Ui, live: &LiveResource) -> Option<ResourceCommand> {
-    let mut command = None;
-    let (response, _) = egui::containers::menu::MenuButton::from_button(
-        egui::Button::new(RichText::new("...").color(Palette::of(ui).muted))
-            .frame(false)
-            .min_size(egui::vec2(24., 24.)),
-    )
-    .ui(ui, |ui| {
-        ui.strong(&live.resource.name);
-        for action in [Action::Up, Action::Down, Action::Restart] {
-            let hint = match action {
-                Action::Down => "Stop VM",
-                Action::Up => "Start VM",
-                _ => "Restart VM",
-            };
-            if ui
-                .add_enabled(
-                    live.enabled && live.resource.supports(action),
-                    egui::Button::new(action.label()),
-                )
-                .on_hover_text(hint)
-                .clicked()
-            {
-                command = Some(ResourceCommand::Action(live.resource.name.clone(), action));
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui
-            .add_enabled(
-                live.fresh && live.resource.has_terminal(),
-                egui::Button::new("Open shell"),
-            )
-            .clicked()
-        {
-            command = Some(ResourceCommand::Terminal(live.resource.name.clone()));
-            ui.close();
-        }
-    });
-    response.on_hover_text("VM actions");
-    command
-}
-
-#[derive(Clone)]
 struct Operation {
     stack: String,
     name: String,
-    resource: Option<String>,
     action: Action,
     draft: Option<StackConfig>,
     revision: Option<String>,
@@ -512,7 +458,6 @@ impl EditorLive {
             self.confirm = Some(Operation {
                 stack: stack.id.clone(),
                 name: stack.name.clone(),
-                resource: None,
                 action,
                 draft: apply.then(|| doc.config.clone()),
                 revision: stack.revision.clone(),
@@ -520,33 +465,19 @@ impl EditorLive {
             ui.close();
         }
     }
-    pub fn command(
+    pub fn open_terminal(
         &mut self,
         ctx: &egui::Context,
         client: Client,
         state: &State,
-        command: ResourceCommand,
+        name: &str,
     ) {
         let Some(stack) = &state.stack else {
             return;
         };
-        match command {
-            ResourceCommand::Action(resource, action) => {
-                self.confirm = Some(Operation {
-                    stack: stack.id.clone(),
-                    name: stack.name.clone(),
-                    resource: Some(resource),
-                    action,
-                    draft: None,
-                    revision: None,
-                })
-            }
-            ResourceCommand::Terminal(name) => {
-                self.terminal
-                    .activate(ctx, client, stack, &name, state.fresh);
-                self.requested_panel = Some(Panel::Terminals);
-            }
-        }
+        self.terminal
+            .activate(ctx, client, stack, name, state.fresh);
+        self.requested_panel = Some(Panel::Terminals);
     }
     pub fn activity(&mut self, ui: &mut egui::Ui, state: &State) {
         if self.pending_saved.is_some() {
@@ -586,7 +517,7 @@ impl EditorLive {
     pub fn dialogs(&mut self, ctx: &egui::Context, client: &Client, state: &State, dirty: bool) {
         if let Some(operation) = self.confirm.clone() {
             egui::Modal::new(egui::Id::new("editor_live_action")).show(ctx, |ui| {
-                let target = operation.resource.as_deref().unwrap_or(&operation.name);
+                let target = &operation.name;
                 ui.set_max_width(600.0);
                 let label = if operation.draft.is_some() { "Apply & restart" } else { operation.action.label() };
                 ui.heading(format!("{label} {target}?"));
@@ -595,26 +526,21 @@ impl EditorLive {
                     ui.monospace(state.stack.as_ref().and_then(|s| s.path.as_deref()).unwrap_or("Host file unavailable"));
                     ui.label("Restart all VMs. In-memory state is lost; disks are kept.");
                 } else {
-                    ui.label(match (&operation.resource, operation.action) {
-                        (Some(_), Action::Down | Action::Stop) => "Stop VM. Disk is kept.",
-                        (Some(_), Action::Up) => "Start VM.",
-                        (Some(_), _) => "Restart VM. Disk is kept.",
-                        (None, Action::Up) => "Start stack from the saved host file.",
-                        (None, Action::Down) => "Delete stack VMs, disks, and owned networks. Named volumes are kept.",
+                    ui.label(match operation.action {
+                        Action::Up => "Start stack from the saved host file.",
+                        Action::Down => "Delete stack VMs, disks, and owned networks. Named volumes are kept.",
                         _ => "Stop all VMs. Disks are kept.",
                     });
                     if dirty { ui.label("Unapplied editor changes"); }
                 }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm = None; }
-                    let needs_model = operation.resource.is_none() && matches!(operation.action, Action::Up | Action::Restart);
-                    if ui.add_enabled(state.enabled && (!needs_model || !state.host_file_changed) && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} {}", operation.action.label(), if operation.resource.is_some() { "VM" } else { "stack" }) })).clicked() {
+                    let needs_model = matches!(operation.action, Action::Up | Action::Restart);
+                    if ui.add_enabled(state.enabled && (!needs_model || !state.host_file_changed) && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} stack", operation.action.label()) })).clicked() {
                         let (route, body) = if let Some(config) = operation.draft {
                             let yaml = vmctl_viz_core::document_yaml(&config).expect("typed model serializes");
                             self.pending_saved = Some(config);
                             (format!("/stacks/{}/apply", operation.stack), serde_json::json!({"yaml":yaml, "expected_revision":operation.revision}))
-                        } else if let Some(name) = operation.resource {
-                            (format!("/stacks/{}/resources/actions", operation.stack), serde_json::json!({"name":name,"action":operation.action}))
                         } else { (format!("/stacks/{}/actions", operation.stack), serde_json::json!({"action":operation.action})) };
                         self.pending = Some(client.request(ctx, &route, Some(body)));
                         self.confirm = None; self.requested_panel = Some(Panel::Activity);

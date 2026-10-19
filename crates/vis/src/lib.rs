@@ -247,12 +247,8 @@ impl App {
         if let Some(id) = &self.selected
             && id.kind == ResourceKind::Vm
         {
-            self.live.command(
-                ctx,
-                self.launcher.client(),
-                state,
-                live::ResourceCommand::Terminal(id.name.clone()),
-            );
+            self.live
+                .open_terminal(ctx, self.launcher.client(), state, &id.name);
         }
     }
     fn report(&mut self, result: Result<()>, success: &str) {
@@ -597,10 +593,6 @@ impl eframe::App for App {
                 });
             });
         self.workspace = workspace;
-        if let Some(command) = self.graph.live_command.take() {
-            self.live
-                .command(ui.ctx(), self.launcher.client(), &live_state, command);
-        }
         self.sync_workspace();
         self.diagram_dialog(ui.ctx());
         self.launcher.connection_dialog(ui.ctx());

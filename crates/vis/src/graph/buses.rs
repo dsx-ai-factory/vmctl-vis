@@ -9,11 +9,12 @@ const BUS_GAP: f32 = 16.0;
 impl Scene {
     pub(super) fn buses(
         t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
         positions: &BTreeMap<String, Pos2>,
         offsets: &BTreeMap<String, f32>,
         show_all: bool,
     ) -> Self {
-        let mut scene = Self::overview_cards(t, positions);
+        let mut scene = Self::overview_cards(t, nic_counts, positions);
         scene.presidents.clear();
         scene
             .cards

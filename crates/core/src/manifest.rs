@@ -202,15 +202,6 @@ pub fn topology(doc: &Document) -> Topology {
                         .map(|v| v.to_string())
                         .unwrap_or_else(|| "Default".into()),
                 ),
-                Field::new(
-                    "Managed NICs",
-                    (nics.len()
-                        + vm.devices
-                            .values()
-                            .filter(|d| d.network.as_ref().is_some_and(|n| !n.is_empty()))
-                            .count())
-                    .to_string(),
-                ),
             ],
         ));
         if let VmImage::Tag(tag) = &vm.image
@@ -342,6 +333,11 @@ pub fn topology(doc: &Document) -> Topology {
         }
     }
     t.nodes.extend(networks.into_values());
+    let nic_counts = t.nic_counts();
+    for node in t.nodes.iter_mut().filter(|n| n.kind == NodeKind::Machine) {
+        node.fields
+            .push(Field::new("Managed NICs", nic_counts[&node.id].to_string()));
+    }
     for e in &t.edges {
         if !t.nodes.iter().any(|n| n.id == e.to) {
             t.diagnostics

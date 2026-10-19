@@ -114,6 +114,8 @@ impl App {
 
     fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Topology, live_state: &live::State) {
         let colors = Palette::of(ui);
+        // Layout priority uses all NICs, including those on hidden networks.
+        let nic_counts = t.nic_counts();
         let t = self.graph.visible_topology(t);
         ui.horizontal_wrapped(|ui| {
             // ComboBox nests a horizontal row; give it the full padded button height.
@@ -128,7 +130,7 @@ impl App {
             if ui.button("Layout").clicked() {
                 self.graph.reset();
             }
-            self.graph.controls(ui, &t);
+            self.graph.controls(ui, &t, &nic_counts);
             if ui
                 .add_enabled(
                     self.diagram_pending.is_none(),
@@ -157,7 +159,7 @@ impl App {
             );
         });
         let previous = self.graph.selected.clone();
-        let selection_clicked = self.graph.show(ui, &t, &self.filter);
+        let selection_clicked = self.graph.show(ui, &t, &nic_counts, &self.filter);
         if selection_clicked || previous != self.graph.selected {
             self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
             self.sidebar_reveal = self.selected.clone();

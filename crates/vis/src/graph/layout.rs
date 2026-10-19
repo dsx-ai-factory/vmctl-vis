@@ -20,31 +20,7 @@ pub(super) fn members<'a>(t: &'a Topology, network: &str) -> BTreeSet<&'a str> {
         .collect()
 }
 
-// Use the same total (including native uplinks and repeated NICs) for election
-// and layout priority. Declared counts survive filtering of unrelated networks.
-fn nic_counts(t: &Topology) -> BTreeMap<&str, usize> {
-    let mut counts = BTreeMap::new();
-    for node in &t.nodes {
-        counts.insert(node.id.as_str(), 0);
-    }
-    for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
-        *counts.entry(edge.from.as_str()).or_default() += 1;
-    }
-    for node in &t.nodes {
-        if let Some(count) = node
-            .fields
-            .iter()
-            .find(|f| f.label == "Managed NICs")
-            .and_then(|f| f.value.parse().ok())
-        {
-            counts.insert(node.id.as_str(), count);
-        }
-    }
-    counts
-}
-
-fn machine_order(t: &Topology) -> Vec<&Node> {
-    let counts = nic_counts(t);
+fn machine_order<'a>(t: &'a Topology, counts: &BTreeMap<String, usize>) -> Vec<&'a Node> {
     let mut machines: Vec<_> = t
         .nodes
         .iter()
@@ -56,8 +32,10 @@ fn machine_order(t: &Topology) -> Vec<&Node> {
 
 /// Each network is represented by its attached node with the most total NICs.
 /// A stable ID tie-break keeps the election independent of declaration order.
-pub(super) fn presidents(t: &Topology) -> BTreeMap<String, String> {
-    let counts = nic_counts(t);
+pub(super) fn presidents(
+    t: &Topology,
+    counts: &BTreeMap<String, usize>,
+) -> BTreeMap<String, String> {
     let mut presidents = BTreeMap::<String, String>::new();
     for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
         presidents
@@ -184,15 +162,15 @@ struct ResourceGroup<'a> {
 
 fn resource_groups<'a>(
     t: &'a Topology,
+    counts: &BTreeMap<String, usize>,
     presidents: &'a BTreeMap<String, String>,
 ) -> Vec<ResourceGroup<'a>> {
-    let machines = machine_order(t);
+    let machines = machine_order(t, counts);
     let leaders: Vec<_> = machines
         .iter()
         .filter(|n| presidents.values().any(|id| id == &n.id))
         .map(|n| n.id.as_str())
         .collect();
-    let counts = nic_counts(t);
     let memberships = rack_memberships(t);
     let mut groups: Vec<_> = memberships
         .iter()
@@ -231,7 +209,7 @@ fn resource_groups<'a>(
                             )
                         })
                 });
-            let priority = ids.iter().map(|id| counts[id]).max().unwrap_or(0);
+            let priority = ids.iter().map(|id| counts[*id]).max().unwrap_or(0);
             ResourceGroup {
                 ids,
                 owner,
@@ -269,10 +247,10 @@ fn resource_groups<'a>(
 // shorter than the distance to a neighboring group or its shared devices.
 fn group_positions(
     t: &Topology,
+    counts: &BTreeMap<String, usize>,
     group: &ResourceGroup<'_>,
     leaders: &BTreeSet<String>,
 ) -> BTreeMap<String, Pos2> {
-    let counts = nic_counts(t);
     let power_links: Vec<_> = t
         .edges
         .iter()
@@ -289,7 +267,7 @@ fn group_positions(
     pairs.sort_by_key(|pair| {
         (
             !group.owner.is_some_and(|id| pair.contains(id)),
-            std::cmp::Reverse(pair.iter().map(|id| counts[id]).max().unwrap_or(0)),
+            std::cmp::Reverse(pair.iter().map(|id| counts[*id]).max().unwrap_or(0)),
             *pair.first().unwrap(),
         )
     });
@@ -299,7 +277,7 @@ fn group_positions(
         .copied()
         .filter(|id| leaders.contains(*id))
         .collect();
-    hubs.sort_by_key(|id| (std::cmp::Reverse(counts[id]), *id));
+    hubs.sort_by_key(|id| (std::cmp::Reverse(counts[*id]), *id));
     let columns = ((pairs.len() as f32).sqrt().ceil().clamp(1.0, 4.0) as usize).max(hubs.len());
     let mut positions = BTreeMap::new();
     for (i, id) in hubs.iter().enumerate() {
@@ -326,7 +304,7 @@ fn group_positions(
                 power_links
                     .iter()
                     .any(|(from, to)| from == id && pair.contains(to)),
-                std::cmp::Reverse(counts[id]),
+                std::cmp::Reverse(counts[*id]),
                 *id,
             )
         });
@@ -408,15 +386,18 @@ fn place_near(
     positions.insert(id.to_owned(), p);
 }
 
-pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>) {
+pub(super) fn sync_overview(
+    t: &Topology,
+    counts: &BTreeMap<String, usize>,
+    positions: &mut BTreeMap<String, Pos2>,
+) {
     profiling::scope!("layout.sync_overview");
-    let presidents = presidents(t);
+    let presidents = presidents(t, counts);
     let leaders: BTreeSet<_> = presidents.values().cloned().collect();
     let upstream = upstream_nodes(t, &presidents);
     positions.retain(|id, _| t.node(id).is_some() && !presidents.contains_key(id));
-    let groups = resource_groups(t, &presidents);
-    let counts = nic_counts(t);
-    let machines = machine_order(t);
+    let groups = resource_groups(t, counts, &presidents);
+    let machines = machine_order(t, counts);
     let order: Vec<_> = machines
         .iter()
         .filter(|n| {
@@ -437,7 +418,7 @@ pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>
                 .copied()
                 .filter(|id| leaders.contains(*id))
                 .collect();
-            hubs.sort_by_key(|id| (std::cmp::Reverse(counts[id]), *id));
+            hubs.sort_by_key(|id| (std::cmp::Reverse(counts[*id]), *id));
             hubs
         })
         .collect();
@@ -472,7 +453,7 @@ pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>
         let blocks: Vec<_> = groups
             .iter()
             .filter(|g| g.owner == owner && !g.ids.iter().all(|id| upstream.contains(*id)))
-            .map(|g| group_positions(t, g, &leaders))
+            .map(|g| group_positions(t, counts, g, &leaders))
             .filter(|p| !p.is_empty())
             .collect();
         let width = |block: &BTreeMap<String, Pos2>| {
@@ -595,12 +576,17 @@ pub(super) fn sync_overview(t: &Topology, positions: &mut BTreeMap<String, Pos2>
     constrain_tiers(t, &leaders, &upstream, positions);
 }
 
-pub(super) fn sync_focus(t: &Topology, network: &str, positions: &mut BTreeMap<String, Pos2>) {
+pub(super) fn sync_focus(
+    t: &Topology,
+    counts: &BTreeMap<String, usize>,
+    network: &str,
+    positions: &mut BTreeMap<String, Pos2>,
+) {
     profiling::scope!("layout.sync_focus");
     let members = members(t, network);
     positions.retain(|id, _| members.contains(id.as_str()));
-    let elected = presidents(t).get(network).cloned();
-    let machines: Vec<_> = machine_order(t)
+    let elected = presidents(t, counts).get(network).cloned();
+    let machines: Vec<_> = machine_order(t, counts)
         .into_iter()
         .filter(|n| members.contains(n.id.as_str()) && Some(&n.id) != elected.as_ref())
         .collect();
@@ -721,19 +707,27 @@ fn network_indices(t: &Topology) -> BTreeMap<String, usize> {
 }
 
 impl Scene {
-    pub fn overview(t: &Topology, positions: &BTreeMap<String, Pos2>) -> Self {
-        let mut scene = Self::overview_cards(t, positions);
+    pub fn overview(
+        t: &Topology,
+        counts: &BTreeMap<String, usize>,
+        positions: &BTreeMap<String, Pos2>,
+    ) -> Self {
+        let mut scene = Self::overview_cards(t, counts, positions);
         scene.route_nics(t);
         scene
     }
 
-    pub(super) fn overview_cards(t: &Topology, positions: &BTreeMap<String, Pos2>) -> Self {
+    pub(super) fn overview_cards(
+        t: &Topology,
+        counts: &BTreeMap<String, usize>,
+        positions: &BTreeMap<String, Pos2>,
+    ) -> Self {
         profiling::scope!("layout.overview");
         let cards = positions
             .iter()
             .map(|(id, p)| (id.clone(), card(*p)))
             .collect();
-        let presidents = presidents(t);
+        let presidents = presidents(t, counts);
         let mut scene = Self {
             cards,
             bands: BTreeMap::new(),
@@ -746,7 +740,6 @@ impl Scene {
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
         };
-        let counts = nic_counts(t);
         scene.groups = rack_memberships(t)
             .into_iter()
             .filter(|members| members.len() > 1)

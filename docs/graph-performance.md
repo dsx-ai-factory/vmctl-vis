@@ -226,7 +226,8 @@ uv run scripts/check_web.py --dist artifacts/performance-release/site
 ```
 
 Add `--browser /path/to/chromium` to use an installed Chromium. Otherwise install
-Playwright's browser as described in the README. The script loads and verifies
+Playwright's browser with `uv run --with 'playwright>=1.64,<2' playwright install chromium`.
+The script loads and verifies
 the actual YAML through drag-and-drop and the topology download, then pans,
 zooms around the TOR card, and pans again at a fixed 1500×960 viewport. It saves
 screenshots, topology JSON, raw callback durations, a summary, and a Chrome

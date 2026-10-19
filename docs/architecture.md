@@ -93,8 +93,7 @@ whitelist display fields so resolved guest environment values do not enter the A
 
 The local API requires bearer authentication and explicit CORS origins. Static
 assets can be served from the same process. Registered manifest paths and jobs
-are session-only; deployed stacks persist in vmctl's own catalog. See the README
-for commands and prototype limits.
+are session-only; deployed stacks persist in vmctl's own catalog.
 
 The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable

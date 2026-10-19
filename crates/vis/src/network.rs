@@ -22,6 +22,8 @@ pub(super) struct Network {
     capture: Option<(Client, String)>,
     pending: Option<(Client, Request, Receiver<Reply<NetworkReply>>)>,
     abandoned: Vec<(Client, Receiver<Reply<NetworkReply>>)>,
+    closing: Vec<Receiver<Reply>>,
+    cleanup_error: Option<String>,
     snapshot: Option<NetworkSnapshot>,
     next_poll: f64,
     received: f64,
@@ -117,13 +119,78 @@ impl Filter {
     }
 }
 impl Network {
+    pub(crate) fn start(
+        &mut self,
+        ctx: &egui::Context,
+        client: &Client,
+        stack: &Stack,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.capture.is_none() && self.pending.is_none(),
+            "capture already active"
+        );
+        self.error.clear();
+        self.pending = Some((
+            client.clone(),
+            Request::Start,
+            client.request_with(
+                ctx,
+                &format!("/stacks/{}/network", stack.id),
+                Some(serde_json::json!({})),
+                |bytes| Request::Start.decode(bytes),
+            ),
+        ));
+        Ok(())
+    }
+    pub(crate) fn stop(&mut self, ctx: &egui::Context) {
+        if let Some((client, id)) = &self.capture {
+            self.pending = Some((
+                client.clone(),
+                Request::Stop,
+                client.request_with(
+                    ctx,
+                    &format!("/network/{id}/close"),
+                    Some(serde_json::json!({})),
+                    |bytes| Request::Stop.decode(bytes),
+                ),
+            ));
+        }
+    }
+    pub(crate) fn automation_snapshot(&self, now: f64) -> anyhow::Result<Option<&NetworkSnapshot>> {
+        anyhow::ensure!(self.error.is_empty(), "capture failed: {}", self.error);
+        Ok(self
+            .snapshot
+            .as_ref()
+            .filter(|_| self.capture.is_some() && now - self.received <= 3.))
+    }
+    pub(crate) fn automation_stopped(&self) -> anyhow::Result<bool> {
+        anyhow::ensure!(self.error.is_empty(), "capture failed: {}", self.error);
+        Ok(self.capture.is_none() && self.pending.is_none())
+    }
+    pub(crate) fn automation_filter(&mut self, filter: &crate::automation::TrafficFilter) {
+        self.filter = Filter {
+            network: filter.network.clone(),
+            protocol: filter.protocol.to_uppercase(),
+            vni: filter.vni.map(|v| v.to_string()).unwrap_or_default(),
+            search: filter.search.clone(),
+            include_related: false,
+        };
+    }
+    pub(crate) fn automation_cleanup(&self) -> anyhow::Result<bool> {
+        anyhow::ensure!(
+            self.cleanup_error.is_none(),
+            "capture cleanup failed: {}",
+            self.cleanup_error.as_deref().unwrap_or_default()
+        );
+        Ok(self.abandoned.is_empty() && self.closing.is_empty())
+    }
     pub fn reset(&mut self, ctx: &egui::Context) {
         if let Some((client, id)) = self.capture.take() {
-            client.request(
+            self.closing.push(client.request(
                 ctx,
                 &format!("/network/{id}/close"),
                 Some(serde_json::json!({})),
-            );
+            ));
         }
         let mut abandoned = std::mem::take(&mut self.abandoned);
         if let Some((client, Request::Start, rx)) = self.pending.take() {
@@ -131,19 +198,34 @@ impl Network {
         }
         *self = Self {
             abandoned,
+            closing: std::mem::take(&mut self.closing),
+            cleanup_error: self.cleanup_error.take(),
             ..Self::default()
         };
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
         profiling::scope!("network.tick");
+        self.closing.retain(|rx| match rx.try_recv() {
+            Ok(reply) => {
+                if let Err(error) = reply {
+                    self.cleanup_error = Some(error);
+                }
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.cleanup_error = Some("capture close disconnected".into());
+                false
+            }
+        });
         self.abandoned.retain(|(client, rx)| match rx.try_recv() {
             Ok(Ok(value)) => {
                 if let NetworkReply::Started(session) = value {
-                    client.request(
+                    self.closing.push(client.request(
                         ctx,
                         &format!("/network/{}/close", session.id),
                         Some(serde_json::json!({})),
-                    );
+                    ));
                 }
                 false
             }
@@ -188,7 +270,11 @@ impl Network {
                 }),
             ));
         }
-        if self.capture.is_some() || self.pending.is_some() || !self.abandoned.is_empty() {
+        if self.capture.is_some()
+            || self.pending.is_some()
+            || !self.abandoned.is_empty()
+            || !self.closing.is_empty()
+        {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

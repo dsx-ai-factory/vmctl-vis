@@ -28,15 +28,32 @@ pub fn run(
     quit_after: Option<Duration>,
     connection: (String, String),
     lifecycle: NativeLifecycle,
+    automation: Option<crate::automation::Options>,
 ) -> Result<()> {
     #[cfg(feature = "profile")]
     let _profile = crate::performance::native_capture()?;
+    let size = automation
+        .as_ref()
+        .map_or([1500., 960.], |a| a.viewport.map(|v| v as f32));
+    let automated = automation.is_some();
+    // eframe reads saved window settings even when persist_window is false.
+    // Drivers must neither inherit nor overwrite the user's normal workspace.
+    let isolated_storage = automated.then(tempfile::tempdir).transpose()?;
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(format!("vmctl -- {}", doc.name()))
+        .with_inner_size(size)
+        .with_resizable(!automated)
+        .with_min_inner_size([1050.0, 700.0]);
+    if automated {
+        viewport = viewport.with_min_inner_size(size).with_max_inner_size(size);
+    }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
-        viewport: egui::ViewportBuilder::default()
-            .with_title(format!("vmctl -- {}", doc.name()))
-            .with_inner_size([1500.0, 960.0])
-            .with_min_inner_size([1050.0, 700.0]),
+        persist_window: !automated,
+        persistence_path: isolated_storage
+            .as_ref()
+            .map(|dir| dir.path().join("state.ron")),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -50,6 +67,14 @@ pub fn run(
                 eprintln!("Profiling renderer: {:?}", state.adapter.get_info());
             }
             let mut app = App::new(cc, doc);
+            if let Some(automation) = automation {
+                app.theme = automation.theme;
+                cc.egui_ctx.set_theme(app.theme);
+                cc.egui_ctx.set_pixels_per_point(1.);
+                app.graph = Graph::default();
+                app.workspace = workspace::Workspace::default();
+                app.driver = Some(automation.driver);
+            }
             app.vm_bin = vm_bin;
             app.deadline = deadline;
             app.quit_after = quit_after;
@@ -67,6 +92,13 @@ impl App {
             .exit_requested
             .load(std::sync::atomic::Ordering::Acquire)
             || self.quit_after.is_some_and(|d| self.started.elapsed() >= d);
+        if let Some(driver) = &mut self.driver {
+            if !driver.finished() && (forced || ctx.input(|i| i.viewport().close_requested())) {
+                driver.cancel();
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            return;
+        }
         if forced || (self.waiting_for_operation && !(self.lifecycle.prepare_close)()) {
             self.allow_close = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

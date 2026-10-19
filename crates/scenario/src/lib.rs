@@ -1,0 +1,656 @@
+//! Shared, nonblocking scenario execution. Only the native adapter accesses files
+//! and processes; the runner uses UI time, app actions, and an artifact sink.
+pub mod config;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
+mod script;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{Result, bail, ensure};
+use config::{Action, Config, Pacing, Panel, Step};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use vmctl_viz_vis::automation::{Controls, Driver, Panel as ToolPanel, TerminalId, TrafficFilter};
+
+pub(crate) trait Artifacts {
+    fn tick(&mut self, ctx: &egui::Context, elapsed: f64) -> Result<()>;
+    fn ready(&self) -> bool;
+    fn screenshot(&mut self, name: &str) -> Result<()>;
+    fn screenshot_pending(&self) -> bool;
+    fn event(&mut self, event: &Value) -> Result<()>;
+    fn finish(&mut self, report: Value) -> Result<()>;
+    fn finished(&mut self) -> Option<Result<()>>;
+}
+
+struct Command {
+    marker: String,
+    cursor: u64,
+    expected: i32,
+    tail: Vec<u8>,
+    result: Option<i32>,
+}
+struct Terminal {
+    id: TerminalId,
+    cursor: u64,
+    command: Option<Command>,
+}
+pub(crate) struct Runner {
+    config: Config,
+    artifacts: Box<dyn Artifacts>,
+    nonce: String,
+    start: Option<f64>,
+    index: usize,
+    entered: Option<f64>,
+    applied: bool,
+    settle_until: f64,
+    terminals: BTreeMap<String, Terminal>,
+    transcripts: BTreeMap<String, String>,
+    capture: Option<String>,
+    rows: Vec<Value>,
+    failure: Option<String>,
+    finishing: Option<f64>,
+    submitted: bool,
+    cleanup_started: bool,
+    paused: bool,
+    done: bool,
+    last_wait: String,
+}
+impl Runner {
+    pub(crate) fn new(config: Config, artifacts: Box<dyn Artifacts>, nonce: String) -> Self {
+        Self {
+            config,
+            artifacts,
+            nonce,
+            start: None,
+            index: 0,
+            entered: None,
+            applied: false,
+            settle_until: 0.,
+            terminals: BTreeMap::new(),
+            transcripts: BTreeMap::new(),
+            capture: None,
+            rows: vec![],
+            failure: None,
+            finishing: None,
+            submitted: false,
+            cleanup_started: false,
+            paused: false,
+            done: false,
+            last_wait: String::new(),
+        }
+    }
+    fn stop(&mut self) {
+        if !self.done && self.finishing.is_none() {
+            self.failure = Some("Stopped".into());
+        }
+    }
+    pub(crate) fn controls(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("scenario_controls").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong(&self.config.name);
+                ui.label(if self.finishing.is_some() {
+                    "Finishing".into()
+                } else if self.paused {
+                    "Paused".into()
+                } else {
+                    format!(
+                        "Running {}/{}",
+                        (self.index + 1).min(self.config.steps.len()),
+                        self.config.steps.len()
+                    )
+                });
+                if self.finishing.is_none() {
+                    if ui
+                        .button(if self.paused { "Resume" } else { "Pause" })
+                        .clicked()
+                    {
+                        self.paused = !self.paused;
+                    }
+                    if ui.button("Stop").clicked() {
+                        self.stop();
+                    }
+                }
+            });
+        });
+    }
+    fn update(&mut self, host: &mut dyn Controls, ui: &egui::Ui) {
+        if self.done {
+            return;
+        }
+        let ctx = ui.ctx();
+        let now = ctx.input(|i| i.time);
+        let start = *self.start.get_or_insert(now);
+        let elapsed = now - start;
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+            1. / f64::from(self.config.recording.fps),
+        ));
+        if let Err(error) = self.artifacts.tick(ctx, elapsed) {
+            self.failure
+                .get_or_insert_with(|| format!("Recording: {error:#}"));
+        }
+        if self.finishing.is_some() {
+            self.finalize(host, elapsed);
+            return;
+        }
+        if self.failure.is_some() || self.index == self.config.steps.len() {
+            self.begin_finish(host, ctx, elapsed);
+            return;
+        }
+        if let Err(error) = self.observe_commands(host) {
+            self.failure = Some(format!("Terminal observation: {error:#}"));
+            return;
+        }
+        if !self.artifacts.ready() {
+            if elapsed > self.config.defaults.timeout.0 {
+                self.failure = Some("Recording did not produce its first frame".into());
+            }
+            return;
+        }
+        let step = self.config.steps[self.index].clone();
+        if let Some(entered) = self.entered {
+            let deadline = step.timeout.unwrap_or(self.config.defaults.timeout).0;
+            // Presentation holds are explicit durations, independent of action deadlines.
+            if !matches!(step.action, Action::Hold(_)) && elapsed - entered > deadline {
+                self.fail_step(
+                    &step,
+                    elapsed,
+                    format!("Timed out after {deadline}s: {}", self.last_wait),
+                );
+                return;
+            }
+        }
+        if self.paused || elapsed < self.settle_until {
+            return;
+        }
+        if self.entered.is_none() {
+            self.entered = Some(elapsed);
+            self.last_wait = format!("waiting for {}", step.action.name());
+            if let Err(error) = self.artifacts.event(&json!({"event":"step_started", "time":elapsed, "step":self.index + 1, "id":step.id, "action":step.action.name()})) {
+                self.fail_step(&step, elapsed, error.to_string());
+                return;
+            }
+        }
+        match self.execute(host, &step.action, elapsed) {
+            Ok(true) => {
+                let row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"passed", "started":self.entered, "finished":elapsed});
+                if let Err(error) = self
+                    .artifacts
+                    .event(&json!({"event":"step_finished", "result":row}))
+                {
+                    self.fail_step(&step, elapsed, error.to_string());
+                    return;
+                }
+                self.rows.push(row);
+                self.index += 1;
+                self.entered = None;
+                self.applied = false;
+                self.settle_until = elapsed
+                    + if self.config.presentation.pacing == Pacing::Demo {
+                        0.25
+                    } else {
+                        0.
+                    };
+            }
+            Ok(false) => {}
+            Err(error) => self.fail_step(&step, elapsed, format!("{error:#}")),
+        }
+    }
+    fn fail_step(&mut self, step: &Step, elapsed: f64, error: String) {
+        let row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"failed", "started":self.entered, "finished":elapsed, "error":error});
+        let _ = self
+            .artifacts
+            .event(&json!({"event":"step_finished", "result":row}));
+        self.rows.push(row);
+        self.failure = Some(format!(
+            "Step {} ({}): {error}",
+            self.index + 1,
+            step.id.as_deref().unwrap_or(step.action.name())
+        ));
+    }
+    fn begin_finish(&mut self, host: &mut dyn Controls, ctx: &egui::Context, elapsed: f64) {
+        // Cancellation and recorder/observation failures can happen between
+        // dispatches. Pair the started step with a failed result in those cases.
+        if self.entered.is_some()
+            && let Some(error) = self.failure.clone()
+            && self
+                .rows
+                .last()
+                .is_none_or(|row| row["step"] != self.index + 1)
+        {
+            let step = self.config.steps[self.index].clone();
+            self.fail_step(&step, elapsed, error);
+        }
+        if self.failure.is_none() {
+            let pending: Vec<_> = self
+                .terminals
+                .iter()
+                .filter(|(_, t)| t.command.is_some())
+                .map(|(alias, _)| alias.clone())
+                .collect();
+            for alias in pending {
+                match self.command_done(host, &alias) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        self.failure = Some(format!(
+                            "Unfinished command in {alias}; add terminal.wait or terminal.close"
+                        ));
+                        break;
+                    }
+                    Err(error) => {
+                        self.failure = Some(error.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        // Capture evidence before closing any owned sessions.
+        for (alias, terminal) in &self.terminals {
+            self.transcripts
+                .insert(alias.clone(), host.terminal_transcript(terminal.id));
+        }
+        if let Err(error) = self.artifacts.screenshot(if self.failure.is_some() {
+            "failure.png"
+        } else {
+            "final.png"
+        }) {
+            self.failure.get_or_insert_with(|| error.to_string());
+        }
+        self.finishing = Some(elapsed);
+        ctx.request_repaint();
+    }
+    fn finalize(&mut self, host: &mut dyn Controls, elapsed: f64) {
+        if !self.submitted {
+            if self.artifacts.screenshot_pending() && elapsed - self.finishing.unwrap() < 10. {
+                return;
+            }
+            if self.artifacts.screenshot_pending() {
+                self.failure
+                    .get_or_insert_with(|| "Final screenshot timed out".into());
+            }
+            if !self.cleanup_started {
+                for terminal in self.terminals.values() {
+                    host.terminal_close(terminal.id);
+                }
+                if self.capture.is_some() {
+                    host.capture_close();
+                }
+                self.cleanup_started = true;
+            }
+            match host.cleanup_complete() {
+                Ok(true) => {}
+                Ok(false) if elapsed - self.finishing.unwrap() < 20. => return,
+                Ok(false) => {
+                    self.failure
+                        .get_or_insert_with(|| "Session cleanup timed out".into());
+                }
+                Err(error) => {
+                    self.failure
+                        .get_or_insert_with(|| format!("Session cleanup: {error:#}"));
+                }
+            }
+            let result = json!({
+                "version":1, "name":self.config.name, "status":if self.failure.is_some() { "failed" } else { "passed" },
+                "error":self.failure, "duration_seconds":elapsed, "steps":self.rows, "terminal_transcripts":self.transcripts,
+                "coverage":"app_actions", "source":self.config.source,
+            });
+            if let Err(error) = self.artifacts.finish(result) {
+                self.failure.get_or_insert_with(|| error.to_string());
+            }
+            self.submitted = true;
+        }
+        if let Some(result) = self.artifacts.finished() {
+            if let Err(error) = result {
+                self.failure.get_or_insert_with(|| error.to_string());
+            }
+            self.done = true;
+        }
+    }
+    fn terminal(&self, alias: &str) -> Result<&Terminal> {
+        self.terminals
+            .get(alias)
+            .ok_or_else(|| anyhow::anyhow!("unknown terminal: {alias}"))
+    }
+    fn observe_commands(&mut self, host: &dyn Controls) -> Result<()> {
+        for terminal in self.terminals.values_mut() {
+            let Some(command) = &mut terminal.command else {
+                continue;
+            };
+            if command.result.is_some() {
+                continue;
+            }
+            let output = host.terminal_output(terminal.id, command.cursor)?;
+            command.tail.extend_from_slice(output);
+            command.cursor += output.len() as u64;
+            command.result = script::exit_status(&command.tail, &command.marker);
+            let keep = command.marker.len() + 32;
+            if command.tail.len() > keep {
+                command.tail.drain(..command.tail.len() - keep);
+            }
+        }
+        Ok(())
+    }
+    fn command_done(&mut self, host: &dyn Controls, alias: &str) -> Result<bool> {
+        self.observe_commands(host)?;
+        let terminal = self.terminal(alias)?;
+        let command = terminal
+            .command
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("no pending command in {alias}"))?;
+        if let Some(code) = command.result {
+            ensure!(
+                code == command.expected,
+                "terminal {alias}: expected exit {}, got {code}",
+                command.expected
+            );
+            self.terminals.get_mut(alias).unwrap().command = None;
+            return Ok(true);
+        }
+        host.terminal_ready(terminal.id)?;
+        Ok(false)
+    }
+    fn execute(&mut self, host: &mut dyn Controls, action: &Action, elapsed: f64) -> Result<bool> {
+        let first = !self.applied;
+        match action {
+            Action::Focus(v) => {
+                if first {
+                    host.focus(&v.resource.id())?;
+                }
+            }
+            Action::Fit(_) => {
+                if first {
+                    host.fit();
+                }
+            }
+            Action::Panel(panel) => {
+                if first {
+                    host.panel(match panel {
+                        Panel::Resources => ToolPanel::Resources,
+                        Panel::Properties => ToolPanel::Properties,
+                        Panel::Topology => ToolPanel::Topology,
+                        Panel::Yaml => ToolPanel::Yaml,
+                        Panel::Activity => ToolPanel::Activity,
+                        Panel::Terminal => ToolPanel::Terminal,
+                        Panel::Network => ToolPanel::Network,
+                    });
+                }
+            }
+            Action::SetProperty(v) => {
+                if first {
+                    let id = v.resource.id();
+                    let mut value = host
+                        .resource(&id)
+                        .ok_or_else(|| anyhow::anyhow!("resource not found: {}", id.name))?;
+                    set_property(&mut value, &v.path, v.value.clone())?;
+                    host.replace_resource(&id, value)?;
+                }
+            }
+            Action::ExpectProperty(v) => {
+                let value = host
+                    .resource(&v.resource.id())
+                    .ok_or_else(|| anyhow::anyhow!("resource not found: {}", v.resource.name))?;
+                let actual = value.pointer(&v.path);
+                ensure!(
+                    actual == Some(&v.equals),
+                    "{} {}: expected {}, got {}",
+                    v.resource.name,
+                    v.path,
+                    v.equals,
+                    actual.unwrap_or(&Value::Null)
+                );
+            }
+            Action::Wait(v) => {
+                let state = host.resource_state(&v.resource.id());
+                self.last_wait = format!(
+                    "{}: expected {}, got {}",
+                    v.resource.name,
+                    v.state,
+                    state.as_deref().unwrap_or("unavailable")
+                );
+                return Ok(state.as_deref() == Some(&v.state));
+            }
+            Action::OpenTerminal(v) => {
+                if first {
+                    self.last_wait = format!("{}: waiting for a running VM", v.resource.name);
+                    let Some(id) = host.terminal_open(&v.resource.id())? else {
+                        return Ok(false);
+                    };
+                    self.terminals.insert(
+                        v.alias.clone(),
+                        Terminal {
+                            id,
+                            cursor: 0,
+                            command: None,
+                        },
+                    );
+                    self.applied = true;
+                }
+                return host.terminal_ready(self.terminal(&v.alias)?.id);
+            }
+            Action::RunTerminal(v) => {
+                if first {
+                    let terminal = self.terminal(&v.terminal)?;
+                    ensure!(
+                        terminal.command.is_none(),
+                        "terminal {} already has a pending command; use terminal.wait",
+                        v.terminal
+                    );
+                    let id = terminal.id;
+                    let marker = format!("vmctl-{}-{}", self.nonce, self.index);
+                    let body = v
+                        .command
+                        .as_ref()
+                        .or(v.script.as_ref())
+                        .ok_or_else(|| anyhow::anyhow!("script file was not loaded"))?;
+                    let bytes = script::command(body, &v.interpreter, &marker);
+                    let cursor = host.terminal_cursor(id)?;
+                    host.terminal_focus(id)?;
+                    host.terminal_send(id, bytes.as_bytes())?;
+                    let terminal = self.terminals.get_mut(&v.terminal).unwrap();
+                    terminal.cursor = cursor;
+                    terminal.command = Some(Command {
+                        marker,
+                        cursor,
+                        expected: v.expect_exit,
+                        tail: vec![],
+                        result: None,
+                    });
+                    self.applied = true;
+                    return Ok(false);
+                }
+                self.last_wait = format!("{}: waiting for command exit", v.terminal);
+                return if v.wait {
+                    self.command_done(host, &v.terminal)
+                } else {
+                    Ok(true)
+                };
+            }
+            Action::WaitTerminal(alias) => {
+                self.last_wait = format!("{alias}: waiting for command exit");
+                return self.command_done(host, alias);
+            }
+            Action::SendTerminal(v) => {
+                if first {
+                    let id = self.terminal(&v.terminal)?.id;
+                    let cursor = host.terminal_cursor(id)?;
+                    host.terminal_focus(id)?;
+                    host.terminal_send(id, v.text.as_bytes())?;
+                    self.terminals.get_mut(&v.terminal).unwrap().cursor = cursor;
+                }
+            }
+            Action::KeyTerminal(v) => {
+                if first {
+                    let (key, modifiers) = terminal_key(v.key);
+                    host.terminal_key(self.terminal(&v.terminal)?.id, key, modifiers)?;
+                }
+            }
+            Action::ExpectTerminal(v) => {
+                let terminal = self.terminal(&v.terminal)?;
+                let output = host.terminal_output(terminal.id, terminal.cursor)?;
+                self.last_wait = format!("{}: waiting for {:?}", v.terminal, v.contains);
+                return Ok(String::from_utf8_lossy(output).contains(&v.contains));
+            }
+            Action::CloseTerminal(alias) => {
+                if first {
+                    let terminal = self
+                        .terminals
+                        .remove(alias)
+                        .ok_or_else(|| anyhow::anyhow!("unknown terminal: {alias}"))?;
+                    self.transcripts
+                        .insert(alias.clone(), host.terminal_transcript(terminal.id));
+                    host.terminal_close(terminal.id);
+                }
+            }
+            Action::StartCapture(v) => {
+                if first {
+                    self.last_wait = "waiting for fresh stack inventory".into();
+                    if !host.capture_start()? {
+                        return Ok(false);
+                    }
+                    self.capture = Some(v.alias.clone());
+                    self.applied = true;
+                }
+                self.last_wait = "waiting for capture interfaces".into();
+                return Ok(host.capture_snapshot()?.is_some_and(|s| {
+                    !s.links.is_empty() && s.links.iter().all(|l| l.state == "capturing")
+                }));
+            }
+            Action::StopCapture(alias) => {
+                if first {
+                    ensure!(
+                        self.capture.as_ref() == Some(alias),
+                        "unknown capture: {alias}"
+                    );
+                    host.capture_stop();
+                    self.applied = true;
+                }
+                let done = host.capture_stopped()?;
+                if done {
+                    self.capture = None;
+                }
+                return Ok(done);
+            }
+            Action::ShowNetwork(v) => {
+                ensure!(
+                    self.capture.as_ref() == Some(&v.capture),
+                    "unknown capture: {}",
+                    v.capture
+                );
+                if first {
+                    host.capture_filter(&TrafficFilter {
+                        network: v.filter.network.clone(),
+                        protocol: v.filter.protocol.clone(),
+                        vni: v.filter.vni,
+                        search: v.filter.search.clone(),
+                    });
+                }
+            }
+            Action::ExpectNetwork(v) => {
+                ensure!(
+                    self.capture.as_ref() == Some(&v.capture),
+                    "unknown capture: {}",
+                    v.capture
+                );
+                self.last_wait = format!(
+                    "{}: waiting for {} matching packets",
+                    v.capture, v.min_packets
+                );
+                let Some(snapshot) = host.capture_snapshot()? else {
+                    return Ok(false);
+                };
+                let packets: u64 = snapshot
+                    .flows
+                    .iter()
+                    .filter(|f| {
+                        v.network.as_ref().is_none_or(|n| n == &f.network)
+                            && v.protocol
+                                .as_ref()
+                                .is_none_or(|p| p.eq_ignore_ascii_case(&f.protocol))
+                            && v.destination_ip
+                                .as_ref()
+                                .is_none_or(|ip| Some(ip.as_str()) == f.destination.ip.as_deref())
+                            && v.destination_port
+                                .is_none_or(|p| Some(p) == f.destination.port)
+                            && v.vni.is_none_or(|v| Some(v) == f.vni)
+                    })
+                    .map(|f| f.packets)
+                    .sum();
+                return Ok(packets >= v.min_packets);
+            }
+            Action::Hold(duration) => {
+                return Ok(self.config.presentation.pacing == Pacing::Test
+                    || elapsed - self.entered.unwrap() >= duration.0);
+            }
+            Action::Screenshot(name) => {
+                if first {
+                    self.artifacts.screenshot(name)?;
+                    self.applied = true;
+                    return Ok(false);
+                }
+                return Ok(!self.artifacts.screenshot_pending());
+            }
+        }
+        self.applied = true;
+        // Always render a mutation before advancing to the next instruction.
+        Ok(!first)
+    }
+}
+
+fn set_property(root: &mut Value, path: &str, value: Value) -> Result<()> {
+    ensure!(
+        path.starts_with('/') && path.len() > 1,
+        "property path must be a JSON pointer"
+    );
+    let (parent, key) = path.rsplit_once('/').unwrap();
+    let key = key.replace("~1", "/").replace("~0", "~");
+    let target = root
+        .pointer_mut(parent)
+        .ok_or_else(|| anyhow::anyhow!("property parent not found: {parent}"))?;
+    match target {
+        Value::Object(fields) => {
+            fields.insert(key, value);
+        }
+        Value::Array(items) => {
+            let index: usize = key.parse()?;
+            *items
+                .get_mut(index)
+                .ok_or_else(|| anyhow::anyhow!("property index out of range: {path}"))? = value;
+        }
+        _ => bail!("property parent is not an object or list: {parent}"),
+    }
+    Ok(())
+}
+
+impl Driver for Runner {
+    fn tick(&mut self, host: &mut dyn Controls, ui: &mut egui::Ui) {
+        self.controls(ui);
+        self.update(host, ui);
+    }
+    fn cancel(&mut self) {
+        self.stop();
+    }
+    fn finished(&self) -> bool {
+        self.done
+    }
+}
+fn terminal_key(key: config::Key) -> (egui::Key, egui::Modifiers) {
+    use config::Key;
+    let (key, ctrl) = match key {
+        Key::Enter => (egui::Key::Enter, false),
+        Key::Tab => (egui::Key::Tab, false),
+        Key::Escape => (egui::Key::Escape, false),
+        Key::CtrlC => (egui::Key::C, true),
+        Key::CtrlD => (egui::Key::D, true),
+        Key::Up => (egui::Key::ArrowUp, false),
+        Key::Down => (egui::Key::ArrowDown, false),
+        Key::Left => (egui::Key::ArrowLeft, false),
+        Key::Right => (egui::Key::ArrowRight, false),
+    };
+    (
+        key,
+        egui::Modifiers {
+            ctrl,
+            ..Default::default()
+        },
+    )
+}

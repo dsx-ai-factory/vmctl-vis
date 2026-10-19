@@ -37,3 +37,14 @@ just web /path/to/vm.yaml
 Open the **Launcher** URL printed in the terminal.
 
 [Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)
+
+## Recorded desktop scenarios
+
+Run YAML-driven demos and behavior checks with terminal scripts, traffic capture,
+screenshots, and MP4 recording:
+
+```bash
+cargo run --release -- --scenario examples/scenarios/editor.yaml
+```
+
+[Scenario configuration and commands](docs/scenarios.md). Video recording requires FFmpeg.

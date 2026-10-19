@@ -18,6 +18,14 @@ execution, session manifest registration, and observation. Native and browser
 use the same HTTP client and API contract. Only the native composition root links
 both UI and backend; the WebAssembly dependency tree excludes the backend.
 
+An optional `crates/scenario` driver is composed by the native CLI when
+`--scenario` is supplied. That crate owns configuration, sequencing, assertions,
+artifact writing, PNG encoding, and the FFmpeg process. The UI exposes a generic
+`automation::Driver` / `automation::Controls` boundary for existing app actions
+and observations; it does not depend on the scenario crate. Automated windows
+use isolated storage. [Desktop scenarios](scenarios.md) documents the contract,
+terminal script protocol, recording lifecycle, and future browser boundary.
+
 The editor joins observations to the loaded manifest using both stack name and
 source path. VM names, qualified device/volume names, and network aliases map to
 stable editor resource IDs. Live state is a separate overlay on the resource

@@ -1,0 +1,23 @@
+version: 1
+name: editor-demo
+source: ../../tests/fixtures/editor.yaml
+recording:
+  output: ../../artifacts/scenarios
+steps:
+  - view.fit: {}
+  - hold: 1s
+  - view.focus:
+      resource: {kind: vm, name: controller}
+  - panel.open: properties
+  - property.set:
+      resource: {kind: vm, name: controller}
+      path: /memory_mib
+      value: 8192
+  - property.expect:
+      resource: {kind: vm, name: controller}
+      path: /memory_mib
+      equals: 8192
+  - hold: 2s
+  - screenshot: properties.png
+  - view.fit: {}
+  - hold: 1s

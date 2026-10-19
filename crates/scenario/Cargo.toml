@@ -1,0 +1,21 @@
+[package]
+name = "vmctl-viz-scenario"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+vmctl-viz-core.workspace = true
+vmctl-viz-vis.workspace = true
+egui = { version = "0.36.2", default-features = false, features = ["bytemuck"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+png = "0.18"
+
+[dev-dependencies]
+vmctl-viz-api.workspace = true

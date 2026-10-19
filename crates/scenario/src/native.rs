@@ -1,0 +1,626 @@
+//! Desktop startup, bounded frame delivery, and FFmpeg encoding.
+use super::{
+    Artifacts, Runner,
+    config::{Action, Config},
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File},
+    io::{BufWriter, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, Receiver, SyncSender, TrySendError},
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use vmctl_viz_core::Document;
+
+pub type Outcome = Arc<Mutex<Option<std::result::Result<(), String>>>>;
+pub struct Launch {
+    pub(crate) config: Config,
+    pub(crate) document: Option<Document>,
+    directory: PathBuf,
+    nonce: String,
+    ffmpeg: PathBuf,
+    pub(crate) outcome: Outcome,
+}
+impl Launch {
+    pub fn load(path: &Path, ffmpeg: PathBuf) -> Result<Self> {
+        let path = path.canonicalize().context("cannot open scenario file")?;
+        let base = path.parent().unwrap();
+        let yaml = fs::read_to_string(&path)?;
+        ensure!(yaml.len() <= 2 * 1024 * 1024, "scenario file exceeds 2 MiB");
+        let mut config =
+            Config::parse(&yaml).with_context(|| format!("invalid scenario {}", path.display()))?;
+        let document = Document::load(&base.join(&config.source))?;
+        let mut scripts = Vec::new();
+        for (i, step) in config.steps.iter_mut().enumerate() {
+            if let Action::RunTerminal(run) = &mut step.action {
+                if let Some(file) = run.file.take() {
+                    run.script = Some(
+                        fs::read_to_string(base.join(&file))
+                            .with_context(|| format!("cannot read script {file}"))?,
+                    );
+                }
+                scripts.push((
+                    i + 1,
+                    run.command
+                        .as_ref()
+                        .or(run.script.as_ref())
+                        .unwrap()
+                        .clone(),
+                ));
+            }
+        }
+        config.validate()?;
+        if config.recording.enabled {
+            let output = Command::new(&ffmpeg)
+                .args(["-version"])
+                .output()
+                .with_context(|| {
+                    format!(
+                        "cannot run {}; install FFmpeg or use --scenario-ffmpeg",
+                        ffmpeg.display()
+                    )
+                })?;
+            ensure!(output.status.success(), "FFmpeg preflight failed");
+        }
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_micros();
+        let nonce = format!("{timestamp}-{}", std::process::id());
+        let output = base.join(&config.recording.output);
+        fs::create_dir_all(&output)?;
+        let directory = output.join(&nonce);
+        fs::create_dir(&directory)?;
+        fs::create_dir(directory.join("screenshots"))?;
+        fs::create_dir(directory.join("scripts"))?;
+        fs::write(directory.join("scenario.yaml"), yaml)?;
+        fs::write(
+            directory.join("source.yaml"),
+            fs::read(document.source.as_ref().unwrap())?,
+        )?;
+        for (i, script) in scripts {
+            fs::write(
+                directory.join("scripts").join(format!("step-{i}.txt")),
+                script,
+            )?;
+        }
+        fs::write(
+            directory.join("result.json"),
+            serde_json::to_vec_pretty(&json!({"version":1,"name":config.name,"status":"running"}))?,
+        )?;
+        println!("Scenario artifacts: {}", directory.display());
+        Ok(Self {
+            config,
+            document: Some(document),
+            directory,
+            nonce,
+            ffmpeg,
+            outcome: Arc::new(Mutex::new(None)),
+        })
+    }
+    pub fn take_document(&mut self) -> Document {
+        self.document
+            .take()
+            .expect("scenario document already taken")
+    }
+    pub fn outcome(&self) -> Outcome {
+        self.outcome.clone()
+    }
+    pub fn into_options(self) -> Result<vmctl_viz_vis::automation::Options> {
+        let viewport = self.config.presentation.viewport;
+        let theme = match self.config.presentation.theme {
+            super::config::Theme::Dark => egui::Theme::Dark,
+            super::config::Theme::Light => egui::Theme::Light,
+        };
+        Ok(vmctl_viz_vis::automation::Options {
+            viewport,
+            theme,
+            driver: Box::new(self.runner()?),
+        })
+    }
+    pub(crate) fn runner(self) -> Result<Runner> {
+        let artifacts = NativeArtifacts::new(&self)?;
+        Ok(Runner::new(self.config, Box::new(artifacts), self.nonce))
+    }
+}
+
+#[derive(Clone)]
+struct CaptureTag {
+    time: f64,
+    names: Vec<String>,
+}
+struct Frame {
+    image: Arc<egui::ColorImage>,
+    time: f64,
+    names: Vec<String>,
+}
+enum Work {
+    Frame(Frame),
+    Finish(f64),
+}
+enum Reply {
+    Frame { names: Vec<String> },
+    Finished(Result<Value, String>),
+}
+struct NativeArtifacts {
+    directory: PathBuf,
+    outcome: Outcome,
+    events: BufWriter<File>,
+    tx: Option<SyncSender<Work>>,
+    rx: Receiver<Reply>,
+    process: Arc<Mutex<Option<Child>>>,
+    fps: u32,
+    video: bool,
+    next_capture: f64,
+    in_flight: Option<f64>,
+    requested: Vec<String>,
+    pending: BTreeSet<String>,
+    ready: bool,
+    dropped: u64,
+    error: Option<String>,
+    report: Option<Value>,
+    finish_time: Option<f64>,
+    finish_started: Option<Instant>,
+    worker_result: Option<Result<Value, String>>,
+    complete: bool,
+    elapsed: f64,
+}
+impl NativeArtifacts {
+    fn new(launch: &Launch) -> Result<Self> {
+        let events = BufWriter::new(File::create(launch.directory.join("events.jsonl"))?);
+        let (tx, work) = mpsc::sync_channel(3);
+        let (replies, rx) = mpsc::channel();
+        let directory = launch.directory.clone();
+        let ffmpeg = launch.ffmpeg.clone();
+        let fps = launch.config.recording.fps;
+        let size = launch.config.presentation.viewport;
+        let video = launch.config.recording.enabled;
+        let process = Arc::new(Mutex::new(None));
+        let worker_process = process.clone();
+        thread::Builder::new()
+            .name("scenario-recorder".into())
+            .spawn(move || {
+                let result = encode(
+                    work,
+                    &replies,
+                    &directory,
+                    &ffmpeg,
+                    fps,
+                    size,
+                    video,
+                    worker_process,
+                );
+                let _ = replies.send(Reply::Finished(result.map_err(|e| format!("{e:#}"))));
+            })?;
+        Ok(Self {
+            directory: launch.directory.clone(),
+            outcome: launch.outcome.clone(),
+            events,
+            tx: Some(tx),
+            rx,
+            process,
+            fps,
+            video,
+            next_capture: 0.,
+            in_flight: None,
+            requested: vec![],
+            pending: BTreeSet::new(),
+            ready: false,
+            dropped: 0,
+            error: None,
+            report: None,
+            finish_time: None,
+            finish_started: None,
+            worker_result: None,
+            complete: false,
+            elapsed: 0.,
+        })
+    }
+    fn drain(&mut self) {
+        while let Ok(reply) = self.rx.try_recv() {
+            match reply {
+                Reply::Frame { names } => {
+                    self.ready = true;
+                    for name in names {
+                        self.pending.remove(&name);
+                    }
+                }
+                Reply::Finished(result) => {
+                    if let Err(error) = &result {
+                        self.error = Some(error.clone());
+                    }
+                    self.worker_result = Some(result);
+                }
+            }
+        }
+    }
+    fn finish_worker(&mut self) {
+        let Some(time) = self.finish_time else {
+            return;
+        };
+        if let Some(tx) = &self.tx {
+            match tx.try_send(Work::Finish(time)) {
+                Ok(()) | Err(TrySendError::Disconnected(_)) => {
+                    self.tx = None;
+                }
+                Err(TrySendError::Full(_)) => {}
+            }
+        }
+    }
+    fn write_result(&mut self) -> Result<()> {
+        let mut report = self.report.take().unwrap();
+        if let Some(error) = &self.error {
+            report["status"] = json!("failed");
+            report["recording_error"] = json!(error);
+        }
+        report["recording"] = match &self.worker_result {
+            Some(Ok(stats)) => stats.clone(),
+            _ => json!({"enabled":self.video}),
+        };
+        report["recording"]["queue_dropped_frames"] = json!(self.dropped);
+        let successful = report["status"] == "passed";
+        self.event(
+            &json!({"event":"run_finished", "time":self.elapsed, "status":report["status"]}),
+        )?;
+        self.events.flush()?;
+        let temporary = self.directory.join("result.json.tmp");
+        fs::write(&temporary, serde_json::to_vec_pretty(&report)?)?;
+        fs::rename(temporary, self.directory.join("result.json"))?;
+        *self.outcome.lock().unwrap() = Some(if successful {
+            Ok(())
+        } else {
+            Err(self
+                .error
+                .clone()
+                .or_else(|| report["error"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "Scenario failed".into()))
+        });
+        self.complete = true;
+        Ok(())
+    }
+}
+impl Artifacts for NativeArtifacts {
+    fn tick(&mut self, ctx: &egui::Context, elapsed: f64) -> Result<()> {
+        self.elapsed = elapsed;
+        self.drain();
+        if self.report.is_some() {
+            self.finish_worker();
+            if self.worker_result.is_none()
+                && self
+                    .finish_started
+                    .is_some_and(|t| t.elapsed() > Duration::from_secs(30))
+            {
+                if let Some(child) = self.process.lock().unwrap().as_mut() {
+                    let _ = child.kill();
+                }
+                self.error = Some("Video finalization timed out".into());
+                self.worker_result = Some(Err(self.error.clone().unwrap()));
+            }
+            return Ok(());
+        }
+        if let Some(error) = &self.error {
+            bail!("{error}");
+        }
+        let frames: Vec<_> = ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|event| {
+                    if let egui::Event::Screenshot {
+                        image, user_data, ..
+                    } = event
+                        && let Some(tag) = user_data
+                            .data
+                            .as_ref()
+                            .and_then(|d| d.downcast_ref::<CaptureTag>())
+                    {
+                        return Some(Frame {
+                            image: image.clone(),
+                            time: tag.time,
+                            names: tag.names.clone(),
+                        });
+                    }
+                    None
+                })
+                .collect()
+        });
+        for frame in frames {
+            self.in_flight = None;
+            let Some(tx) = &self.tx else {
+                continue;
+            };
+            match tx.try_send(Work::Frame(frame)) {
+                Ok(()) => {}
+                Err(TrySendError::Full(Work::Frame(frame))) => {
+                    self.dropped += 1;
+                    self.requested.extend(frame.names);
+                }
+                Err(TrySendError::Disconnected(_)) => bail!("video encoder stopped"),
+                Err(TrySendError::Full(_)) => unreachable!(),
+            }
+        }
+        if self.in_flight.is_some_and(|time| elapsed - time > 10.) {
+            bail!("frame capture timed out");
+        }
+        if self.in_flight.is_none()
+            && elapsed >= self.next_capture
+            && (self.video || !self.ready || !self.requested.is_empty())
+        {
+            self.in_flight = Some(elapsed);
+            self.next_capture = elapsed + 1. / f64::from(self.fps);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+                CaptureTag {
+                    time: elapsed,
+                    names: std::mem::take(&mut self.requested),
+                },
+            )));
+        }
+        Ok(())
+    }
+    fn ready(&self) -> bool {
+        self.ready
+    }
+    fn screenshot(&mut self, name: &str) -> Result<()> {
+        super::config::validate_screenshot(name)?;
+        ensure!(
+            self.pending.insert(name.into()),
+            "screenshot already pending: {name}"
+        );
+        ensure!(
+            !self.directory.join("screenshots").join(name).exists(),
+            "screenshot already exists: {name}"
+        );
+        self.requested.push(name.into());
+        Ok(())
+    }
+    fn screenshot_pending(&self) -> bool {
+        !self.pending.is_empty() && self.error.is_none()
+    }
+    fn event(&mut self, event: &Value) -> Result<()> {
+        serde_json::to_writer(&mut self.events, event)?;
+        self.events.write_all(b"\n")?;
+        self.events.flush()?;
+        Ok(())
+    }
+    fn finish(&mut self, report: Value) -> Result<()> {
+        self.report = Some(report);
+        self.finish_time = Some(self.elapsed);
+        self.finish_started = Some(Instant::now());
+        self.finish_worker();
+        Ok(())
+    }
+    fn finished(&mut self) -> Option<Result<()>> {
+        self.drain();
+        if !self.complete
+            && self.report.is_some()
+            && self.worker_result.is_some()
+            && let Err(error) = self.write_result()
+        {
+            *self.outcome.lock().unwrap() =
+                Some(Err(format!("cannot write scenario result: {error:#}")));
+            self.complete = true;
+            return Some(Err(error));
+        }
+        self.complete.then_some(Ok(()))
+    }
+}
+impl Drop for NativeArtifacts {
+    fn drop(&mut self) {
+        self.tx = None;
+        if let Some(child) = self.process.lock().unwrap().as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if self.outcome.lock().unwrap().is_none() {
+            *self.outcome.lock().unwrap() =
+                Some(Err("Scenario interrupted before finalization".into()));
+            let _ = fs::write(self.directory.join("result.json"), serde_json::to_vec_pretty(&json!({
+                "version":1, "status":"failed", "error":"Scenario interrupted before finalization",
+            })).unwrap());
+        }
+    }
+}
+
+struct Encoder {
+    stdin: Option<ChildStdin>,
+    process: Arc<Mutex<Option<Child>>>,
+    size: [usize; 2],
+    previous: Option<Arc<egui::ColorImage>>,
+    frames: u64,
+    captured: u64,
+    duplicates: u64,
+}
+impl Encoder {
+    fn new(
+        ffmpeg: &Path,
+        directory: &Path,
+        fps: u32,
+        size: [usize; 2],
+        output_size: [u32; 2],
+        process: Arc<Mutex<Option<Child>>>,
+    ) -> Result<Self> {
+        let dimensions = format!("{}x{}", size[0], size[1]);
+        let scale = format!("scale={}:{}", output_size[0], output_size[1]);
+        let mut child = Command::new(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-n",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgba",
+                "-video_size",
+                &dimensions,
+                "-framerate",
+                &fps.to_string(),
+                "-i",
+                "pipe:0",
+                "-an",
+                "-vf",
+                &scale,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "20",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+            ])
+            .arg(directory.join("video.mp4"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(File::create(directory.join("encoder.log"))?)
+            .spawn()
+            .context("cannot start video encoder")?;
+        let stdin = child.stdin.take();
+        *process.lock().unwrap() = Some(child);
+        Ok(Self {
+            stdin,
+            process,
+            size,
+            previous: None,
+            frames: 0,
+            captured: 0,
+            duplicates: 0,
+        })
+    }
+    fn repeat_to(&mut self, target: u64) -> Result<()> {
+        while self.frames < target
+            && let Some(previous) = &self.previous
+        {
+            self.stdin
+                .as_mut()
+                .unwrap()
+                .write_all(previous.as_raw())
+                .context("video encoder stopped; see encoder.log")?;
+            self.frames += 1;
+            self.duplicates += 1;
+        }
+        Ok(())
+    }
+    fn frame(&mut self, image: &Arc<egui::ColorImage>, time: f64, fps: u32) -> Result<()> {
+        ensure!(
+            image.size == self.size,
+            "recording dimensions changed during the run"
+        );
+        let slot = (time * f64::from(fps)).round() as u64;
+        if self.previous.is_none() {
+            self.previous = Some(image.clone());
+        }
+        self.repeat_to(slot)?;
+        if self.frames <= slot {
+            self.stdin
+                .as_mut()
+                .unwrap()
+                .write_all(image.as_raw())
+                .context("video encoder stopped; see encoder.log")?;
+            self.frames += 1;
+        }
+        self.previous = Some(image.clone());
+        self.captured += 1;
+        Ok(())
+    }
+    fn finish(mut self, duration: f64, fps: u32) -> Result<Value> {
+        self.repeat_to((duration * f64::from(fps)).ceil() as u64)?;
+        self.stdin = None;
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self.process.lock().unwrap().as_mut().unwrap().try_wait()? {
+                ensure!(
+                    status.success(),
+                    "video encoder failed ({status}); see encoder.log"
+                );
+                break;
+            }
+            ensure!(
+                start.elapsed() < Duration::from_secs(25),
+                "video encoder did not finish"
+            );
+            thread::sleep(Duration::from_millis(25));
+        }
+        Ok(
+            json!({"enabled":true,"file":"video.mp4","fps":fps,"encoded_frames":self.frames,"captured_frames":self.captured,"duplicated_frames":self.duplicates}),
+        )
+    }
+}
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        self.stdin = None;
+        if let Some(mut child) = self.process.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+#[allow(clippy::too_many_arguments)]
+fn encode(
+    work: Receiver<Work>,
+    replies: &mpsc::Sender<Reply>,
+    directory: &Path,
+    ffmpeg: &Path,
+    fps: u32,
+    size: [u32; 2],
+    video: bool,
+    process: Arc<Mutex<Option<Child>>>,
+) -> Result<Value> {
+    let mut encoder = None;
+    while let Ok(work) = work.recv() {
+        match work {
+            Work::Frame(frame) => {
+                if video {
+                    if encoder.is_none() {
+                        encoder = Some(Encoder::new(
+                            ffmpeg,
+                            directory,
+                            fps,
+                            frame.image.size,
+                            size,
+                            process.clone(),
+                        )?);
+                    }
+                    encoder
+                        .as_mut()
+                        .unwrap()
+                        .frame(&frame.image, frame.time, fps)?;
+                }
+                for name in &frame.names {
+                    save_png(&frame.image, &directory.join("screenshots").join(name))?;
+                }
+                let _ = replies.send(Reply::Frame { names: frame.names });
+            }
+            Work::Finish(duration) => {
+                return match encoder {
+                    Some(encoder) => encoder.finish(duration, fps),
+                    None if !video => Ok(json!({"enabled":false})),
+                    None => bail!("video has no frames"),
+                };
+            }
+        }
+    }
+    bail!("recording interrupted")
+}
+fn save_png(image: &egui::ColorImage, path: &Path) -> Result<()> {
+    let file = File::create_new(path)?;
+    let mut encoder = png::Encoder::new(
+        BufWriter::new(file),
+        image.size[0] as u32,
+        image.size[1] as u32,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(image.as_raw())?;
+    writer.finish()?;
+    Ok(())
+}

@@ -3842,6 +3842,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "vmctl-viz-core",
+ "vmctl-viz-scenario",
  "vmctl-viz-server",
  "vmctl-viz-vis",
 ]
@@ -3859,6 +3860,21 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "vmctl-viz-scenario"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "egui",
+ "png",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "vmctl-viz-api",
+ "vmctl-viz-core",
+ "vmctl-viz-vis",
 ]
 
 [[package]]

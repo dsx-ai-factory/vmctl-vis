@@ -12,6 +12,7 @@ use vmctl_viz_api::{
     Stack, TerminalCreate, TerminalInput, TerminalOutput, TerminalSession, TerminalSize,
 };
 
+mod automation;
 pub(crate) mod clipboard;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod clipboard_tests;
@@ -33,6 +34,7 @@ pub(super) struct Terminals {
     // A closed tab can still be waiting for POST /terminals. Keep its receiver
     // until the reply arrives so that the newly allocated PTY is also closed.
     retiring: Vec<Terminal>,
+    cleanup_error: Option<String>,
     groups: Vec<Group>,
     active: Option<TerminalId>,
     next_session: TerminalId,
@@ -48,7 +50,7 @@ impl Terminals {
     pub fn close(&mut self, ctx: &egui::Context) {
         for (_, mut session) in std::mem::take(&mut self.sessions) {
             session.close(ctx);
-            if session.busy() {
+            if session.cleanup_pending() {
                 self.retiring.push(session);
             }
         }
@@ -58,8 +60,11 @@ impl Terminals {
     pub fn tick(&mut self, ctx: &egui::Context) {
         for session in &mut self.retiring {
             session.tick(ctx);
+            if let Some(error) = session.release_error.take() {
+                self.cleanup_error = Some(error);
+            }
         }
-        self.retiring.retain(Terminal::busy);
+        self.retiring.retain(Terminal::cleanup_pending);
         for session in self.sessions.values_mut() {
             session.tick(ctx);
         }
@@ -128,7 +133,7 @@ impl Terminals {
                 .find_map(|(_, &other)| (other != id).then_some(other))
         });
         session.close(ctx);
-        if session.busy() {
+        if session.cleanup_pending() {
             self.retiring.push(session);
         }
         self.remove_pane(id);
@@ -254,6 +259,8 @@ pub(super) struct Terminal {
     creating: Option<Receiver<Reply>>,
     reading: Option<Receiver<Reply>>,
     writing: Option<Receiver<Reply>>,
+    releasing: Option<Receiver<Reply>>,
+    release_error: Option<String>,
     closing: bool,
     pub name: String,
     ordinal: usize,
@@ -270,6 +277,7 @@ pub(super) struct Terminal {
     notice: String,
     selection: Option<Selection>,
     clipboard_notice: String,
+    observation: Option<automation::Observation>,
     #[cfg(target_arch = "wasm32")]
     clipboard_reads: VecDeque<Receiver<Result<String, String>>>,
 }
@@ -281,6 +289,8 @@ impl Default for Terminal {
             creating: None,
             reading: None,
             writing: None,
+            releasing: None,
+            release_error: None,
             closing: false,
             name: String::new(),
             ordinal: 1,
@@ -297,6 +307,7 @@ impl Default for Terminal {
             notice: String::new(),
             selection: None,
             clipboard_notice: String::new(),
+            observation: None,
             #[cfg(target_arch = "wasm32")]
             clipboard_reads: VecDeque::new(),
         }
@@ -327,6 +338,9 @@ impl Terminal {
 
     pub fn busy(&self) -> bool {
         self.creating.is_some()
+    }
+    fn cleanup_pending(&self) -> bool {
+        self.busy() || self.releasing.is_some()
     }
     pub fn open(&mut self, ctx: &egui::Context, client: Client, stack: &str, name: &str) {
         if self.busy() {
@@ -366,14 +380,24 @@ impl Terminal {
     }
     fn release(&mut self, ctx: &egui::Context) {
         if let (Some(client), Some(id)) = (&self.client, self.session.take()) {
-            client.request(
+            self.releasing = Some(client.request(
                 ctx,
                 &format!("/terminals/{id}/close"),
                 Some(serde_json::json!({})),
-            );
+            ));
         }
     }
     pub fn tick(&mut self, ctx: &egui::Context) {
+        if let Some(reply) = self.releasing.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(Err("terminal close disconnected".into()))
+            }
+        }) {
+            self.releasing = None;
+            self.release_error = reply.err();
+        }
         #[cfg(target_arch = "wasm32")]
         while let Some(result) = self
             .clipboard_reads
@@ -411,6 +435,9 @@ impl Terminal {
                 serde_json::from_value::<TerminalOutput>(v).map_err(|e| e.to_string())
             }) {
                 Ok(output) => {
+                    if let Some(observation) = &mut self.observation {
+                        observation.append(&output.data, output.truncated);
+                    }
                     if output.truncated {
                         self.parser =
                             vt100::Parser::new(self.dimensions.rows, self.dimensions.cols, 2000);
@@ -1014,6 +1041,30 @@ mod tests {
         assert_eq!(terminals.sessions.len(), 1);
         assert!(terminals.sessions[&new].session.is_none());
         assert_eq!(terminals.active, Some(new));
+    }
+
+    #[test]
+    fn cleanup_waits_for_close_acknowledgement_and_reports_disconnects() {
+        let ctx = egui::Context::default();
+        let mut terminals = Terminals::default();
+        let id = terminals.insert_session("app");
+        let (tx, rx) = std::sync::mpsc::channel();
+        terminals.sessions.get_mut(&id).unwrap().releasing = Some(rx);
+        terminals.close_session(&ctx, id);
+        terminals.tick(&ctx);
+        assert!(!terminals.automation_cleanup().unwrap());
+        tx.send(Ok(serde_json::json!({}))).unwrap();
+        terminals.tick(&ctx);
+        assert!(terminals.automation_cleanup().unwrap());
+
+        let id = terminals.insert_session("app");
+        let (tx, rx) = std::sync::mpsc::channel();
+        terminals.sessions.get_mut(&id).unwrap().releasing = Some(rx);
+        terminals.close_session(&ctx, id);
+        drop(tx);
+        terminals.tick(&ctx);
+        assert!(terminals.retiring.is_empty());
+        assert!(terminals.automation_cleanup().is_err());
     }
 
     #[test]

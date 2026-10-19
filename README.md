@@ -7,6 +7,15 @@ network topology and live traffic in an interactive graph.
 
 ## Getting started
 
+Download the ZIP for your OS and CPU from [Releases](https://github.com/NVIDIA-dev/vmctl-vis/releases).
+Extract it, then open `vmctl-viz.exe` on Windows, move `vmctl-viz.app` to Applications
+on macOS, or run `./vmctl-viz` on Linux. Both x64 and ARM64 packages include the
+desktop app and a prebuilt browser UI with its server.
+
+[Installation and browser launch instructions](packaging/README.md)
+
+## Build from source
+
 Requires Rust 1.95+. For live controls, install vmctl with `vm` on your `PATH`.
 
 ```bash
@@ -27,4 +36,4 @@ just web /path/to/vm.yaml
 
 Open the **Launcher** URL printed in the terminal.
 
-[Examples](examples/README.md) · [Architecture](docs/architecture.md)
+[Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)

@@ -1,0 +1,233 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build and smoke-test all six release ZIPs (does not publish)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+jobs:
+  lint:
+    name: Formatting and workflow lint
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.95.0'
+          components: rustfmt
+      - run: cargo fmt --all --check
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - run: python -m compileall -q scripts examples
+      - name: Check example shell syntax
+        run: find examples -name '*.sh' -print0 | xargs -0 -n1 bash -n
+
+  web:
+    name: Browser build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.95.0'
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - name: Keep only the pinned Rust toolchain
+        shell: bash
+        run: |
+          # rust-cache hashes every installed compiler, including unused ones.
+          ci_toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          rustup default "$ci_toolchain"
+          while read -r installed _; do
+            if [[ "$installed" != "$ci_toolchain" ]]; then
+              rustup toolchain uninstall "$installed"
+            fi
+          done < <(rustup toolchain list --quiet)
+      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: web
+          cache-on-failure: true
+          cache-directories: ~/.cache/trunk
+      - run: cargo clippy --locked -p vmctl-viz-web --target wasm32-unknown-unknown --all-features -- -D warnings
+      - name: Install prebuilt Trunk
+        run: |
+          curl --fail --location --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/trunk.tar.gz"
+          echo "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b  $RUNNER_TEMP/trunk.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/trunk-bin"
+          tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$RUNNER_TEMP/trunk-bin" trunk
+          echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
+      - run: trunk build --release
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install playwright==1.64.0
+      - name: Install Chromium and system dependencies
+        run: |
+          # Extra feeds on hosted runners can fail independently of Ubuntu.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.*' -delete
+          python -m playwright install --with-deps chromium
+      - run: python scripts/check_web.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: failure()
+        with:
+          name: browser-test-output
+          path: artifacts/web-check/
+          retention-days: 7
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: web-dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  native:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &native-matrix
+          ${{ fromJSON(inputs.release && '[
+            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""},
+            {"platform":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","ext":""},
+            {"platform":"macos-x64","os":"macos-15-intel","target":"x86_64-apple-darwin","ext":""},
+            {"platform":"macos-arm64","os":"macos-14","target":"aarch64-apple-darwin","ext":""},
+            {"platform":"windows-x64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ext":".exe"},
+            {"platform":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","ext":".exe"}
+          ]' || '[
+            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""},
+            {"platform":"macos-arm64","os":"macos-14","target":"aarch64-apple-darwin","ext":""},
+            {"platform":"windows-x64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ext":".exe"}
+          ]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.*' -delete
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libudev-dev libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.95.0'
+          targets: ${{ matrix.target }}
+          components: clippy
+      - name: Keep only the pinned Rust toolchain
+        shell: bash
+        run: |
+          # rust-cache hashes every installed compiler, including unused ones.
+          ci_toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          rustup default "$ci_toolchain"
+          while read -r installed _; do
+            if [[ "$installed" != "$ci_toolchain" ]]; then
+              rustup toolchain uninstall "$installed"
+            fi
+          done < <(rustup toolchain list --quiet)
+      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: ${{ matrix.platform }}${{ inputs.release && '-release' || '' }}
+          cache-on-failure: true
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - run: cargo clippy --locked --workspace --all-targets --all-features --target ${{ matrix.target }} -- -D warnings
+      # Unix fixtures create executable helpers; concurrent fork/exec can inherit
+      # a writer briefly and cause intermittent ETXTBSY failures on Linux.
+      - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }} -- --test-threads=1
+      # Match the test feature set so normal CI reuses its compiled dependencies.
+      - name: Build development executables
+        if: ${{ !inputs.release }}
+        run: cargo build --locked --workspace --all-features --target ${{ matrix.target }}
+      - name: Build release executables
+        if: inputs.release
+        run: cargo build --locked --release -p vmctl-viz-cli -p vmctl-viz-server --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.release
+        with:
+          name: native-${{ matrix.platform }}
+          path: |
+            target/${{ matrix.target }}/release/vmctl-viz${{ matrix.ext }}
+            target/${{ matrix.target }}/release/vmctl-viz-server${{ matrix.ext }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  package:
+    name: ZIP ${{ matrix.platform }}
+    if: inputs.release
+    needs: [native, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *native-matrix
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: native-${{ matrix.platform }}
+          path: binaries
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: web-dist
+          path: dist
+      - name: Package ZIP
+        run: python scripts/package_release.py build --platform ${{ matrix.platform }} --binaries binaries --dist dist --output artifacts/release
+      - name: Test extracted ZIP
+        run: python scripts/smoke_release.py artifacts/release/*.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: package-${{ matrix.platform }}
+          path: artifacts/release/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

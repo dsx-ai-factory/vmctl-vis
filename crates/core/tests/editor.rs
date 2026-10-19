@@ -315,10 +315,14 @@ fn moving_export_preserves_name_paths_and_host_env_references() {
         .export_job()
         .for_directory(std::path::Path::new("/elsewhere"));
     assert_eq!(c.name.as_deref(), Some("project"));
-    assert!(matches!(&c.devices["built"],DeviceConfig::Build(b) if b.build=="/project/./device"));
-    assert!(matches!(&c.vms["main"].image,VmImage::Build(b) if b.build.path=="/project/./image"));
     assert!(
-        matches!(&c.vms["other"].firmware,Some(Firmware::Path(p)) if p=="/project/./firmware.fd")
+        matches!(&c.devices["built"],DeviceConfig::Build(b) if std::path::Path::new(&b.build)==std::path::Path::new("/project/./device"))
+    );
+    assert!(
+        matches!(&c.vms["main"].image,VmImage::Build(b) if std::path::Path::new(&b.build.path)==std::path::Path::new("/project/./image"))
+    );
+    assert!(
+        matches!(&c.vms["other"].firmware,Some(Firmware::Path(p)) if std::path::Path::new(p)==std::path::Path::new("/project/./firmware.fd"))
     );
     assert_eq!(c.vms["main"].env, d.config.vms["main"].env);
 }

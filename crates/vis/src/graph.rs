@@ -1,6 +1,8 @@
 mod buses;
 pub mod export;
+mod focus_set;
 mod layout;
+pub use focus_set::OtherNodes;
 mod name_filter;
 mod paint;
 #[cfg(test)]
@@ -56,6 +58,8 @@ pub struct Graph {
     framing: Option<Vec<String>>,
     framed_viewport: Option<Rect>,
     pub selected: Option<String>,
+    focus_set: focus_set::FocusSet,
+    focus_set_search: String,
     pub fit: bool,
     zoom: f32,
     pan: Vec2,
@@ -87,6 +91,8 @@ impl Default for Graph {
             framing: None,
             framed_viewport: None,
             selected: None,
+            focus_set: Default::default(),
+            focus_set_search: String::new(),
             fit: true,
             zoom: 1.0,
             pan: Vec2::ZERO,
@@ -181,7 +187,7 @@ impl Graph {
     pub fn visible_topology(&self, t: &Topology) -> Topology {
         profiling::scope!("graph.visible_topology");
         let mut visible = t.clone();
-        if self.hidden.is_empty() && !self.name_filter.active() {
+        if self.hidden.is_empty() && !self.name_filter.active() && !self.focus_set.isolating() {
             return visible;
         }
         // Derived nodes follow their remaining connections. In particular, a host
@@ -194,7 +200,8 @@ impl Graph {
                 )
         };
         visible.nodes.retain(|n| {
-            !self.name_filter.hides_node(n)
+            !self.focus_set.hides(&n.id)
+                && !self.name_filter.hides_node(n)
                 && (derived(n) || n.resources.iter().any(|id| self.is_visible(id)))
         });
         let ids: BTreeSet<_> = visible.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -206,13 +213,14 @@ impl Graph {
             .iter()
             .flat_map(|e| [e.from.as_str(), e.to.as_str()])
             .collect();
-        visible
-            .nodes
-            .retain(|n| !derived(n) || connected.contains(n.id.as_str()));
+        visible.nodes.retain(|n| {
+            !derived(n) || connected.contains(n.id.as_str()) || self.focus_set.contains(&n.id)
+        });
         visible
     }
 
     pub fn remap(&mut self, old: &str, new: &str) {
+        self.focus_set.remap(old, new);
         if old != new {
             if let Some(offset) = self.bus_offsets.remove(old) {
                 self.bus_offsets.insert(new.into(), offset);
@@ -444,13 +452,11 @@ impl Graph {
         } else {
             match self.network_layout {
                 NetworkLayout::Compact => Scene::overview(t, nic_counts, &self.positions),
-                NetworkLayout::Buses => Scene::buses(
-                    t,
-                    nic_counts,
-                    &self.positions,
-                    &self.bus_offsets,
-                    self.show_all_networks,
-                ),
+                NetworkLayout::Buses => {
+                    Scene::buses(t, nic_counts, &self.positions, &self.bus_offsets, |id| {
+                        self.show_all_networks || self.focus_set.contains(id)
+                    })
+                }
             }
         }
     }
@@ -573,6 +579,7 @@ impl Graph {
             draw_grid(&painter, rect, view);
         }
         let filter = filter.to_lowercase();
+        let additive = ui.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.shift);
         let mut focus_request = None;
         for group in &scene.groups {
             let r = view.rect(group.bounds);
@@ -588,10 +595,8 @@ impl Graph {
             if !painter.clip_rect().intersects(r) {
                 continue;
             }
-            let active = self
-                .selected
-                .as_ref()
-                .is_some_and(|id| group.members.contains(id));
+            let active = group.members.iter().any(|id| self.node_active(id));
+            let painter = dimmed_painter(&painter, self.focus_set.active() && !active);
             let stroke = if active {
                 colors.accent
             } else {
@@ -658,7 +663,7 @@ impl Graph {
             }
             if hit.clicked() || hit.drag_started() {
                 selection_clicked = true;
-                self.selected = Some(id.clone());
+                self.click_node(id, additive);
             }
             if hit.double_clicked() {
                 focus_request = Some(id.clone());
@@ -669,15 +674,15 @@ impl Graph {
             if !painter.clip_rect().intersects(r) {
                 continue;
             }
-            let active = self.selected.as_ref() == Some(id);
-            let related = scene.related(t, self.selected.as_deref(), id);
+            let active = self.node_active(id);
+            let related = self.node_related(t, &scene, id);
             let dim = !matches_filter(node, &filter)
                 && !layout::members(t, id)
                     .iter()
                     .any(|m| t.node(m).is_some_and(|n| matches_filter(n, &filter)));
             let painter = dimmed_painter(
                 &painter,
-                (dim && !active) || (self.selected.is_some() && !active && !related),
+                (dim && !active) || (self.highlighting() && !active && !related),
             );
             let accent = scene.network_color(colors, id);
             painter.rect_filled(
@@ -787,7 +792,7 @@ impl Graph {
         }
         if let Some((network, focus)) = self.draw_edges(ui, &painter, t, &scene, view) {
             selection_clicked = true;
-            self.selected = Some(network.clone());
+            self.click_node(&network, additive);
             if focus {
                 focus_request = Some(network);
             }
@@ -799,7 +804,7 @@ impl Graph {
             let hit = ui.interact(r.intersect(rect), ui.id().with(id), Sense::click_and_drag());
             if hit.clicked() || hit.drag_started() {
                 selection_clicked = true;
-                self.selected = Some(id.clone());
+                self.click_node(id, additive);
             }
             if hit.double_clicked() && is_network(n.kind) {
                 focus_request = Some(id.clone());
@@ -819,18 +824,20 @@ impl Graph {
                     } else {
                         &mut self.positions
                     };
-                    *positions.get_mut(target).unwrap() += delta;
+                    if let Some(position) = positions.get_mut(target) {
+                        *position += delta;
+                    }
                 }
             }
             if !painter.clip_rect().intersects(r.expand(6.0)) {
                 continue;
             }
-            let active = self.selected.as_ref() == Some(id);
-            let related = scene.related(t, self.selected.as_deref(), id);
+            let active = self.node_active(id);
+            let related = self.node_related(t, &scene, id);
             let dim = !matches_filter(n, &filter);
             let painter = dimmed_painter(
                 &painter,
-                (dim && !active) || (self.selected.is_some() && !active && !related),
+                (dim && !active) || (self.highlighting() && !active && !related),
             );
             let accent = if is_network(n.kind) {
                 scene.network_color(colors, id)
@@ -909,7 +916,7 @@ impl Graph {
             );
             if hit.clicked() {
                 selection_clicked = true;
-                self.selected = Some(port.network.clone());
+                self.click_node(&port.network, additive);
             }
             if hit.double_clicked() {
                 focus_request = Some(port.network.clone());
@@ -917,9 +924,8 @@ impl Graph {
             if !painter.clip_rect().intersects(r) {
                 continue;
             }
-            let active = self.selected.as_ref() == Some(&port.network)
-                || self.selected.as_ref() == Some(&e.from);
-            let painter = dimmed_painter(&painter, self.selected.is_some() && !active);
+            let active = self.edge_active(&scene, e);
+            let painter = dimmed_painter(&painter, self.highlighting() && !active);
             painter.rect(
                 r,
                 3.0,
@@ -1006,8 +1012,8 @@ impl Graph {
                 continue;
             };
             let points: Vec<_> = path.into_iter().map(|q| view.point(q)).collect();
-            let active = scene.edge_active(e, self.selected.as_deref());
-            let p = dimmed_painter(p, self.selected.is_some() && !active);
+            let active = self.edge_active(scene, e);
+            let p = dimmed_painter(p, self.highlighting() && !active);
             let network = [&e.from, &e.to]
                 .into_iter()
                 .find(|id| t.node(id).is_some_and(|n| is_network(n.kind)));
@@ -1047,7 +1053,7 @@ impl Graph {
             .iter()
             .filter(|e| e.kind == EdgeKind::Nic && self.scene_edge_visible(e, t, scene))
             .collect();
-        let active = |e: &vmctl_viz_core::Edge| scene.edge_active(e, self.selected.as_deref());
+        let active = |e: &vmctl_viz_core::Edge| self.edge_active(scene, e);
         let pointer = ui
             .input(|i| i.pointer.hover_pos())
             .filter(|point| p.clip_rect().contains(*point));
@@ -1060,7 +1066,7 @@ impl Graph {
             };
             let points: Vec<_> = points.iter().map(|q| view.point(*q)).collect();
             let active = active(e);
-            let p = dimmed_painter(p, self.selected.is_some() && !active);
+            let p = dimmed_painter(p, self.highlighting() && !active);
             let accent = scene.network_color(colors, &e.to);
             let c = accent.gamma_multiply(if active { 1.0 } else { 0.85 });
             if active {

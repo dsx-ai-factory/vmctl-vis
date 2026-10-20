@@ -6,6 +6,32 @@ fn config(steps: &str) -> Result<Config> {
     ))
 }
 #[test]
+fn view_select_accepts_exact_sets_and_rejects_invalid_modes_and_fields() {
+    use vmctl_viz_vis::automation::OtherNodes;
+    for (field, expected) in [
+        ("", OtherNodes::Dim),
+        (", others: dim", OtherNodes::Dim),
+        (", others: hide", OtherNodes::Hide),
+    ] {
+        let c = config(&format!("  - view.select: {{resources: [{{kind: vm, name: app}}, {{kind: network, name: lan}}]{field}}}")).unwrap();
+        let Action::Select(selection) = &c.steps[0].action else {
+            panic!()
+        };
+        assert_eq!(selection.resources.len(), 2);
+        assert_eq!(selection.others, expected);
+        assert_eq!(c.steps[0].action.name(), "view.select");
+    }
+    assert!(config("  - view.select: {resources: []}").is_ok());
+    for invalid in [
+        "  - view.select: {}",
+        "  - view.select: {resources: [], others: hidden}",
+        "  - view.select: {resources: [], typo: true}",
+        "  - view.select: {resources: [{kind: typo, name: app}]}",
+    ] {
+        assert!(config(invalid).is_err(), "accepted {invalid}");
+    }
+}
+#[test]
 fn config_accepts_multiline_commands_and_rejects_ambiguous_or_unknown_actions() {
     let config = config("  - terminal.open: {resource: {kind: vm, name: app}, as: shell}\n  - terminal.run:\n      terminal: shell\n      script: |\n        printf '%s\\n' 'hello world'\n        exit 3\n      expect_exit: 3\n").unwrap();
     let Action::RunTerminal(run) = &config.steps[1].action else {
@@ -102,12 +128,71 @@ fn pointers_edit_values_without_creating_missing_parent_paths() {
 #[test]
 fn completion_requires_raw_framing_and_the_matching_command() {
     let command = script::command("exit 7", &["sh".into(), "-c".into()], "one", false);
-    assert_eq!(script::exit_status(command.as_bytes(), "one"), None);
-    assert_eq!(
-        script::exit_status(b"\x1etwo:0\x1f\r\n\x1eone:7\x1f", "one"),
-        Some(7)
+    let mut output = script::Output::new("one");
+    output.push(command.as_bytes());
+    assert_eq!(output.result, None);
+    output.push(b"\x1eone-start\x1f\r\x1b[2K\x1etwo:0\x1f\r\n\x1eone:7");
+    assert_eq!(output.result, None);
+    output.push(b"\x1f");
+    assert_eq!(output.result, Some(7));
+    let mut output = script::Output::new("one");
+    output.push(b"\x1eone-start\x1f\r\x1b[2K\x1eone:not-an-exit\x1f\r\n\x1eone:0\x1f");
+    assert_eq!(output.result, Some(0));
+}
+
+#[test]
+fn command_output_excludes_echo_and_handles_every_marker_split() {
+    let transport = script::command(
+        "true # NEVER_PRINTED",
+        &["sh".into(), "-c".into()],
+        "one",
+        false,
     );
-    assert_eq!(script::exit_status(b"\x1eone:7", "one"), None);
+    let bytes =
+        format!("{transport}\x1eone-start\x1f\r\x1b[2Kactual output\r\n\x1eone:7\x1f\r\x1b[2K$ ");
+    for chunk in 1..=bytes.len() {
+        let mut output = script::Output::new("one");
+        for bytes in bytes.as_bytes().chunks(chunk) {
+            output.push(bytes);
+        }
+        assert_eq!(
+            output.after(0).unwrap(),
+            b"actual output\r\n",
+            "chunk {chunk}"
+        );
+        assert_eq!(output.result, Some(7));
+    }
+}
+
+#[test]
+fn command_completion_survives_output_retention_and_send_cursors() {
+    let mut output = script::Output::new("one");
+    output.push(b"\x1eone-start\x1f\r\x1b[2KREADY");
+    let cursor = output.cursor();
+    output.push(b"RUNNING");
+    assert_eq!(output.after(cursor).unwrap(), b"RUNNING");
+    output.push(&vec![b'x'; 1024 * 1024]);
+    output.push(b"\x1eone:0\x1f");
+    assert_eq!(output.result, Some(0));
+    assert!(output.after(cursor).is_err());
+}
+
+#[test]
+fn network_baselines_are_named_and_scoped_to_the_active_capture() {
+    let prefix = "  - network.capture.start: {as: traffic}\n  - network.snapshot: {capture: traffic, name: before}\n";
+    assert!(
+        config(&format!(
+            "{prefix}  - network.expect: {{capture: traffic, since: before}}\n"
+        ))
+        .is_ok()
+    );
+    for suffix in [
+        "  - network.expect: {capture: traffic, since: unknown}",
+        "  - network.snapshot: {capture: traffic, name: before}",
+        "  - network.capture.stop: traffic\n  - network.capture.start: {as: traffic}\n  - network.expect: {capture: traffic, since: before}",
+    ] {
+        assert!(config(&format!("{prefix}{suffix}")).is_err());
+    }
 }
 #[cfg(unix)]
 #[test]
@@ -126,9 +211,11 @@ fn arbitrary_script_arguments_survive_quoting_and_parent_shell_survives_exit() {
         .unwrap();
     assert!(result.status.success());
     let stdout = String::from_utf8(result.stdout.clone()).unwrap();
-    assert!(stdout.starts_with(&literal));
+    let mut output = script::Output::new("test");
+    output.push(&result.stdout);
+    assert!(String::from_utf8_lossy(output.after(0).unwrap()).starts_with(&literal));
     assert!(stdout.ends_with("parent-alive"));
-    assert_eq!(script::exit_status(&result.stdout, "test"), Some(7));
+    assert_eq!(output.result, Some(7));
 }
 
 #[cfg(unix)]
@@ -145,15 +232,20 @@ fn clear_precedes_alternate_interpreter_without_changing_its_exit_status() {
         .arg(command.trim_end_matches('\r'))
         .output()
         .unwrap();
-    assert!(result.stdout.starts_with(b"\x1b[2J\x1b[Hvisible\n"));
-    assert_eq!(script::exit_status(&result.stdout, "clear"), Some(7));
+    assert!(result.stdout.starts_with(b"\x1b[2J\x1b[H"));
+    let mut output = script::Output::new("clear");
+    output.push(&result.stdout);
+    assert!(output.after(0).unwrap().starts_with(b"visible\n"));
+    assert_eq!(output.result, Some(7));
     let command = script::command("printf visible", &["sh".into(), "-c".into()], "line", false);
     let result = std::process::Command::new("sh")
         .arg("-c")
         .arg(command.trim_end_matches('\r'))
         .output()
         .unwrap();
-    assert!(result.stdout.starts_with(b"visible\n\x1e"));
+    let mut output = script::Output::new("line");
+    output.push(&result.stdout);
+    assert_eq!(output.after(0).unwrap(), b"visible\n");
     assert!(result.stdout.ends_with(b"\r\x1b[2K"));
 }
 
@@ -225,6 +317,13 @@ impl Controls for Host {
         Ok(())
     }
     fn deselect(&mut self) {}
+    fn select(
+        &mut self,
+        _: &[vmctl_viz_core::ResourceId],
+        _: vmctl_viz_vis::automation::OtherNodes,
+    ) -> Result<()> {
+        Ok(())
+    }
     fn fit(&mut self, _: &[vmctl_viz_core::ResourceId]) -> Result<()> {
         Ok(())
     }

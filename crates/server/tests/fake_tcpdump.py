@@ -45,6 +45,9 @@ out.flush()
 index = 0
 try:
     while True:
+        if (root / "pause-packets").exists():
+            time.sleep(.05)
+            continue
         for reverse in (False, True):
             # The default deliberately overlaps tenant tuples. The related UI
             # fixture gives each VNI its own connection, also visible on LAN.

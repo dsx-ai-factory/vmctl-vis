@@ -37,8 +37,14 @@ every label and cue. Holds
 show their remaining seconds in the playback bar. Subtitles list the request
 path in order: Host → DPU → ToR 1 → ToR 2 → Storage 2. The blocked result ends
 with “Storage 2 not reached.” Both traffic scenes maximize
-Topology, fit the entire graph, clear node selection, color by VNI, and include
-related untagged flows. Packet assertions require observed tagged packets:
+Topology, isolate the request's explicit focus set, color by VNI, and include
+related untagged flows. The intro retains the full graph. Each traffic scene uses
+`view.select` with `others: hide` for its host, DPU, shared mlx5 device, both ToRs,
+Storage 2, and their data networks. Controller, BMC, power, management, and the
+other host's resources are hidden. The blocked scene keeps Storage 2 visible as
+the intended destination; animation still requires observed traffic.
+Use `others: dim` to retain the full layout with the remaining resources faded.
+Packet assertions require observed tagged packets:
 VNI 3 responses from storage-2 to Host 1, and VNI 8 requests from Host 2 on
 `tor-link`. Related traffic alone cannot satisfy those assertions.
 
@@ -50,6 +56,9 @@ to the NFS port, at up to 256 new connections per second, for a bounded window.
 The visualization shows observed attachments without inferring a firewall rule
 or inventing a drop animation. Named `network.snapshot` steps retain the
 unfiltered evidence before, during, and after the tests.
+Each packet assertion counts increments from its named pre-workload snapshot.
+Terminal expectations explicitly match tracked command output, excluding the
+echo of submitted scripts.
 
 The live assignments intentionally preserve the lab's prior storage swap:
 
@@ -131,7 +140,7 @@ private display continuously at 60 FPS and downsamples the final video to 30 FPS
 The app uses Mesa CPU rendering on the virtual display, avoiding slow GPU
 presentation copies. Actual capture and rendering rates are retained in the report. Both sidebars stay closed;
 the terminal uses 42% of the workspace when showing results. Traffic scenes
-center and fit the entire graph in the maximized topology.
+center and fit the selected request topology in the maximized panel.
 Each terminal waits for a tracked `stty -echo` command before receiving scripts.
 `defaults.terminal_clear: true` clears before every command, including Python
 scripts. All framing, panel changes, commands, and pauses are scenario actions.

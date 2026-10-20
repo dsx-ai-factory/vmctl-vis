@@ -870,6 +870,25 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
             assert_eq!(line.bytes, previous[key].bytes);
             assert_ne!(line.phase, previous[key].phase);
         }
+        graph
+            .select_resources(
+                &[
+                    ResourceId::new(
+                        vmctl_viz_core::ResourceKind::Vm,
+                        member.trim_start_matches("vm:"),
+                    ),
+                    ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+                ],
+                super::super::OtherNodes::Dim,
+                &t,
+            )
+            .unwrap();
+        // A set highlights only its own attachments, even on a shared fabric.
+        // Inspecting another node must not replace the set's traffic selection.
+        graph.selected = Some("vm:isolated".into());
+        assert_eq!(paint(&mut graph, &t, 2.15), 2);
+        assert_eq!(graph.traffic_lines.len(), total);
+        graph.clear_focus_set();
         graph.traffic.clear();
         graph.selected = Some(member.into());
         assert_eq!(paint(&mut graph, &t, 2.2), 2);

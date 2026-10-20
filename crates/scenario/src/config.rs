@@ -196,6 +196,8 @@ pub enum Action {
     Slide(Slide),
     #[serde(rename = "view.focus")]
     Focus(Resource),
+    #[serde(rename = "view.select")]
+    Select(Selection),
     #[serde(rename = "view.deselect")]
     Deselect(Empty),
     #[serde(rename = "view.fit")]
@@ -250,6 +252,7 @@ impl Action {
             Self::Chapter(_) => "chapter",
             Self::Slide(_) => "slide",
             Self::Focus(_) => "view.focus",
+            Self::Select(_) => "view.select",
             Self::Deselect(_) => "view.deselect",
             Self::Fit(_) => "view.fit",
             Self::Panel(_) => "panel.open",
@@ -285,6 +288,8 @@ pub struct Chapter {
     pub title: String,
     #[serde(default)]
     pub subtitle: String,
+    #[serde(skip)]
+    pub(crate) prepared_image: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -306,6 +311,13 @@ pub struct Resource {
 pub struct Fit {
     #[serde(default)]
     pub resources: Vec<Selector>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub resources: Vec<Selector>,
+    #[serde(default)]
+    pub others: vmctl_viz_vis::automation::OtherNodes,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -421,6 +433,13 @@ pub enum Key {
 pub struct TerminalExpect {
     pub terminal: String,
     pub contains: String,
+    pub source: Option<TerminalExpectSource>,
+}
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalExpectSource {
+    Command,
+    Terminal,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -455,6 +474,7 @@ pub struct NetworkShow {
 #[serde(deny_unknown_fields)]
 pub struct NetworkExpect {
     pub capture: String,
+    pub since: Option<String>,
     pub network: Option<String>,
     pub protocol: Option<String>,
     pub source_ip: Option<String>,
@@ -531,6 +551,7 @@ impl Config {
         let mut terminals = BTreeSet::new();
         let mut screenshots = BTreeSet::from(["final.png".to_string(), "failure.png".to_string()]);
         let mut capture = None;
+        let mut snapshots = BTreeSet::new();
         for (index, step) in self.steps.iter().enumerate() {
             if let Some(id) = &step.id {
                 ensure!(
@@ -548,8 +569,13 @@ impl Config {
                     ensure!(
                         !v.title.trim().is_empty()
                             && v.title.chars().count() <= 120
-                            && v.subtitle.chars().count() <= 240,
-                        "chapter requires a title up to 120 characters and subtitle up to 240 characters"
+                            && v.subtitle.chars().count() <= 240
+                            && !v
+                                .title
+                                .chars()
+                                .chain(v.subtitle.chars())
+                                .any(char::is_control),
+                        "chapter requires a single-line title up to 120 characters and subtitle up to 240 characters"
                     );
                     None
                 }
@@ -638,6 +664,7 @@ impl Config {
                         "only one named capture may run at a time"
                     );
                     capture = Some(&v.alias);
+                    snapshots.clear();
                     None
                 }
                 Action::StopCapture(v) => {
@@ -660,6 +687,9 @@ impl Config {
                         v.capture
                     );
                     ensure!(v.min_packets > 0, "min_packets must be positive");
+                    if let Some(name) = &v.since {
+                        ensure!(snapshots.contains(name), "unknown network snapshot: {name}");
+                    }
                     None
                 }
                 Action::SnapshotNetwork(v) => {
@@ -669,8 +699,9 @@ impl Config {
                         v.capture
                     );
                     ensure!(
-                        !v.name.trim().is_empty(),
-                        "network.snapshot requires a name"
+                        !v.name.trim().is_empty() && snapshots.insert(v.name.clone()),
+                        "duplicate or empty network snapshot: {}",
+                        v.name
                     );
                     None
                 }

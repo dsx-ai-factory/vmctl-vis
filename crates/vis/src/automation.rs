@@ -1,11 +1,12 @@
 //! Application control boundary. Drivers supply policy; this adapter invokes
 //! the same typed document, terminal, and capture operations as the UI.
+pub use crate::graph::OtherNodes;
 pub use crate::network::vni_filter::VniFilter;
 use crate::{App, live, manifest, workspace};
 use anyhow::{Result, ensure};
 use eframe::egui;
 use serde_json::Value;
-use vmctl_viz_api::NetworkSnapshot;
+pub use vmctl_viz_api::NetworkSnapshot;
 use vmctl_viz_core::ResourceId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,7 @@ pub enum TrafficColor {
 
 pub trait Controls {
     fn focus(&mut self, resource: &ResourceId) -> Result<()>;
+    fn select(&mut self, resources: &[ResourceId], others: OtherNodes) -> Result<()>;
     fn deselect(&mut self);
     fn fit(&mut self, resources: &[ResourceId]) -> Result<()>;
     fn panel(&mut self, panel: Panel);
@@ -111,7 +113,16 @@ pub(crate) struct AppControls<'a> {
 }
 impl Controls for AppControls<'_> {
     fn deselect(&mut self) {
+        self.app.graph.clear_focus_set();
         self.app.select(None, &manifest::topology(&self.app.doc));
+    }
+    fn select(&mut self, resources: &[ResourceId], others: OtherNodes) -> Result<()> {
+        self.app
+            .graph
+            .select_resources(resources, others, &manifest::topology(&self.app.doc))?;
+        self.app.selected = None;
+        self.app.workspace.open(workspace::Panel::Topology);
+        Ok(())
     }
     fn focus(&mut self, id: &ResourceId) -> Result<()> {
         ensure!(
@@ -119,6 +130,7 @@ impl Controls for AppControls<'_> {
             "resource not found: {}",
             id.name
         );
+        self.app.graph.clear_focus_set();
         self.app.workspace.open(workspace::Panel::Topology);
         self.app
             .select(Some(id.clone()), &manifest::topology(&self.app.doc));

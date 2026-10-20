@@ -11,7 +11,7 @@ The [Netris isolation example](../examples/scenarios/netris/README.md) preserves
 a complete remote-lab demo with controller checks, two NFS traffic tests,
 VNI-colored traffic, context slides, timed chapters, and a headless recording launcher.
 
-Install FFmpeg with the `libx264` encoder and `drawtext` filter on the desktop host. An alternate binary
+Install FFmpeg with the `libx264` encoder on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set
 `recording.enabled: false` for screenshots and reports without video or FFmpeg.
 For headless recording on Linux, install Xvfb and a Vulkan/OpenGL renderer
@@ -57,6 +57,7 @@ To prepare terminals or wait for resources before the video begins, set
 `recording.auto_start: false` and add a `recording.start: {}` step. Preparation
 still runs exclusively through scenario actions and remains in the event log.
 Frame and annotation timestamps are rebased to the actual recording start.
+Headless startup waits for the first captured frame before advancing.
 Position the graph and set the opening chapter before that step.
 
 ## Configuration
@@ -194,8 +195,9 @@ the declaration's `name`.
 | `recording.start` | `{}`; begins capture after scenario preparation when `recording.auto_start: false` |
 | `slide` | `{title: Storage isolation, body: "Two VPCs share the fabric."}` or `{image: slides/intro.png}`; full-screen video slide |
 | `chapter` | `{title: "Same-VPC access", subtitle: "Host 1 → storage-2 · VNI 3"}`; video annotation until the next chapter |
-| `view.deselect` | `{}`; clears resource selection and its traffic highlighting |
+| `view.deselect` | `{}`; clears resource selection and the focus set |
 | `view.focus` | `{resource: {kind: vm, name: client}}` |
+| `view.select` | `{resources: [{kind: vm, name: client}, {kind: network, name: lan}, {kind: vm, name: server}], others: hide}`; `others` is `dim` (default) or `hide` |
 | `view.fit` | `{}` for the whole graph, or `{resources: [{kind: vm, name: client}, {kind: vm, name: server}]}` |
 | `panel.open` | `resources`, `properties`, `topology`, `yaml`, `activity`, `terminal`, or `network` |
 | `panel.close` | Same panel names |
@@ -208,13 +210,13 @@ the declaration's `name`.
 | `terminal.run` | Command, script, or script file; described below |
 | `terminal.send` | `{terminal: client, text: "echo hello\r"}`; sends literal UTF-8 input |
 | `terminal.key` | `{terminal: client, key: ctrl_c}` |
-| `terminal.expect` | `{terminal: client, contains: "expected output"}` |
+| `terminal.expect` | `{terminal: client, contains: "expected output"}`; optional `source: command` or `source: terminal` |
 | `terminal.wait` | Terminal alias; waits for its outstanding tracked command |
 | `terminal.close` | Terminal alias; closes its PTY, including a running command |
 | `network.capture.start` | `{as: traffic}`; waits for all discovered capture interfaces |
 | `network.capture.stop` | Capture alias; waits for the backend to stop it |
 | `network.show` | `{capture: traffic, color_by: vni, filter: {vni: [3, 8], include_related: true}}`; color and filter fields are optional |
-| `network.expect` | `{capture: traffic, destination_ip: 10.0.0.2, destination_port: 80, min_packets: 1}` |
+| `network.expect` | `{capture: traffic, since: before-attempt, destination_ip: 10.0.0.2, destination_port: 80, min_packets: 1}`; `since` is optional |
 | `network.snapshot` | `{capture: traffic, name: before-attempt}`; retains a fresh, unfiltered snapshot in `events.jsonl` |
 | `hold` | A presentation duration, such as `3s` |
 | `screenshot` | A unique PNG filename, such as `traffic.png` |
@@ -226,6 +228,23 @@ changes; manual panning or zooming releases that framing. Missing nodes fail the
 step. Selection restricts traffic highlighting to the selected resource. Use
 `view.deselect: {}` before fitting an entire traffic path; `view.fit` by itself
 does not clear selection. Terminal creation remains explicit.
+
+`view.select` replaces the focus set with exactly the listed resources. Include
+the network and device resources connecting the participating VMs; the view
+does not infer paths or add neighboring resources. Selected nodes and the links
+between them stay emphasized. Only observed traffic on those links is animated.
+`others: dim` preserves the layout and fades other nodes and links;
+`others: hide` removes them and fits the remaining topology. Use `view.fit`
+after selection to retain framing across panel changes. An empty `resources`
+list, `view.deselect`, or `view.focus` clears the set. Missing resources fail
+before changing the view. Capture data and packet assertions remain unfiltered.
+
+The interactive **Focus set** control provides a searchable node checklist,
+**Dim others**, **Hide others**, **Fit set**, and **Clear**. Ctrl/Cmd-click or
+Shift-click toggles nodes in the set, starting with the current selection.
+Ordinary clicks still open a node's Properties without changing the set.
+Manual visibility and name filters continue to apply; clearing the set restores
+the previous visibility filters. Opening a different document clears the set.
 
 The VNI field accepts a comma-separated list such as `3,8`. Scenario
 `network.show.filter.vni` accepts a number, an array (`[3, 8]`), or a quoted
@@ -246,9 +265,12 @@ screenshots contain no annotation. Text and timing come entirely from scenario
 steps, using recording wall time even across manual pauses. The cue remains
 until the next chapter or slide. Set a PASS chapter only after its assertions succeed.
 
-The run retains `annotations.json`, literal text files, and `annotations.ffmpeg`
-so the compositor is reviewable. Text is read literally, without shell or FFmpeg
-expression expansion. Composition preserves the requested video dimensions and
+The run retains `annotations.json`, literal text files, caption PNGs under
+`captions/`, and `annotations.ffmpeg` so the compositor is reviewable. Chapters
+are laid out and rasterized with bundled fonts before execution. A title or
+subtitle that does not fit fails startup; shorten it or use a slide.
+Text is literal, without shell or FFmpeg expression expansion.
+Composition preserves the requested video dimensions and
 scales the app to fit below the band. Runs without chapter actions do not add a
 band. Headless recordings still downsample to their configured output FPS. With recording disabled, cues are retained as
 artifacts without changing screenshots.
@@ -305,8 +327,17 @@ be added to an existing object, but missing parent containers are not invented.
 Typed document validation and undo history are retained. Edits stay in the draft;
 these actions do not save or deploy the manifest.
 
-`network.expect` also accepts `network`, `protocol`, `source_ip`, and `vni`. It sums packets
-from matching flows in the current fresh capture snapshot. Capture readiness
+`network.expect` also accepts `network`, `protocol`, `source_ip`, and `vni`.
+It counts matching packet increments after a baseline, rather than retained
+traffic from earlier workloads. Without `since`, the first fresh snapshot
+observed by that assertion establishes its baseline. To include a short workload
+that finishes before the assertion, take a named `network.snapshot` before
+starting the workload and use `since: snapshot-name`. Names must be unique within
+each capture and cannot refer to a previous capture session.
+Successful and timed-out packet assertions retain their last observed counter
+deltas, matching flows, baseline timestamp, and eviction count in the step result.
+Evicted rows can reduce the observed packet count; they cannot satisfy an assertion.
+Capture readiness
 does not prove that a matching packet arrived; the assertion does. Only one
 stack-wide capture can run at a time. View filters affect display, not assertions
 or the backend's capture scope. `network.show.color_by` accepts `network` or
@@ -388,13 +419,25 @@ shell state, for example `text: "export DEMO=1\r"`. A later child interpreter
 inherits exported values. An unfinished tracked command at the end fails the
 run unless its terminal was explicitly closed.
 
-`terminal.expect` searches bytes received since the last `terminal.run` or
-`terminal.send` on that terminal (or since opening it). Matching is literal and
-case-sensitive, can span polls, and includes PTY echo and ANSI sequences. Use
-exit-status assertions to establish command success. Output retention is bounded
-to the latest 1 MiB per observed terminal; an expectation whose cursor has expired
-fails explicitly. Command completion is tracked incrementally, independently of
-that expectation cursor.
+`terminal.expect` defaults to the latest tracked command's output when available.
+A framed start marker excludes the shell's echo of the submitted script; the
+completion marker and subsequent prompt are also excluded. `source: command`
+requires this output explicitly, including after `terminal.wait`. Before any
+tracked command, or after raw input to an idle shell, the default is terminal
+output. Set `source: terminal` to explicitly match raw PTY bytes, including
+command echo and shell prompts.
+
+Both sources search from the last `terminal.run` or `terminal.send` (or terminal
+opening for raw output). Sending input to an outstanding command advances its
+output cursor without losing completion tracking. Matching is literal and
+case-sensitive, can span polls, and includes ANSI sequences. Interactive input
+may still be echoed by the guest; use `stty -echo` when those bytes must not match.
+Use exit-status assertions to establish command success. Each output buffer
+retains the latest 1 MiB; an expired expectation cursor fails explicitly.
+
+Existing scenarios that intentionally match echoed commands should select
+`source: terminal`. Packet checks for already-completed workloads should use
+an explicit `network.snapshot` baseline.
 
 ## Artifacts and results
 
@@ -408,6 +451,7 @@ that expectation cursor.
   source.yaml        # initial manifest
   scripts/           # resolved command/script text, indexed by step
   slides/            # prepared text and image slides, indexed by step
+  captions/          # measured chapter previews, indexed by step
   encoder.log
 ```
 
@@ -415,6 +459,9 @@ The app exits with zero only after successful execution, session cleanup, and
 artifact finalization. Failures return a nonzero exit code with the step ID and
 reason. `result.json` records step timings, bounded terminal transcripts, errors,
 and recording statistics. A running placeholder is replaced on finalization.
+`terminal_sessions` retains each session separately with its alias and opening
+step. `terminal_transcripts` concatenates sessions under their alias for existing
+consumers; closing and reopening an alias never discards its earlier evidence.
 `final.png` and `failure.png` are reserved checkpoint names.
 `events.jsonl` also records playback mode changes and completed-step counts;
 all artifact timestamps include manual inspection time.
@@ -453,7 +500,7 @@ cargo test --workspace --all-features -- --test-threads=1
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo check -p vmctl-viz-web --target wasm32-unknown-unknown
 cargo build --workspace
-python3 scripts/check_scenario.py
+python3 scripts/check_scenario.py --xvfb /usr/bin/Xvfb
 ```
 
 The desktop check uses a real PTY and shell with the existing VM and packet
@@ -461,3 +508,6 @@ fixtures. It verifies multiline/file scripts, alternate interpreters, interactiv
 input, asynchronous commands, property edits, capture visualization, video
 decoding, timeout/nonzero-exit/cancellation/encoder failures, and release of
 sessions on an external backend. It does not change real infrastructure.
+Linux x64 CI runs this check with 30 FPS capture. Rust tests also generate and
+load all three Netris variants, including their scripts, slides, and captions;
+the desktop check exercises their concurrent prepare/start/wait terminal pattern.

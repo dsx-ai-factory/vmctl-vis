@@ -12,16 +12,14 @@ impl Scene {
         nic_counts: &BTreeMap<String, usize>,
         positions: &BTreeMap<String, Pos2>,
         offsets: &BTreeMap<String, f32>,
-        show_all: bool,
+        show_network: impl Fn(&str) -> bool,
     ) -> Self {
         let mut scene = Self::overview_cards(t, nic_counts, positions);
         scene.presidents.clear();
         scene
             .cards
             .retain(|id, _| !is_network(t.node(id).unwrap().kind));
-        if show_all {
-            scene.place_local_networks(t);
-        }
+        scene.place_local_networks(t, &show_network);
         let bounds = scene.bounds();
         let bounds = if bounds.is_finite() {
             bounds
@@ -35,7 +33,7 @@ impl Scene {
         networks.sort_by_key(|(_, index)| **index);
         for (id, _) in networks {
             if scene.network_owners.contains_key(id)
-                || (!show_all && layout::members(t, id).len() < 2)
+                || (!show_network(id) && layout::members(t, id).len() < 2)
             {
                 continue;
             }
@@ -52,9 +50,12 @@ impl Scene {
         scene
     }
 
-    fn place_local_networks(&mut self, t: &Topology) {
+    fn place_local_networks(&mut self, t: &Topology, show_network: &impl Fn(&str) -> bool) {
         let mut local = BTreeMap::<String, Vec<String>>::new();
         for id in self.network_indices.keys() {
+            if !show_network(id) {
+                continue;
+            }
             let members = layout::members(t, id);
             if members.len() == 1 {
                 let owner = *members.first().unwrap();

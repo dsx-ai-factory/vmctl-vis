@@ -1,6 +1,8 @@
 //! Desktop startup, bounded frame delivery, and FFmpeg encoding.
 mod annotations;
 mod slides;
+#[cfg(all(test, unix))]
+mod tests;
 mod x11;
 use super::{
     Artifacts, Runner,
@@ -88,6 +90,17 @@ impl Launch {
             fs::read(document.source.as_ref().unwrap())?,
         )?;
         for (index, step) in config.steps.iter_mut().enumerate() {
+            if let Action::Chapter(chapter) = &mut step.action {
+                chapter.prepared_image = Some(
+                    annotations::prepare(
+                        chapter,
+                        &directory,
+                        config.presentation.viewport,
+                        index + 1,
+                    )
+                    .with_context(|| format!("cannot prepare chapter at step {}", index + 1))?,
+                );
+            }
             if let Action::Slide(slide) = &mut step.action {
                 slide.prepared_image = Some(
                     slides::prepare(
@@ -187,6 +200,7 @@ enum Work {
 }
 enum Reply {
     Frame { names: Vec<String>, recording: bool },
+    RecordingReady,
     Frozen,
     Finished(Result<Value, String>),
 }
@@ -290,11 +304,12 @@ impl NativeArtifacts {
         while let Ok(reply) = self.rx.try_recv() {
             match reply {
                 Reply::Frame { names, recording } => {
-                    self.ready |= !self.recording_started || recording;
+                    self.ready |= !self.recording_started || (recording && !self.continuous);
                     for name in names {
                         self.pending.remove(&name);
                     }
                 }
+                Reply::RecordingReady => self.ready = true,
                 Reply::Frozen => {
                     self.frozen = true;
                 }
@@ -497,6 +512,12 @@ impl Artifacts for NativeArtifacts {
             title: chapter.title.clone(),
             subtitle: chapter.subtitle.clone(),
             image: None,
+            caption: Some(
+                chapter
+                    .prepared_image
+                    .clone()
+                    .context("chapter caption was not prepared")?,
+            ),
         };
         self.event(&json!({"event":"video_annotation", "annotation":annotation}))?;
         self.annotations.push(annotation);
@@ -513,6 +534,7 @@ impl Artifacts for NativeArtifacts {
                     .clone()
                     .context("slide image was not prepared")?,
             ),
+            caption: None,
         };
         self.event(&json!({"event":"video_annotation", "annotation":annotation}))?;
         self.annotations.push(annotation);
@@ -760,9 +782,22 @@ fn encode(
 ) -> Result<Value> {
     let mut encoder = None;
     let mut encoder_start = 0.;
-    let mut display_capture = None;
+    let mut display_capture: Option<x11::Capture> = None;
     let mut display_stats = None;
-    while let Ok(work) = work.recv() {
+    let mut capture_ready = false;
+    loop {
+        if !capture_ready
+            && let Some(capture) = &mut display_capture
+            && capture.ready()?
+        {
+            capture_ready = true;
+            let _ = replies.send(Reply::RecordingReady);
+        }
+        let work = match work.recv_timeout(Duration::from_millis(10)) {
+            Ok(work) => work,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         match work {
             Work::Frame(frame) => {
                 if continuous && frame.recording {

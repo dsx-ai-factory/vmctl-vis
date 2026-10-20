@@ -30,8 +30,19 @@ def scenario(source, networks, start_paused=False, test=False):
     def hold(seconds=5):
         add('hold', f'{seconds}s')
 
-    def graph():
+    def graph(host=None):
         add('view.deselect', {})
+        if host is not None:
+            resources = [
+                {'kind': 'vm', 'name': 'nico-netris-demo-' + name}
+                for name in (f'host-{host}', f'dpu-{host}', 'tor1', 'tor2', 'storage-2')
+            ]
+            resources += [{'kind': 'device', 'name': f'mlx5nic-{host}'}]
+            resources += [
+                {'kind': 'network', 'name': name}
+                for name in (f'dpu{host}-a', f'dpu{host}-b', 'tor-link', 'storage-2')
+            ]
+            add('view.select', {'resources': resources, 'others': 'hide'})
         add('view.fit', {})
         add('panel.maximize', 'topology')
 
@@ -47,7 +58,7 @@ def scenario(source, networks, start_paused=False, test=False):
                             'interpreter': ['sudo', 'python3', '-c'], 'wait': wait}, name, '2m')
 
     def expect(alias, text):
-        add('terminal.expect', {'terminal': alias, 'contains': text})
+        add('terminal.expect', {'terminal': alias, 'contains': text, 'source': 'command'})
 
     def shot(name):
         add('screenshot', name + '.png')
@@ -104,9 +115,11 @@ def scenario(source, networks, start_paused=False, test=False):
     hold(2)
 
     chapter('1 / 2 · Host 1 reads Storage 2', path1)
+    graph(1)
+    snapshot('before-host1-reads')
     add('terminal.send', {'terminal': 'host1', 'text': 'start\r', 'focus': False}, 'start-host1-stream')
     expect('host1', 'Read stream   RUNNING')
-    add('network.expect', {'capture': 'traffic', 'vni': vni1, 'source_ip': server,
+    add('network.expect', {'capture': 'traffic', 'since': 'before-host1-reads', 'vni': vni1, 'source_ip': server,
                           'destination_ip': host_ips[0], 'min_packets': 100}, 'storage-response-observed', '15s')
     hold(8)
     snapshot('during-host1-reads')
@@ -127,12 +140,12 @@ def scenario(source, networks, start_paused=False, test=False):
           'Host 2 will try to connect to the same storage.\n'
           'Expected: no successful connection or NFS mount.', 7)
     traffic([vni1, vni2], 2)
-    graph()
+    graph(2)
     snapshot('before-host2-attempts')
     chapter('2 / 2 · Host 2 tries to connect to Storage 2', path2)
     add('terminal.send', {'terminal': 'host2', 'text': 'start\r', 'focus': False}, 'start-host2-burst')
     expect('host2', 'NFS requests  RUNNING')
-    add('network.expect', {'capture': 'traffic', 'network': 'tor-link', 'vni': vni2,
+    add('network.expect', {'capture': 'traffic', 'since': 'before-host2-attempts', 'network': 'tor-link', 'vni': vni2,
                           'source_ip': host_ips[1], 'destination_ip': server,
                           'destination_port': 2049, 'min_packets': 100}, 'host2-attempts-observed', '15s')
     hold(8)

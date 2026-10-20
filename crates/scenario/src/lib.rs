@@ -3,6 +3,7 @@
 pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+mod network;
 mod playback;
 mod script;
 #[cfg(test)]
@@ -41,16 +42,16 @@ pub(crate) trait Artifacts {
 }
 
 struct Command {
-    marker: String,
     cursor: u64,
     expected: i32,
-    tail: Vec<u8>,
-    result: Option<i32>,
 }
 struct Terminal {
     id: TerminalId,
     cursor: u64,
     command: Option<Command>,
+    output: Option<script::Output>,
+    output_cursor: u64,
+    opened_step: usize,
 }
 pub(crate) struct Runner {
     config: Config,
@@ -64,7 +65,11 @@ pub(crate) struct Runner {
     settle_until: f64,
     terminals: BTreeMap<String, Terminal>,
     transcripts: BTreeMap<String, String>,
+    sessions: Vec<Value>,
     capture: Option<String>,
+    snapshots: BTreeMap<String, network::Baseline>,
+    packet_baseline: Option<network::Baseline>,
+    evidence: Option<Value>,
     rows: Vec<Value>,
     failure: Option<String>,
     finishing: Option<f64>,
@@ -89,7 +94,11 @@ impl Runner {
             settle_until: 0.,
             terminals: BTreeMap::new(),
             transcripts: BTreeMap::new(),
+            sessions: vec![],
             capture: None,
+            snapshots: BTreeMap::new(),
+            packet_baseline: None,
+            evidence: None,
             rows: vec![],
             failure: None,
             finishing: None,
@@ -241,7 +250,19 @@ impl Runner {
             return;
         }
         if !self.artifacts.ready() {
-            if elapsed - self.entered.unwrap_or(0.) > self.config.defaults.timeout.0 {
+            if self.entered.is_some() {
+                let step = self.config.steps[self.index].clone();
+                let deadline = step.timeout.unwrap_or(self.config.defaults.timeout).0;
+                if self.playback.mode != Mode::Paused
+                    && active_time - self.active_entered > deadline
+                {
+                    self.fail_step(
+                        &step,
+                        elapsed,
+                        format!("Recording did not produce its first frame within {deadline}s"),
+                    );
+                }
+            } else if elapsed > self.config.defaults.timeout.0 {
                 self.failure = Some("Recording did not produce its first frame".into());
             }
             return;
@@ -282,7 +303,10 @@ impl Runner {
         }
         match self.execute(host, &step.action, active_time) {
             Ok(true) => {
-                let row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"passed", "started":self.entered, "finished":elapsed});
+                let mut row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"passed", "started":self.entered, "finished":elapsed});
+                if let Some(evidence) = self.evidence.take() {
+                    row["evidence"] = evidence;
+                }
                 if let Err(error) = self
                     .artifacts
                     .event(&json!({"event":"step_finished", "result":row}))
@@ -294,6 +318,7 @@ impl Runner {
                 self.index += 1;
                 self.entered = None;
                 self.applied = false;
+                self.packet_baseline = None;
                 self.settle_until = active_time
                     + if self.config.presentation.pacing == Pacing::Demo {
                         0.25
@@ -311,7 +336,10 @@ impl Runner {
         }
     }
     fn fail_step(&mut self, step: &Step, elapsed: f64, error: String) {
-        let row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"failed", "started":self.entered, "finished":elapsed, "error":error});
+        let mut row = json!({"step":self.index + 1, "id":step.id, "action":step.action.name(), "status":"failed", "started":self.entered, "finished":elapsed, "error":error});
+        if let Some(evidence) = self.evidence.take() {
+            row["evidence"] = evidence;
+        }
         let _ = self
             .artifacts
             .event(&json!({"event":"step_finished", "result":row}));
@@ -360,8 +388,14 @@ impl Runner {
         }
         // Capture evidence before closing any owned sessions.
         for (alias, terminal) in &self.terminals {
+            let transcript = host.terminal_transcript(terminal.id);
             self.transcripts
-                .insert(alias.clone(), host.terminal_transcript(terminal.id));
+                .entry(alias.clone())
+                .or_default()
+                .push_str(&transcript);
+            self.sessions.push(
+                json!({"alias":alias, "opened_step":terminal.opened_step, "transcript":transcript}),
+            );
         }
         if let Err(error) = self.artifacts.screenshot(if self.failure.is_some() {
             "failure.png"
@@ -418,6 +452,7 @@ impl Runner {
             let result = json!({
                 "version":1, "name":self.config.name, "status":if self.failure.is_some() { "failed" } else { "passed" },
                 "error":self.failure, "duration_seconds":elapsed, "steps":self.rows, "terminal_transcripts":self.transcripts,
+                "terminal_sessions":self.sessions,
                 "coverage":"app_actions", "source":self.config.source,
             });
             if let Err(error) = self.artifacts.finish(result) {
@@ -442,17 +477,13 @@ impl Runner {
             let Some(command) = &mut terminal.command else {
                 continue;
             };
-            if command.result.is_some() {
+            let observation = terminal.output.as_mut().unwrap();
+            if observation.result.is_some() {
                 continue;
             }
             let output = host.terminal_output(terminal.id, command.cursor)?;
-            command.tail.extend_from_slice(output);
+            observation.push(output);
             command.cursor += output.len() as u64;
-            command.result = script::exit_status(&command.tail, &command.marker);
-            let keep = command.marker.len() + 32;
-            if command.tail.len() > keep {
-                command.tail.drain(..command.tail.len() - keep);
-            }
         }
         Ok(())
     }
@@ -463,7 +494,7 @@ impl Runner {
             .command
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("no pending command in {alias}"))?;
-        if let Some(code) = command.result {
+        if let Some(code) = terminal.output.as_ref().and_then(|output| output.result) {
             ensure!(
                 code == command.expected,
                 "terminal {alias}: expected exit {}, got {code}",
@@ -507,6 +538,14 @@ impl Runner {
             Action::Focus(v) => {
                 if first {
                     host.focus(&v.resource.id())?;
+                }
+            }
+            Action::Select(v) => {
+                if first {
+                    host.select(
+                        &v.resources.iter().map(Selector::id).collect::<Vec<_>>(),
+                        v.others,
+                    )?;
                 }
             }
             Action::Fit(v) => {
@@ -585,6 +624,9 @@ impl Runner {
                             id,
                             cursor: 0,
                             command: None,
+                            output: None,
+                            output_cursor: 0,
+                            opened_step: self.index + 1,
                         },
                     );
                     self.applied = true;
@@ -617,12 +659,11 @@ impl Runner {
                     host.terminal_send(id, bytes.as_bytes())?;
                     let terminal = self.terminals.get_mut(&v.terminal).unwrap();
                     terminal.cursor = cursor;
+                    terminal.output = Some(script::Output::new(&marker));
+                    terminal.output_cursor = 0;
                     terminal.command = Some(Command {
-                        marker,
                         cursor,
                         expected: v.expect_exit,
-                        tail: vec![],
-                        result: None,
                     });
                     self.applied = true;
                     return Ok(false);
@@ -646,7 +687,13 @@ impl Runner {
                         host.terminal_focus(id)?;
                     }
                     host.terminal_send(id, v.text.as_bytes())?;
-                    self.terminals.get_mut(&v.terminal).unwrap().cursor = cursor;
+                    let terminal = self.terminals.get_mut(&v.terminal).unwrap();
+                    terminal.cursor = cursor;
+                    if terminal.command.is_none() {
+                        terminal.output = None;
+                    }
+                    terminal.output_cursor =
+                        terminal.output.as_ref().map_or(0, script::Output::cursor);
                 }
             }
             Action::KeyTerminal(v) => {
@@ -657,9 +704,25 @@ impl Runner {
             }
             Action::ExpectTerminal(v) => {
                 let terminal = self.terminal(&v.terminal)?;
-                let output = host.terminal_output(terminal.id, terminal.cursor)?;
+                let command = match v.source {
+                    Some(config::TerminalExpectSource::Command) => true,
+                    Some(config::TerminalExpectSource::Terminal) => false,
+                    None => terminal.output.is_some(),
+                };
+                let output = if command {
+                    terminal
+                        .output
+                        .as_ref()
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("no tracked command output in {}", v.terminal)
+                        })?
+                        .after(terminal.output_cursor)?
+                } else {
+                    host.terminal_output(terminal.id, terminal.cursor)?
+                };
+                let matched = String::from_utf8_lossy(output).contains(&v.contains);
                 self.last_wait = format!("{}: waiting for {:?}", v.terminal, v.contains);
-                return Ok(String::from_utf8_lossy(output).contains(&v.contains));
+                return Ok(matched);
             }
             Action::CloseTerminal(alias) => {
                 if first {
@@ -667,8 +730,12 @@ impl Runner {
                         .terminals
                         .remove(alias)
                         .ok_or_else(|| anyhow::anyhow!("unknown terminal: {alias}"))?;
+                    let transcript = host.terminal_transcript(terminal.id);
                     self.transcripts
-                        .insert(alias.clone(), host.terminal_transcript(terminal.id));
+                        .entry(alias.clone())
+                        .or_default()
+                        .push_str(&transcript);
+                    self.sessions.push(json!({"alias":alias, "opened_step":terminal.opened_step, "closed_step":self.index + 1, "transcript":transcript}));
                     host.terminal_close(terminal.id);
                 }
             }
@@ -679,6 +746,7 @@ impl Runner {
                         return Ok(false);
                     }
                     self.capture = Some(v.alias.clone());
+                    self.snapshots.clear();
                     self.applied = true;
                 }
                 self.last_wait = "waiting for capture interfaces".into();
@@ -734,6 +802,8 @@ impl Runner {
                     return Ok(false);
                 };
                 if first {
+                    self.snapshots
+                        .insert(v.name.clone(), network::Baseline::new(snapshot));
                     self.artifacts.event(&json!({
                         "event": "network_snapshot", "name": v.name, "capture": v.capture,
                         "snapshot": snapshot,
@@ -753,27 +823,18 @@ impl Runner {
                 let Some(snapshot) = host.capture_snapshot()? else {
                     return Ok(false);
                 };
-                let packets: u64 = snapshot
-                    .flows
-                    .iter()
-                    .filter(|f| {
-                        v.network.as_ref().is_none_or(|n| n == &f.network)
-                            && v.protocol
-                                .as_ref()
-                                .is_none_or(|p| p.eq_ignore_ascii_case(&f.protocol))
-                            && v.source_ip
-                                .as_ref()
-                                .is_none_or(|ip| Some(ip.as_str()) == f.source.ip.as_deref())
-                            && v.destination_ip
-                                .as_ref()
-                                .is_none_or(|ip| Some(ip.as_str()) == f.destination.ip.as_deref())
-                            && v.destination_port
-                                .is_none_or(|p| Some(p) == f.destination.port)
-                            && v.vni.is_none_or(|v| Some(v) == f.vni)
-                    })
-                    .map(|f| f.packets)
-                    .sum();
-                return Ok(packets >= v.min_packets);
+                let baseline = if let Some(name) = &v.since {
+                    self.snapshots
+                        .get(name)
+                        .ok_or_else(|| anyhow::anyhow!("unknown network snapshot: {name}"))?
+                } else {
+                    self.packet_baseline
+                        .get_or_insert_with(|| network::Baseline::new(snapshot))
+                };
+                let evidence = baseline.evidence(snapshot, v)?;
+                let passed = evidence["packets"].as_u64().unwrap() >= v.min_packets;
+                self.evidence = Some(evidence);
+                return Ok(passed);
             }
             Action::Hold(duration) => {
                 return Ok(self.config.presentation.pacing == Pacing::Test

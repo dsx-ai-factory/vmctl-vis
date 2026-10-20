@@ -1054,7 +1054,17 @@ impl Harness {
         }
     }
     fn frame(&mut self, g: &mut Graph, t: &Topology, events: Vec<egui::Event>) {
+        self.frame_with_modifiers(g, t, events, egui::Modifiers::NONE);
+    }
+    fn frame_with_modifiers(
+        &mut self,
+        g: &mut Graph,
+        t: &Topology,
+        mut events: Vec<egui::Event>,
+        modifiers: egui::Modifiers,
+    ) {
         self.time += 0.05;
+        events.insert(0, egui::Event::ModifiersChanged(modifiers));
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 1000.0))),
             time: Some(self.time),
@@ -1091,6 +1101,46 @@ impl Harness {
             vec![egui::Event::PointerMoved(p), Self::button(p, true)],
         );
         self.frame(g, t, vec![Self::button(p, false)]);
+    }
+}
+
+#[test]
+fn modifier_clicks_toggle_focus_members_without_replacing_the_set_on_inspection() {
+    let t = demo();
+    for modifiers in [
+        egui::Modifiers::CTRL,
+        egui::Modifiers::COMMAND,
+        egui::Modifiers::SHIFT,
+    ] {
+        let mut graph = Graph::default();
+        let mut h = Harness::new();
+        h.warm(&mut graph, &t);
+        let scene = graph.scene(&t, &t.nic_counts());
+        let first = h.point(&graph, scene.cards["vm:controller"].center());
+        let second = h.point(&graph, scene.cards["vm:worker-01"].center());
+        h.click(&mut graph, &t, first);
+        for pressed in [true, false] {
+            h.frame_with_modifiers(
+                &mut graph,
+                &t,
+                vec![
+                    egui::Event::PointerMoved(second),
+                    egui::Event::PointerButton {
+                        pos: second,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers,
+                    },
+                ],
+                modifiers,
+            );
+        }
+        assert!(graph.node_active("vm:controller"));
+        assert!(graph.node_active("vm:worker-01"));
+        h.time += 1.;
+        h.click(&mut graph, &t, first);
+        assert!(graph.node_active("vm:worker-01"));
+        assert_eq!(graph.selected.as_deref(), Some("vm:controller"));
     }
 }
 

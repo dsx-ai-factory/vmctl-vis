@@ -152,6 +152,9 @@ impl App {
             if self.graph.name_filter_control(ui, t) {
                 visible = self.graph.visible_topology(t);
             }
+            if self.graph.focus_set_control(ui, t) {
+                visible = self.graph.visible_topology(t);
+            }
             ui.label(
                 RichText::new(format!(
                     "{} resources · {} connections",

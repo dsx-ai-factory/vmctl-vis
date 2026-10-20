@@ -273,8 +273,14 @@ impl Graph {
             // Keep rates and motion current, but only paint traffic on the
             // highlighted cables while a resource is selected. This also
             // hides fading pulses immediately, including removed attachments.
-            if self.selected.is_some()
-                && edge.is_none_or(|edge| !scene.edge_active(edge, self.selected.as_deref()))
+            if (self.focus_set.active() || self.selected.is_some())
+                && edge.is_none_or(|edge| {
+                    if self.focus_set.active() {
+                        !self.focus_set.edge_active(edge)
+                    } else {
+                        !scene.edge_active(edge, self.selected.as_deref())
+                    }
+                })
             {
                 continue;
             }

@@ -58,12 +58,12 @@ fn escape(text: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-struct Text {
-    lines: Vec<String>,
+pub(super) struct Text {
+    pub lines: Vec<String>,
     size: f32,
 }
 impl Text {
-    fn layout(ctx: &egui::Context, text: &str, size: f32, width: f32) -> Self {
+    pub fn layout(ctx: &egui::Context, text: &str, size: f32, width: f32) -> Self {
         let galley = ctx.fonts_mut(|fonts| {
             fonts.layout(
                 text.trim_end().replace('\t', "    "),
@@ -80,7 +80,7 @@ impl Text {
     fn height(&self) -> f32 {
         self.lines.len() as f32 * self.size * 1.35
     }
-    fn svg(&self, x: f32, y: f32, color: &str) -> String {
+    pub fn svg(&self, x: f32, y: f32, color: &str) -> String {
         self.lines
             .iter()
             .enumerate()
@@ -132,12 +132,16 @@ fn render(slide: &Slide, [width, height]: [u32; 2]) -> Result<Vec<u8>> {
         title.svg(margin, title_y, "#f4f7fa"),
         body.svg(margin, body_y, "#dce5ed"),
     );
+    rasterize(&svg, width, height)
+}
+
+pub(super) fn rasterize(svg: &str, width: u32, height: u32) -> Result<Vec<u8>> {
     let mut options = usvg::Options::default();
     for font in egui::FontDefinitions::default().font_data.values() {
         options.fontdb_mut().load_font_data(font.font.to_vec());
     }
     options.fontdb_mut().set_sans_serif_family("Ubuntu");
-    let tree = usvg::Tree::from_str(&svg, &options).context("cannot render slide text")?;
+    let tree = usvg::Tree::from_str(svg, &options).context("cannot render presentation text")?;
     let mut pixmap =
         tiny_skia::Pixmap::new(width, height).context("cannot allocate slide image")?;
     resvg::render(

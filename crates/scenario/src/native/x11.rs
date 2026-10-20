@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
-    io::Write,
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Arc, Mutex},
@@ -17,6 +17,9 @@ pub(super) struct Capture {
     directory: PathBuf,
     fps: u32,
     origin_epoch: f64,
+    startup_log: BufReader<File>,
+    startup_line: String,
+    ready: bool,
 }
 impl Capture {
     pub fn start(
@@ -84,7 +87,39 @@ impl Capture {
             directory: directory.into(),
             fps,
             origin_epoch,
+            startup_log: BufReader::new(File::open(directory.join("encoder.log"))?),
+            startup_line: String::new(),
+            ready: false,
         })
+    }
+    pub fn ready(&mut self) -> Result<bool> {
+        if self.ready {
+            return Ok(true);
+        }
+        if let Some(status) = self.process.lock().unwrap().as_mut().unwrap().try_wait()? {
+            anyhow::bail!(
+                "Display capture exited before its first frame ({status}); see encoder.log"
+            );
+        }
+        while self.startup_log.read_line(&mut self.startup_line)? > 0 {
+            ensure!(
+                self.startup_line.len() < 64 * 1024,
+                "Invalid display capture log"
+            );
+            if !self.startup_line.ends_with('\n') {
+                break;
+            }
+            self.ready = self.startup_line.starts_with("demuxer -> ")
+                && self.startup_line.split_whitespace().any(|word| {
+                    word.strip_prefix("pkt_pts:")
+                        .is_some_and(|pts| pts.parse::<i64>().is_ok())
+                });
+            self.startup_line.clear();
+            if self.ready {
+                break;
+            }
+        }
+        Ok(self.ready)
     }
     pub fn finish(self) -> Result<Value> {
         {

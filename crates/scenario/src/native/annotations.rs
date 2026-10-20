@@ -18,6 +18,52 @@ pub(super) struct Annotation {
     pub subtitle: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+}
+
+pub(super) fn prepare(
+    chapter: &crate::config::Chapter,
+    directory: &Path,
+    [width, height]: [u32; 2],
+    step: usize,
+) -> Result<String> {
+    let band = (height / 12).max(72) / 2 * 2;
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+    output.textures_delta.clear();
+    let margin = (width / 50) as f32;
+    let mut text = String::new();
+    for (label, value, size, y) in [
+        ("title", &chapter.title, (height / 36).max(22), band / 6),
+        (
+            "subtitle",
+            &chapter.subtitle,
+            (height / 52).max(16),
+            band * 3 / 5,
+        ),
+    ] {
+        if value.is_empty() {
+            continue;
+        }
+        let layout =
+            super::slides::Text::layout(&ctx, value, size as f32, width as f32 - 2. * margin);
+        ensure!(
+            layout.lines.len() == 1,
+            "chapter {label} does not fit; shorten it or use a slide"
+        );
+        text.push_str(&layout.svg(margin, y as f32, "#ffffff"));
+    }
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{band}'>\
+        <rect width='100%' height='100%' fill='#141a21'/>\
+        <g font-family='Ubuntu'>{text}</g></svg>"
+    );
+    let bytes = super::slides::rasterize(&svg, width, band)?;
+    fs::create_dir_all(directory.join("captions"))?;
+    let path = format!("captions/step-{step}.png");
+    fs::write(directory.join(&path), bytes)?;
+    Ok(path)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -31,8 +77,6 @@ pub(super) fn composite(
     process: &Arc<Mutex<Option<Child>>>,
 ) -> Result<()> {
     let band = (height / 12).max(72) / 2 * 2;
-    let title_size = (height / 36).max(22);
-    let subtitle_size = (height / 52).max(16);
     // Reserve a band above the app rather than obscuring its controls or proof.
     let has_chapters = annotations.iter().any(|cue| cue.image.is_none());
     let mut filters = if !has_chapters {
@@ -62,31 +106,24 @@ pub(super) fn composite(
             ));
             continue;
         }
-        let mut text_filters = Vec::new();
-        for (name, text, font_size, y) in [
-            ("title", &annotation.title, title_size, band / 6),
-            (
-                "subtitle",
-                &annotation.subtitle,
-                subtitle_size,
-                band * 3 / 5,
-            ),
+        for (name, text) in [
+            ("title", &annotation.title),
+            ("subtitle", &annotation.subtitle),
         ] {
             if text.is_empty() {
                 continue;
             }
             let file = format!("annotations/{index}-{name}.txt");
             fs::write(directory.join(&file), text)?;
-            // Paths are generated ASCII names. The user text never enters a
-            // filter expression, shell, or drawtext expansion.
-            text_filters.push(format!(
-                "drawtext=font=DejaVu Sans:textfile={file}:expansion=none:fontsize={font_size}:fontcolor=white:x={}:y={y}:enable='{enable}'",
-                width / 50
-            ));
         }
+        let caption = annotation
+            .caption
+            .as_ref()
+            .context("chapter caption was not prepared")?;
+        inputs.push(caption);
         filters.push(format!(
-            "[scene{index}]{}[scene{next}]",
-            text_filters.join(",")
+            "[scene{index}][{}:v]overlay=x=0:y=0:eof_action=repeat:enable='{enable}'[scene{next}]",
+            inputs.len()
         ));
     }
     filters.push(format!("[scene{}]null[out]", annotations.len()));
@@ -156,4 +193,38 @@ pub(super) fn composite(
         directory.join("video.mp4"),
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chapter_layout_rejects_clipping_and_retains_literal_previews() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut chapter: crate::config::Chapter = serde_json::from_value(serde_json::json!({
+            "title":"Literal %{n} & <quotes>", "subtitle":"Host 1 → DPU 1 → ToR 1 → ToR 2 → Storage 2"
+        })).unwrap();
+        let preview = prepare(&chapter, directory.path(), [1280, 800], 1).unwrap();
+        assert!(
+            fs::read(directory.path().join(preview))
+                .unwrap()
+                .starts_with(b"\x89PNG")
+        );
+        chapter.title = "W".repeat(120);
+        assert!(
+            prepare(&chapter, directory.path(), [1280, 800], 2)
+                .unwrap_err()
+                .to_string()
+                .contains("title does not fit")
+        );
+        chapter.title = "Results".into();
+        chapter.subtitle = "W".repeat(240);
+        assert!(
+            prepare(&chapter, directory.path(), [1280, 800], 3)
+                .unwrap_err()
+                .to_string()
+                .contains("subtitle does not fit")
+        );
+    }
 }

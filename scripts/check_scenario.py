@@ -9,9 +9,11 @@ import os
 import re
 from pathlib import Path
 import shutil
+import shlex
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import zlib
@@ -25,6 +27,8 @@ def main():
     parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-viz-server")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/scenario-check")
     parser.add_argument("--xvfb", type=Path, help="Run every scenario on a private Xvfb display")
+    parser.add_argument("--capture-fps", type=int, choices=range(30, 121), default=60,
+                        help="Private display capture rate (default: 60)")
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -79,7 +83,7 @@ def main():
                     source_file="vm.yaml", backend_source=None, fullscreen=False, manual=False):
                 config = {"version": 1, "name": name, "source": source_file,
                           "presentation": {"viewport": [1280, 800], "fullscreen": fullscreen, "pacing": "demo" if video else "test"},
-                          "recording": {"enabled": video, "auto_start": not manual, "output": str(args.out / name), "fps": 30},
+                          "recording": {"enabled": video, "auto_start": not manual, "output": str(args.out / name), "fps": 30, "capture_fps": args.capture_fps},
                           "defaults": {"timeout": "15s", "terminal_clear": True}, "steps": steps}
                 path = fixture / f"{name}.yaml"
                 path.write_text(json.dumps(config, indent=2))
@@ -207,7 +211,7 @@ def main():
             assert result["recording"]["annotations"] == 1, result
             if args.xvfb:
                 assert result["recording"]["capture"] == "private_display", result
-                assert result["recording"]["actual_capture_fps"] >= 54, result
+                assert result["recording"]["actual_capture_fps"] >= args.capture_fps * .9, result
                 assert result["recording"]["rendered_fps"] >= 30, result
             assert (directory / "annotations/0-title.txt").read_text() == "VNI traffic"
             # The top video band is empty before its cue and contains text after
@@ -220,6 +224,30 @@ def main():
             assert band_text_pixels(cues[0]["start"] - .5) < 10
             assert band_text_pixels(cues[0]["start"] + .5) > 100
             assert (directory / "scripts/step-9.txt").read_text().startswith("print("), "script file was not retained"
+            focus_resources = [{"kind": "vm", "name": "app"}, {"kind": "network", "name": "lan"}]
+            focus_dir, _ = run("focus-set", [
+                {"network.capture.start": {"as": "traffic"}},
+                {"panel.maximize": "topology"},
+                {"view.select": {"resources": focus_resources, "others": "dim"}},
+                {"view.fit": {}},
+                {"screenshot": "dim.png"},
+                {"view.select": {"resources": focus_resources, "others": "hide"}},
+                {"view.fit": {}},
+                {"screenshot": "hide.png"},
+                # Hiding a network never removes its observed packet evidence.
+                {"network.expect": {"capture": "traffic", "network": "fabric", "min_packets": 1}},
+                {"view.deselect": {}},
+                {"view.fit": {}},
+                {"screenshot": "restored.png"},
+                {"network.capture.stop": "traffic"},
+            ], video=False)
+            assert len({(focus_dir / "screenshots" / name).read_bytes()
+                        for name in ("dim.png", "hide.png", "restored.png")}) == 3
+            _, invalid_set = run("focus-set-missing", [
+                {"view.select": {"resources": focus_resources + [{"kind": "vm", "name": "missing"}],
+                                 "others": "hide"}},
+            ], success=False, video=False)
+            assert "graph node not found: missing" in invalid_set["error"], invalid_set
             run("fullscreen", [{"view.focus": {"resource": {"kind": "vm", "name": "app"}}}, {"hold": "1s"}], fullscreen=True)
             prepared_dir, prepared = run("prepared", [
                 {"hold": "2s"},
@@ -274,6 +302,77 @@ def main():
                 {"hold": "15s"}, {"chapter": {"title": "App"}}, {"view.fit": {}}
             ], video=False, ffmpeg=fixture / "missing-ffmpeg")
             assert (no_video_dir / "slides/step-1.png").exists()
+            # Captured history must not stand in for a later workload.
+            pause = shlex.quote(str(fixture / "pause-packets"))
+            _, result = run("historical-packets", [
+                open_shell,
+                {"network.capture.start": {"as": "traffic"}},
+                {"network.snapshot": {"capture": "traffic", "name": "before-workload"}},
+                {"terminal.run": {"terminal": "shell", "command": f"sleep .5; touch {pause}; sleep .5"}},
+                {"network.expect": {"capture": "traffic", "since": "before-workload", "destination_port": 80}},
+                {"id": "no-new-packets", "timeout": "600ms", "network.expect": {"capture": "traffic", "destination_port": 80}},
+            ], success=False, video=False)
+            assert result["steps"][-2]["evidence"]["packets"] > 0, result
+            assert result["steps"][-1]["evidence"]["packets"] == 0, result
+            assert "Timed out" in result["error"], result
+            (fixture / "pause-packets").unlink()
+            _, result = run("echo-only-expect", [
+                open_shell,
+                {"terminal.run": {"terminal": "shell", "command": "true # NEVER_PRINTED"}},
+                {"terminal.expect": {"terminal": "shell", "contains": "NEVER_PRINTED", "source": "terminal"}},
+                {"timeout": "300ms", "terminal.expect": {"terminal": "shell", "contains": "NEVER_PRINTED"}},
+            ], success=False, video=False)
+            assert result["steps"][-2]["status"] == "passed", result
+            assert "Timed out" in result["error"], result
+            _, result = run("reused-terminal-alias", [
+                open_shell,
+                {"terminal.run": {"terminal": "shell", "command": "printf FIRST_SESSION"}},
+                {"terminal.close": "shell"},
+                open_shell,
+                {"terminal.run": {"terminal": "shell", "command": "printf SECOND_SESSION"}},
+            ], video=False)
+            assert len(result["terminal_sessions"]) == 2, result
+            assert "FIRST_SESSION" in result["terminal_sessions"][0]["transcript"], result
+            assert "SECOND_SESSION" in result["terminal_sessions"][1]["transcript"], result
+            assert all(text in result["terminal_transcripts"]["shell"] for text in ("FIRST_SESSION", "SECOND_SESSION"))
+            # The fabric workloads prepare concurrently, then await separate
+            # scenario inputs before producing output and completing.
+            handshakes = []
+            for alias, vm in (("host1", "app"), ("host2", "worker")):
+                handshakes.extend([
+                    {"terminal.open": {"resource": {"kind": "vm", "name": vm}, "as": alias}},
+                    {"terminal.run": {"terminal": alias, "command": "stty -echo"}},
+                    {"terminal.run": {"terminal": alias, "script": "printf 'Traffic READY\\n'; read start; printf 'RUNNING\\n'; sleep .4; printf 'PASS\\n'", "wait": False}},
+                    {"terminal.expect": {"terminal": alias, "contains": "Traffic READY", "source": "command"}},
+                ])
+            for alias in ("host1", "host2"):
+                handshakes.extend([
+                    {"terminal.send": {"terminal": alias, "text": "start\r", "focus": False}},
+                    {"terminal.expect": {"terminal": alias, "contains": "RUNNING", "source": "command"}},
+                    {"terminal.wait": alias},
+                    {"terminal.expect": {"terminal": alias, "contains": "PASS", "source": "command"}},
+                ])
+            run("fabric-workload-handshakes", handshakes, video=False)
+            if args.xvfb:
+                slow_encoder = fixture / "slow-ffmpeg"
+                slow_encoder.write_text(f"#!{sys.executable}\nimport os, sys, time\n"
+                    "if 'x11grab' in sys.argv: time.sleep(2)\n"
+                    f"os.execv({shutil.which('ffmpeg')!r}, ['ffmpeg'] + sys.argv[1:])\n")
+                slow_encoder.chmod(0o755)
+                directory, result = run("recording-start-barrier", [
+                    open_shell,
+                    {"slide": {"title": "Opening"}},
+                    {"recording.start": {}},
+                    {"chapter": {"title": "Evidence"}},
+                    {"terminal.run": {"terminal": "shell", "command": "printf EARLY_EVIDENCE"}},
+                    {"hold": "1s"},
+                ], manual=True, ffmpeg=slow_encoder)
+                started = result["recording"]["capture_start_seconds"]
+                recording = next(step for step in result["steps"] if step["action"] == "recording.start")
+                assert recording["finished"] >= started, result
+                assert all(step["started"] >= started for step in result["steps"][3:]), result
+                subprocess.run(["ffmpeg", "-v", "error", "-i", str(directory / "video.mp4"),
+                                "-f", "null", "-"], check=True, timeout=30)
             run("cancelled", [{"hold": "30s"}], success=False, stop=True)
             if args.xvfb:
                 missing_display = subprocess.run([str(args.bin), '--scenario', str(fixture / 'fullscreen.yaml'),

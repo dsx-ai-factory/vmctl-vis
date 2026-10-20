@@ -75,7 +75,7 @@ impl Graph {
     pub(crate) fn render(&self, t: &Topology, format: Format, options: Options) -> Result<Vec<u8>> {
         t.validate()?;
         let bytes = match format {
-            Format::Mermaid => mermaid::render(t).into_bytes(),
+            Format::Mermaid => mermaid::render(&self.visible_topology(t)).into_bytes(),
             Format::Svg | Format::Png => {
                 let source = self.svg(t, options)?;
                 let mut svg_options = usvg::Options::default();
@@ -614,6 +614,14 @@ mod tests {
         assert!(!labels(&hidden).contains("controller"));
         assert!(labels(&hidden).contains("worker-01"));
         graph.set_visible(&resource, true);
+        assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
+        graph.set_name_filter("^controller$".into());
+        assert!(!labels(&graph.svg(&t, Options::default()).unwrap()).contains("controller"));
+        let mermaid = graph
+            .render(&t, Format::Mermaid, Options::default())
+            .unwrap();
+        assert!(!String::from_utf8(mermaid).unwrap().contains("controller"));
+        graph.set_name_filter(String::new());
         assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
     }
 

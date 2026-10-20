@@ -106,6 +106,7 @@ impl App {
             self.selected.as_ref(),
             &mut self.sidebar_reveal,
             &mut self.graph,
+            t,
         ) {
             self.select(Some(id), t);
             self.open_selected_vm_shell(ui.ctx(), live_state);
@@ -116,7 +117,7 @@ impl App {
         let colors = Palette::of(ui);
         // Layout priority uses all NICs, including those on hidden networks.
         let nic_counts = t.nic_counts();
-        let t = self.graph.visible_topology(t);
+        let mut visible = self.graph.visible_topology(t);
         ui.horizontal_wrapped(|ui| {
             // ComboBox nests a horizontal row; give it the full padded button height.
             let button_height = ui
@@ -130,7 +131,7 @@ impl App {
             if ui.button("Layout").clicked() {
                 self.graph.reset();
             }
-            self.graph.controls(ui, &t, &nic_counts);
+            self.graph.controls(ui, &visible, &nic_counts);
             if ui
                 .add_enabled(
                     self.diagram_pending.is_none(),
@@ -148,20 +149,25 @@ impl App {
                     .hint_text("Highlight resources...")
                     .desired_width(210.0),
             );
+            if self.graph.name_filter_control(ui, t) {
+                visible = self.graph.visible_topology(t);
+            }
             ui.label(
                 RichText::new(format!(
                     "{} resources · {} connections",
-                    t.nodes.len(),
-                    t.edges.len()
+                    visible.nodes.len(),
+                    visible.edges.len()
                 ))
                 .small()
                 .color(colors.muted),
             );
         });
         let previous = self.graph.selected.clone();
-        let selection_clicked = self.graph.show(ui, &t, &nic_counts, &self.filter);
+        let selection_clicked = self.graph.show(ui, &visible, &nic_counts, &self.filter);
         if selection_clicked || previous != self.graph.selected {
-            self.selected = self.graph.selected_resource(&t, self.selected.as_ref());
+            self.selected = self
+                .graph
+                .selected_resource(&visible, self.selected.as_ref());
             self.sidebar_reveal = self.selected.clone();
             self.open_selected_vm_shell(ui.ctx(), live_state);
             self.rename = self

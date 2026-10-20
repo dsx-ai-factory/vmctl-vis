@@ -23,6 +23,10 @@ def scenario(source, networks, start_paused=False, test=False):
     def chapter(title, subtitle):
         add('chapter', {'title': title, 'subtitle': subtitle})
 
+    def slide(title, body, seconds):
+        add('slide', {'title': title, 'body': body})
+        hold(seconds)
+
     def hold(seconds=5):
         add('hold', f'{seconds}s')
 
@@ -78,11 +82,25 @@ def scenario(source, networks, start_paused=False, test=False):
     expect('host2', 'Traffic       READY')
     add('network.capture.start', {'as': 'traffic'}, 'capture-ready', '2m')
     traffic(vni1, 1)
-    chapter('Storage access', f'Host 1 + Storage 2: VNI {vni1}    |    Host 2: VNI {vni2}')
     graph()
     # Wait for the full graph to render before the first video frame.
     shot('00-full-graph-ready')
+    add('slide', {
+        'title': 'Storage access across two VPCs',
+        'body': (
+            'A VPC is an isolated virtual network, identified here by its VNI.\n'
+            f'VNI {vni1}: Host 1 + Storage 2     |     VNI {vni2}: Host 2\n\n'
+            'Configured before this demo:\n'
+            'NICo assigns compute. Netris attaches storage.\n'
+            'Each VPC uses the same VNI in both controllers.\n\n'
+            '1. Same VPC: Host 1 reads Storage 2. Expected: succeeds.\n'
+            '2. Different VPC: Host 2 connects to Storage 2. Expected: blocked.'
+        ),
+    }, 'intro')
     add('recording.start', {}, 'begin-recording')
+    # Leave room for startup and step pacing within the five-second intro.
+    hold(4)
+    chapter('Storage access', f'Host 1 + Storage 2: VNI {vni1}    |    Host 2: VNI {vni2}')
     hold(2)
 
     chapter('1 / 2 · Host 1 reads Storage 2', path1)
@@ -104,10 +122,14 @@ def scenario(source, networks, start_paused=False, test=False):
     hold(4)
     shot('02-host1-pass')
 
+    slide('Now test the VPC boundary',
+          f'Host 2 is in VNI {vni2}. Storage 2 is in VNI {vni1}.\n\n'
+          'Host 2 will try to connect to the same storage.\n'
+          'Expected: no successful connection or NFS mount.', 7)
     traffic([vni1, vni2], 2)
     graph()
     snapshot('before-host2-attempts')
-    chapter('2 / 2 · Host 2 attempts to read Storage 2', path2)
+    chapter('2 / 2 · Host 2 tries to connect to Storage 2', path2)
     add('terminal.send', {'terminal': 'host2', 'text': 'start\r', 'focus': False}, 'start-host2-burst')
     expect('host2', 'NFS requests  RUNNING')
     add('network.expect', {'capture': 'traffic', 'network': 'tor-link', 'vni': vni2,
@@ -123,7 +145,7 @@ def scenario(source, networks, start_paused=False, test=False):
     snapshot('host2-finished')
     add('panel.restore', {})
     add('terminal.send', {'terminal': 'host2', 'text': ''})
-    chapter('2 / 2 · Host 2 attempts to read Storage 2: blocked',
+    chapter('2 / 2 · Host 2 → Storage 2: blocked',
             'Host 2 → DPU 2 → ToR 1 → ToR 2 · Storage 2 not reached')
     hold(6)
     shot('04-isolation-pass')

@@ -14,6 +14,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,6 +57,15 @@ def main():
             for index, name in enumerate(("app", "worker"), 1)
         }))
         (fixture / "script.py").write_text("print('python-file-' + str(6 * 7))\n")
+        # A deliberately wide slide checks letterboxing and literal asset paths.
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        image = fixture / "slides/custom '[intro].png"
+        image.parent.mkdir()
+        image.write_bytes(b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 640, 320, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 640) * 320))
+            + chunk(b"IEND", b""))
         environment = {**os.environ, "XDG_CONFIG_HOME": str(fixture / "settings")}
         backend_log = (args.out / "backend.log").open("w")
         server = subprocess.Popen([str(args.server), str(source), "--listen", "127.0.0.1:0", "--vm-bin", str(wrapper), "--capture-bin", str(fixture / "fake_tcpdump.py")],
@@ -213,14 +223,38 @@ def main():
             run("fullscreen", [{"view.focus": {"resource": {"kind": "vm", "name": "app"}}}, {"hold": "1s"}], fullscreen=True)
             prepared_dir, prepared = run("prepared", [
                 {"hold": "2s"},
-                {"chapter": {"title": "Ready", "subtitle": "Literal %{n} · 100% · 'quotes'"}},
+                {"slide": {"title": "Ready & <safe>", "body": "Literal %{n} · 100% · 'quotes'\n\nHost 1 → Storage 2"}},
                 {"recording.start": {}},
+                {"hold": "1s"},
+                {"chapter": {"title": "Test 1"}},
+                {"hold": "1s"},
+                {"slide": {"image": str(image.relative_to(fixture))}},
+                {"hold": "1s"},
+                {"chapter": {"title": "Test 2"}},
                 {"hold": "1s"},
             ], manual=True)
             assert prepared["recording"]["capture_start_seconds"] >= 2, prepared
             assert prepared["duration_seconds"] - prepared["recording"]["duration_seconds"] >= 1.5
             cues = json.loads((prepared_dir / "annotations.json").read_text())
             assert cues[0]["start"] == 0, cues
+            assert len(cues) == 4 and cues[0]["image"] == "slides/step-2.png", cues
+            assert (prepared_dir / cues[2]["image"]).read_bytes() == image.read_bytes()
+            def frame_pixels(at):
+                return subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(at),
+                    "-i", str(prepared_dir / "video.mp4"), "-frames:v", "1",
+                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            def pixel(pixels, x, y):
+                offset = (y * 1280 + x) * 3
+                return pixels[offset:offset+3]
+            first = frame_pixels(0)
+            assert len(first) == 1280 * 800 * 3
+            assert all(abs(a - b) < 5 for a, b in zip(pixel(first, 10, 10), (16, 24, 32)))
+            assert sum(min(first[i:i+3]) > 170 for i in range(0, len(first), 3)) > 1000
+            middle = frame_pixels(cues[2]["start"] + .3)
+            assert pixel(middle, 640, 400)[0] > 240 and max(pixel(middle, 640, 400)[1:]) < 10
+            assert all(abs(a - b) < 5 for a, b in zip(pixel(middle, 640, 20), (16, 24, 32)))
+            after = frame_pixels(cues[3]["start"] + .3)
+            assert pixel(after, 640, 400)[0] < 200, "slide did not return to the app"
             _, missing = run("missing-node", [{"view.fit": {"resources": [{"kind": "vm", "name": "missing"}]}}], success=False, video=False)
             assert "graph node not found" in missing["error"]
             (fixture / "local-copy.yaml").write_bytes(original)
@@ -235,7 +269,11 @@ def main():
             assert "expected exit 0, got 9" in result["error"], result
             _, result = run("command-timeout", [open_shell, {"timeout": "300ms", "terminal.run": {"terminal": "shell", "command": "sleep 30"}}], success=False, video=False)
             assert "Timed out" in result["error"], result
-            run("without-ffmpeg", [{"view.fit": {}}], video=False, ffmpeg=fixture / "missing-ffmpeg")
+            no_video_dir, _ = run("without-ffmpeg", [
+                {"slide": {"title": "No recording", "body": "Prepared slide preview"}},
+                {"hold": "15s"}, {"chapter": {"title": "App"}}, {"view.fit": {}}
+            ], video=False, ffmpeg=fixture / "missing-ffmpeg")
+            assert (no_video_dir / "slides/step-1.png").exists()
             run("cancelled", [{"hold": "30s"}], success=False, stop=True)
             if args.xvfb:
                 missing_display = subprocess.run([str(args.bin), '--scenario', str(fixture / 'fullscreen.yaml'),

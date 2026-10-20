@@ -16,6 +16,8 @@ egui = { version = "0.36.2", default-features = false, features = ["bytemuck"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 png = "0.18"
+resvg = { version = "0.47", default-features = false, features = ["text"] }
 
 [dev-dependencies]
 vmctl-viz-api.workspace = true
+tempfile.workspace = true

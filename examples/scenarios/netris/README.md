@@ -18,8 +18,10 @@ customer authorization. Its DPUs and switches are virtual lab resources.
 
 | Phase | Visible evidence | Duration |
 | --- | --- | --- |
+| Context slide | VPC membership, controller configuration, expected results | At most 5 seconds |
 | Full graph | Entire topology; Host 1 / VNI 3, Host 2 / VNI 8, storage-2 | 2 seconds |
 | Same-VPC reads | Three parallel `dd` readers; storage-2 → Host 1 | 20 seconds traffic; 4 seconds result |
+| Test 2 slide | Host 2 is in another VPC; connections and mount should fail | 7 seconds |
 | Cross-VPC burst | 128 parallel NFS connection attempts; no successful connections or mount | 20 seconds traffic; mount check; 6 seconds result |
 
 Controller checks, terminal setup, gateway checks, the fresh mount, test-file
@@ -29,8 +31,9 @@ barrier ensures the entire graph has rendered before the first video frame.
 The start inputs use `focus: false`, keeping the graph maximized during traffic.
 There is no third test or on-camera provisioning/setup sequence.
 
-FFmpeg composites chapter labels above the app in the video; the app UI and
-screenshots stay unannotated. Scenario YAML supplies every label and cue. Holds
+FFmpeg composites full-screen slides and places chapter labels above the app in
+the video; the app UI and screenshots stay unannotated. Scenario YAML supplies
+every label and cue. Holds
 show their remaining seconds in the playback bar. Subtitles list the request
 path in order: Host → DPU → ToR 1 → ToR 2 → Storage 2. The blocked result ends
 with “Storage 2 not reached.” Both traffic scenes maximize
@@ -99,8 +102,11 @@ python3 examples/scenarios/netris/build.py \
 The default destination is `examples/scenarios/netris/output/`, which is ignored
 by Git. Override it with `--output`; use `--networks` to supply a different
 verified mapping. The manifest, backend token, and generated recordings remain
-local. Adjust the generated `scenario.yaml` to change the recording's labels
-or pacing without changing the app.
+local. Adjust the generated `scenario.yaml` to change the recording's slides,
+labels, or pacing without changing the app. A `slide` takes `title` and `body`,
+or an `image` path to a prepared PNG. Follow it with `hold` for reading time and
+`chapter` to return to the app. See [full-screen slides](../../../docs/scenarios.md#full-screen-slides).
+Edit `build.py` to preserve slide changes across rebuilds.
 
 Then start vis and the scenario. The launcher wrapper only reads an existing
 connection token and starts the app; it performs no infrastructure operation.
@@ -149,5 +155,5 @@ before changing that mapping.
 2. “Host 1 reads Storage 2. Three parallel dd readers continuously pull data.
    Direct I/O keeps these reads on the network. Watch the returning data stream.”
 3. “All readers have stopped and their temporary mount is gone.”
-4. “Host 2 attempts to read Storage 2. Its connection attempts enter the fabric
+4. “Host 2 tries to connect to Storage 2. Its connection attempts enter the fabric
    but do not reach Storage 2. No connection or mount succeeds.”

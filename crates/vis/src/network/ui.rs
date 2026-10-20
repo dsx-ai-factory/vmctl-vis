@@ -78,7 +78,7 @@ impl Network {
         // widgets. A dock resize must not scatter fields across unrelated rows.
         let wide = ui.available_width() >= 760.;
         ui.horizontal(|ui| {
-            let search_width = (ui.available_width() - if wide { 500. } else { 100. }).max(80.);
+            let search_width = (ui.available_width() - if wide { 534. } else { 100. }).max(80.);
             ui.add_sized(
                 [search_width, 26.],
                 egui::TextEdit::singleline(&mut self.filter.search)
@@ -191,6 +191,7 @@ impl Network {
             return;
         };
         let colors = Palette::of(ui);
+        let selected_vnis = self.filter.vni.parse::<VniFilter>().unwrap_or_default();
         egui::Frame::new()
             .fill(colors.canvas)
             .corner_radius(4)
@@ -248,7 +249,7 @@ impl Network {
                                         for v in &link.vnis {
                                             if ui
                                                 .selectable_label(
-                                                    self.filter.vni == v.vni.to_string(),
+                                                    selected_vnis.contains(v.vni),
                                                     RichText::new(v.vni.to_string())
                                                         .color(vni_colors.color(colors, v.vni)),
                                                 )
@@ -305,12 +306,21 @@ impl Network {
 }
 
 fn vni_filter(ui: &mut egui::Ui, vni: &mut String) {
-    ui.add_sized(
-        [76., 26.],
+    let response = ui.add_sized(
+        [110., 26.],
         egui::TextEdit::singleline(vni)
             .margin(egui::Margin::symmetric(6, 5))
-            .hint_text("VNI"),
+            .hint_text("VNI: 3,8"),
     );
+    if let Err(error) = vni.parse::<VniFilter>() {
+        ui.painter().rect_stroke(
+            response.rect,
+            3.,
+            egui::Stroke::new(1., Palette::of(ui).warning),
+            egui::StrokeKind::Inside,
+        );
+        response.on_hover_text(error.to_string());
+    }
 }
 
 fn traffic_color_control(ui: &mut egui::Ui, color_mode: &mut TrafficColorMode) {

@@ -25,10 +25,48 @@ fn config_accepts_multiline_commands_and_rejects_ambiguous_or_unknown_actions() 
         "  - timeout: 0s\n    view.fit: {}",
         "  - break: 'true'\n    view.fit: {}",
         "  - break: true",
+        "  - network.snapshot: {capture: missing, name: test}",
+        "  - network.capture.start: {as: traffic}\n  - network.snapshot: {capture: traffic, name: ''}",
     ] {
         assert!(super::tests::config(steps).is_err(), "accepted {steps}");
     }
     assert!(super::tests::config("  - terminal.open: {resource: {kind: vm, name: app}, as: s}\n  - terminal.run: {terminal: s, command: hi, script: hi}").is_err());
+}
+
+#[test]
+fn vni_filter_accepts_single_list_or_csv_and_rejects_invalid_selections() {
+    let scenario = |value: &str| {
+        config(&format!(
+            "  - network.capture.start: {{as: traffic}}\n  - network.show: {{capture: traffic, filter: {{vni: {value}}}}}"
+        ))
+    };
+    for (value, expected) in [
+        ("3", "3"),
+        ("[8, 3, 8]", "3,8"),
+        ("' 3, 8 '", "3,8"),
+        ("[]", ""),
+        ("''", ""),
+        ("null", ""),
+        ("16777215", "16777215"),
+    ] {
+        let config = scenario(value).unwrap();
+        let Action::ShowNetwork(show) = &config.steps[1].action else {
+            panic!()
+        };
+        assert_eq!(show.filter.vni.to_string(), expected);
+    }
+    for invalid in [
+        "'3,'",
+        "'3,no'",
+        "'3 8'",
+        "'3,,8'",
+        "[3, -1]",
+        "[3, 16777216]",
+        "3.5",
+        "true",
+    ] {
+        assert!(scenario(invalid).is_err(), "accepted {invalid}");
+    }
 }
 #[test]
 fn pointers_edit_values_without_creating_missing_parent_paths() {
@@ -42,7 +80,7 @@ fn pointers_edit_values_without_creating_missing_parent_paths() {
 }
 #[test]
 fn completion_requires_raw_framing_and_the_matching_command() {
-    let command = script::command("exit 7", &["sh".into(), "-c".into()], "one");
+    let command = script::command("exit 7", &["sh".into(), "-c".into()], "one", false);
     assert_eq!(script::exit_status(command.as_bytes(), "one"), None);
     assert_eq!(
         script::exit_status(b"\x1etwo:0\x1f\r\n\x1eone:7\x1f", "one"),
@@ -55,7 +93,7 @@ fn completion_requires_raw_framing_and_the_matching_command() {
 fn arbitrary_script_arguments_survive_quoting_and_parent_shell_survives_exit() {
     let literal = "quotes '\" $(echo BAD) `echo BAD` \\ unicode λ\n".repeat(150);
     let body = format!("printf '%s' '{}'\nexit 7", literal.replace('\'', "'\\''"));
-    let command = script::command(&body, &["sh".into(), "-c".into()], "test");
+    let command = script::command(&body, &["sh".into(), "-c".into()], "test", false);
     assert!(command.lines().all(|line| line.len() < 2048));
     let result = std::process::Command::new("sh")
         .arg("-c")
@@ -70,6 +108,47 @@ fn arbitrary_script_arguments_survive_quoting_and_parent_shell_survives_exit() {
     assert!(stdout.starts_with(&literal));
     assert!(stdout.ends_with("parent-alive"));
     assert_eq!(script::exit_status(&result.stdout, "test"), Some(7));
+}
+
+#[cfg(unix)]
+#[test]
+fn clear_precedes_alternate_interpreter_without_changing_its_exit_status() {
+    let command = script::command(
+        "print('visible'); raise SystemExit(7)",
+        &["python3".into(), "-c".into()],
+        "clear",
+        true,
+    );
+    let result = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(command.trim_end_matches('\r'))
+        .output()
+        .unwrap();
+    assert!(result.stdout.starts_with(b"\x1b[2J\x1b[Hvisible\n"));
+    assert_eq!(script::exit_status(&result.stdout, "clear"), Some(7));
+    let command = script::command("printf visible", &["sh".into(), "-c".into()], "line", false);
+    let result = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(command.trim_end_matches('\r'))
+        .output()
+        .unwrap();
+    assert!(result.stdout.starts_with(b"visible\n\x1e"));
+    assert!(result.stdout.ends_with(b"\r\x1b[2K"));
+}
+
+#[test]
+fn presentation_defaults_and_command_clear_overrides_are_explicit() {
+    let config = Config::parse("version: 1\nname: demo\nsource: vm.yaml\ndefaults: {terminal_clear: true}\nsteps:\n  - terminal.open: {resource: {kind: vm, name: app}, as: shell}\n  - terminal.run: {terminal: shell, command: echo hello, clear: false}\n  - view.fit: {resources: [{kind: vm, name: app}, {kind: vm, name: worker}]}\n  - panel.close: properties").unwrap();
+    assert!(config.presentation.fullscreen);
+    assert_eq!(config.presentation.bottom_height, 0.42);
+    assert!(config.defaults.terminal_clear);
+    let Action::RunTerminal(command) = &config.steps[1].action else {
+        panic!()
+    };
+    assert_eq!(command.clear, Some(false));
+    for height in ["0", "1", ".nan"] {
+        assert!(Config::parse(&format!("version: 1\nname: demo\nsource: vm.yaml\npresentation: {{bottom_height: {height}}}\nsteps: [{{view.fit: {{}}}}]")).is_err());
+    }
 }
 
 #[derive(Default)]
@@ -124,8 +203,14 @@ impl Controls for Host {
     fn focus(&mut self, _: &vmctl_viz_core::ResourceId) -> Result<()> {
         Ok(())
     }
-    fn fit(&mut self) {}
+    fn deselect(&mut self) {}
+    fn fit(&mut self, _: &[vmctl_viz_core::ResourceId]) -> Result<()> {
+        Ok(())
+    }
     fn panel(&mut self, _: ToolPanel) {}
+    fn panel_close(&mut self, _: ToolPanel) {}
+    fn panel_maximize(&mut self, _: ToolPanel) {}
+    fn panel_restore(&mut self) {}
     fn terminal_open(&mut self, _: &vmctl_viz_core::ResourceId) -> Result<Option<TerminalId>> {
         unreachable!()
     }
@@ -166,6 +251,9 @@ impl Controls for Host {
         unreachable!()
     }
     fn capture_filter(&mut self, _: &TrafficFilter) {
+        unreachable!()
+    }
+    fn capture_color(&mut self, _: TrafficColor) {
         unreachable!()
     }
     fn capture_close(&mut self) {
@@ -459,6 +547,28 @@ fn hold_pauses_its_timer_but_keeps_recording_wall_time() {
             .count(),
         2
     );
+}
+
+#[test]
+fn hold_countdown_is_visible_and_freezes_during_manual_pause() {
+    let mut demo = Demo::new(
+        config("  - chapter: {title: NFS isolation, subtitle: VNI 3 / VNI 8}\n  - hold: 5s")
+            .unwrap(),
+    );
+    demo.tick(0.);
+    demo.tick(0.3);
+    assert!(demo.labels.contains_key("hold 5s"));
+    demo.tick(1.1);
+    assert!(demo.labels.contains_key("hold 4s"));
+    demo.click("Break");
+    demo.tick(120.);
+    assert!(demo.labels.contains_key("hold 4s"));
+    demo.click("Next");
+    demo.tick(1.);
+    assert!(demo.labels.contains_key("hold 3s"));
+    demo.tick(3.);
+    assert!(demo.labels.contains_key("hold 0s"));
+    assert_eq!(demo.runner.progress(), "Paused after 2/2");
 }
 
 #[test]

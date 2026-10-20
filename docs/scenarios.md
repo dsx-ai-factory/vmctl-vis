@@ -7,16 +7,57 @@ the desktop app:
 cargo run --release -- --scenario examples/scenarios/editor.yaml
 ```
 
-Install FFmpeg with the `libx264` encoder on the desktop host. An alternate binary
+The [Netris isolation example](../examples/scenarios/netris/README.md) preserves
+a complete remote-lab demo with controller checks, three NFS access tests,
+VNI-colored traffic, timed chapters, and a headless recording launcher.
+
+Install FFmpeg with the `libx264` encoder and `drawtext` filter on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set
 `recording.enabled: false` for screenshots and reports without video or FFmpeg.
-The app requires a working display and GPU renderer. The browser launcher does
-not accept scenarios yet.
+For headless recording on Linux, install Xvfb and a Vulkan/OpenGL renderer
+(Mesa software rendering works), then run:
+
+```sh
+vmctl-viz --scenario scenario.yaml --scenario-headless
+```
+
+Headless recording captures the private display continuously through FFmpeg's
+`x11grab` input. Set `recording.capture_fps` (default 60, maximum 120) for acquisition
+and `recording.fps` (default 30) for the final video. Downsampling happens after
+capture. The private display prefers a compatible CPU renderer, which avoids the
+slow discrete-GPU presentation path on Xvfb. Normal desktop rendering is unchanged.
+
+This creates a private authenticated display at `presentation.viewport`, launches
+the same app and scenario, and removes the display afterward. Fullscreen applies
+inside that display; the desktop, keyboard focus, and desktop environment are
+untouched. Set `--scenario-xvfb /path/to/Xvfb` for a custom executable. SIGINT and
+SIGTERM are forwarded so the scenario finalizes evidence and releases sessions.
+A regular interactive run requires a working desktop display. The browser
+launcher does not accept scenarios yet.
 
 `--scenario` is exclusive with normal input files, `--demo`, and headless export
 flags. Without it, no driver or recorder is constructed and FFmpeg is not invoked.
 Normal user layout, theme, window geometry, and preferences are isolated from
 the scenario workspace.
+
+For a remote backend, keep a local copy of its manifest as the scenario's
+`source`, then provide the exact registered host path:
+
+```sh
+vmctl-viz --scenario scenario.yaml --backend http://HOST:8787 \
+  --backend-token TOKEN --scenario-backend-source /remote/path/vm.yaml
+```
+
+The local copy is retained in the run artifacts. The explicit backend path
+identifies the live stack and supplies the base for relative resource paths;
+it does not copy, register, save, or deploy a manifest. Script files still resolve
+relative to the local scenario and run through its visible guest terminals.
+
+To prepare terminals or wait for resources before the video begins, set
+`recording.auto_start: false` and add a `recording.start: {}` step. Preparation
+still runs exclusively through scenario actions and remains in the event log.
+Frame and annotation timestamps are rebased to the actual recording start.
+Position the graph and set the opening chapter before that step.
 
 ## Configuration
 
@@ -26,6 +67,8 @@ name: service-demo
 source: ../02-first-service/vm.yaml
 presentation:
   viewport: [1500, 960]
+  fullscreen: true
+  bottom_height: 0.42
   theme: dark
   pacing: demo
 recording:
@@ -34,6 +77,7 @@ recording:
   output: ../../artifacts/scenarios
 defaults:
   timeout: 30s
+  terminal_clear: true
 steps:
   - id: connect
     timeout: 2m
@@ -57,11 +101,23 @@ runs are preserved. `version`, `name`, `source`, and a nonempty `steps` list are
 required. Unknown fields/actions, duplicate step IDs, invalid aliases, ambiguous
 script sources, and unsupported versions are rejected before execution.
 
-Defaults are a 1500×960 dark workspace, demo pacing, 30 FPS MP4 recording under
+Defaults are a fullscreen dark workspace, 1500×960 video, demo pacing, 30 FPS MP4 recording under
 `artifacts/scenarios`, and a 30-second action timeout. Durations use `ms`, `s`,
 or `m`. Viewport dimensions must be even and between 1050×700 and 3840×2160.
-Recording supports 1–60 FPS. FPS is an output cadence; actual captured and
-duplicated frame counts are reported separately.
+The final recording supports 1–60 FPS. Headless capture must be at least the output
+rate; it retains input timestamps and reports actual capture rate, largest frame
+gap, and rendered frame count. A run fails if acquisition falls below 90% of its
+requested rate. Interactive recording uses app frame readbacks and reports
+captured and duplicated frames separately.
+
+Scenarios start with Resources and Properties closed. The bottom pane occupies
+42% of the workspace; set `presentation.bottom_height` to a fraction from 0.15
+to 0.75. Property edits open Properties; use `panel.close: properties` afterward.
+`presentation.fullscreen: false` uses `viewport` as a fixed window size.
+Fullscreen uses the display's dimensions. Screenshots retain the actual capture
+size; video is scaled to `viewport`, preserving its aspect ratio with letterboxing.
+`presentation.scale` sets UI pixels per point (default 1.0, range 0.75–2.0);
+use 1.5 on a 2560×1440 display for larger terminal text and controls.
 
 `pacing: demo` inserts a short pause between steps and honors `hold` steps.
 `pacing: test` removes those presentation delays. Both wait for the same observed
@@ -118,7 +174,8 @@ For a **timed pause after any action**, follow it with `hold: 3s` (or another
 duration such as `500ms` or `2m`). Each hold is a step and contributes to the
 counter. Demo pacing records the full hold; test pacing skips it. **Run to end**
 still honors holds in demo pacing. A manual Break during a hold freezes its
-remaining duration until Next or Continue.
+remaining duration until Next or Continue. The step label shows a countdown,
+for example `hold 5s`; that countdown also freezes while paused.
 
 Try the [live editor example](../examples/scenarios/live-editor.yaml):
 
@@ -134,9 +191,15 @@ the declaration's `name`.
 
 | Action | Value |
 | --- | --- |
+| `recording.start` | `{}`; begins capture after scenario preparation when `recording.auto_start: false` |
+| `chapter` | `{title: "Same-VPC access", subtitle: "Host 1 → storage-2 · VNI 3"}`; video annotation until the next chapter |
+| `view.deselect` | `{}`; clears resource selection and its traffic highlighting |
 | `view.focus` | `{resource: {kind: vm, name: client}}` |
-| `view.fit` | `{}` |
+| `view.fit` | `{}` for the whole graph, or `{resources: [{kind: vm, name: client}, {kind: vm, name: server}]}` |
 | `panel.open` | `resources`, `properties`, `topology`, `yaml`, `activity`, `terminal`, or `network` |
+| `panel.close` | Same panel names |
+| `panel.maximize` | Same panel names; fills the workspace without changing the dock layout |
+| `panel.restore` | `{}`; restores the dock layout |
 | `property.set` | `{resource: ..., path: /memory_mib, value: 1024}` |
 | `property.expect` | `{resource: ..., path: /memory_mib, equals: 1024}` |
 | `wait` | `{resource: ..., state: running}`; requires fresh observation |
@@ -149,30 +212,74 @@ the declaration's `name`.
 | `terminal.close` | Terminal alias; closes its PTY, including a running command |
 | `network.capture.start` | `{as: traffic}`; waits for all discovered capture interfaces |
 | `network.capture.stop` | Capture alias; waits for the backend to stop it |
-| `network.show` | `{capture: traffic, filter: {network: lan, protocol: TCP, vni: 5001, search: client}}`; filter fields are optional |
+| `network.show` | `{capture: traffic, color_by: vni, filter: {vni: [3, 8], include_related: true}}`; color and filter fields are optional |
 | `network.expect` | `{capture: traffic, destination_ip: 10.0.0.2, destination_port: 80, min_packets: 1}` |
+| `network.snapshot` | `{capture: traffic, name: before-attempt}`; retains a fresh, unfiltered snapshot in `events.jsonl` |
 | `hold` | A presentation duration, such as `3s` |
 | `screenshot` | A unique PNG filename, such as `traffic.png` |
 
-`view.focus` selects and frames the resource; terminal creation remains explicit.
+`view.focus` selects, zooms in on, and centers the resource. `view.fit` centers
+the union of the specified node bounds with padding and fits every requested
+node on screen. Both preserve the graph layout and reframe when the dock size
+changes; manual panning or zooming releases that framing. Missing nodes fail the
+step. Selection restricts traffic highlighting to the selected resource. Use
+`view.deselect: {}` before fitting an entire traffic path; `view.fit` by itself
+does not clear selection. Terminal creation remains explicit.
+
+The VNI field accepts a comma-separated list such as `3,8`. Scenario
+`network.show.filter.vni` accepts a number, an array (`[3, 8]`), or a quoted
+comma-separated string (`"3,8"`). Entries match with OR; network, protocol, and
+search filters still combine with AND. Omit VNI or use an empty list/string to
+show all VNIs and untagged traffic. A nonempty list includes untagged traffic
+only when `include_related` is enabled and its correlation identifies one of
+the selected VNIs. Colors retain each flow's own VNI. Invalid selections fail
+scenario validation; invalid UI input matches no traffic. These view filters
+do not change capture or the packet assertions in `network.expect`.
+Changing a view filter clears the previous flows' animation afterglow. To
+show one test across both VNIs, include both endpoint IPs in `search`; this
+also matches response traffic in the reverse direction.
+
+`chapter` schedules a video-only title and optional subtitle. FFmpeg composites
+these into a reserved band above the app in the final MP4; the app UI and raw
+screenshots contain no annotation. Text and timing come entirely from scenario
+steps, using recording wall time even across manual pauses. The cue remains
+until the next chapter. Set a PASS chapter only after its assertions succeed.
+
+The run retains `annotations.json`, literal text files, and `annotations.ffmpeg`
+so the compositor is reviewable. Text is read literally, without shell or FFmpeg
+expression expansion. Composition preserves the requested video dimensions and
+scales the app to fit below the band. Runs without chapter actions do not add a
+band. Headless recordings still downsample to their configured output FPS. With recording disabled, cues are retained as
+artifacts without changing screenshots.
 Property paths are JSON pointers relative to the selected resource. Fields can
 be added to an existing object, but missing parent containers are not invented.
 Typed document validation and undo history are retained. Edits stay in the draft;
 these actions do not save or deploy the manifest.
 
-`network.expect` also accepts `network`, `protocol`, and `vni`. It sums packets
+`network.expect` also accepts `network`, `protocol`, `source_ip`, and `vni`. It sums packets
 from matching flows in the current fresh capture snapshot. Capture readiness
 does not prove that a matching packet arrived; the assertion does. Only one
 stack-wide capture can run at a time. View filters affect display, not assertions
-or the backend's capture scope.
+or the backend's capture scope. `network.show.color_by` accepts `network` or
+`vni`. The filter accepts `network`, `protocol`, `vni`, `search`, and
+`include_related` (default false). Related traffic includes untagged flows
+correlated with the selected VNI; it does not rewrite packet metadata or satisfy
+an assertion requiring an observed VNI. Colors remain stable across filters.
+When the run ends, recording stops on the final evidence frame before session cleanup.
 
 ## Arbitrary commands and scripts
+
+`terminal.run.clear: true` clears the visible terminal and homes the cursor
+immediately before running the interpreter. It preserves transcripts and
+assertion history. `defaults.terminal_clear` applies this to every command
+(default `false`); an individual command's `clear` overrides it.
 
 `terminal.run` takes exactly one of `command`, `script`, or `file`:
 
 ```yaml
 - terminal.run:
     terminal: client
+    clear: true
     command: curl -fsS http://10.102.0.20:8080/
 
 - terminal.run:
@@ -258,11 +365,17 @@ and recording statistics. A running placeholder is replaced on finalization.
 `final.png` and `failure.png` are reserved checkpoint names.
 `events.jsonl` also records playback mode changes and completed-step counts;
 all artifact timestamps include manual inspection time.
+`result.json.presentation` records the observed fullscreen state, window and
+monitor sizes in points, and pixels per point. Fullscreen runs wait for the
+window to reach the monitor size before capturing frames or executing steps.
 
-Recording starts before instructions execute. Checkpoints wait for a subsequent
-rendered frame and its successful PNG write. The bounded worker queue drops video
-samples under load rather than blocking the UI; repeated frames preserve wall
-time in the output. Finalization drains the queue and waits for FFmpeg. The capture
+Recording starts before instructions execute unless `recording.auto_start` is
+disabled. Checkpoints wait for a subsequent rendered frame and its successful PNG
+write. Interactive recording uses a bounded worker queue: it drops video samples
+under load rather than blocking the UI, and repeated frames preserve wall time in
+the output. Headless recording captures the private display continuously and
+checks its measured acquisition rate. Finalization drains the encoder and waits
+for FFmpeg. The capture
 contains the egui app surface, excluding the OS cursor, window chrome, and external
 dialogs. This prototype has no audio, simulated pointer, camera tweening, or raw
 packet export. Its report identifies coverage as `app_actions`: behavior through

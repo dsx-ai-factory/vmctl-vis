@@ -4,6 +4,7 @@ mod colors;
 mod related;
 mod traffic;
 mod ui;
+pub(crate) mod vni_filter;
 use super::{
     Palette,
     client::{Client, Reply},
@@ -16,6 +17,7 @@ pub(crate) use related::RelatedVni;
 use std::{sync::mpsc::Receiver, time::Duration};
 pub(crate) use traffic::TrafficRate;
 use vmctl_viz_api::{NetworkCapture, NetworkFlow, NetworkSnapshot, Stack};
+use vni_filter::VniFilter;
 
 #[derive(Default)]
 pub(super) struct Network {
@@ -29,6 +31,7 @@ pub(super) struct Network {
     received: f64,
     error: String,
     filter: Filter,
+    previous_filter: Filter,
     traffic: traffic::TrafficMeter,
 }
 #[derive(Clone, Copy)]
@@ -71,7 +74,14 @@ impl Filter {
         related.filter(|_| self.include_related && f.vni.is_none())
     }
 
+    #[cfg(test)]
     fn matches(&self, f: &NetworkFlow, related: Option<RelatedVni>) -> bool {
+        self.vni
+            .parse()
+            .is_ok_and(|vnis| self.matches_vnis(f, related, &vnis))
+    }
+
+    fn matches_vnis(&self, f: &NetworkFlow, related: Option<RelatedVni>, vnis: &VniFilter) -> bool {
         let related = self.relation(f, related);
         let vni = f.vni.or(related.map(|r| r.vni));
         if !self.network.is_empty() && f.network != self.network {
@@ -80,7 +90,7 @@ impl Filter {
         if !self.protocol.is_empty() && f.protocol != self.protocol {
             return false;
         }
-        if !self.vni.is_empty() && vni.map(|v| v.to_string()).as_deref() != Some(self.vni.trim()) {
+        if !vnis.matches(vni) {
             return false;
         }
         if self.search.trim().is_empty() {
@@ -119,6 +129,14 @@ impl Filter {
     }
 }
 impl Network {
+    pub fn take_filter_change(&mut self) -> bool {
+        if self.filter == self.previous_filter {
+            return false;
+        }
+        self.previous_filter = self.filter.clone();
+        true
+    }
+
     pub(crate) fn start(
         &mut self,
         ctx: &egui::Context,
@@ -171,9 +189,9 @@ impl Network {
         self.filter = Filter {
             network: filter.network.clone(),
             protocol: filter.protocol.to_uppercase(),
-            vni: filter.vni.map(|v| v.to_string()).unwrap_or_default(),
+            vni: filter.vni.to_string(),
             search: filter.search.clone(),
-            include_related: false,
+            include_related: filter.include_related,
         };
     }
     pub(crate) fn automation_cleanup(&self) -> anyhow::Result<bool> {
@@ -288,10 +306,15 @@ impl Network {
         {
             return vec![];
         }
+        // Parse once per frame. Invalid input hides traffic rather than silently
+        // broadening the selection or using only the valid part of a list.
+        let Ok(vnis) = self.filter.vni.parse::<VniFilter>() else {
+            return vec![];
+        };
         self.traffic
             .rates
             .iter()
-            .filter(|rate| self.filter.matches(&rate.flow, rate.related))
+            .filter(|rate| self.filter.matches_vnis(&rate.flow, rate.related, &vnis))
             .map(|rate| TrafficRate {
                 related: self.filter.relation(&rate.flow, rate.related),
                 ..rate.clone()
@@ -380,6 +403,113 @@ mod tests {
         filter.vni = "5002".into();
         assert!(!filter.matches(&f, None));
     }
+    #[test]
+    fn scenario_related_filter_retains_only_correlated_vni_traffic() {
+        let mut network = Network::default();
+        let mut untagged = flow();
+        untagged.vni = None;
+        let related = Some(RelatedVni {
+            vni: 5001,
+            evidence_flow_id: 2,
+        });
+        let mut filter = crate::automation::TrafficFilter {
+            network: String::new(),
+            protocol: "tcp".into(),
+            vni: "5001".parse().unwrap(),
+            search: String::new(),
+            include_related: false,
+        };
+        network.automation_filter(&filter);
+        assert!(!network.filter.matches(&untagged, related));
+        filter.include_related = true;
+        network.automation_filter(&filter);
+        assert!(network.filter.matches(&untagged, related));
+        assert!(!network.filter.matches(&untagged, None));
+        filter.vni = "5002".parse().unwrap();
+        network.automation_filter(&filter);
+        assert!(!network.filter.matches(&untagged, related));
+    }
+    #[test]
+    fn multiple_vnis_keep_both_tagged_and_related_traffic_without_recoloring() {
+        let ctx = egui::Context::default();
+        let mut network = Network {
+            capture: Some((Client::new("test".into(), "test".into()), "id".into())),
+            ..Default::default()
+        };
+        for vni in [3, 8, 9] {
+            for tagged in [true, false] {
+                network.traffic.rates.push(TrafficRate {
+                    flow: NetworkFlow {
+                        vni: tagged.then_some(vni),
+                        ..flow()
+                    },
+                    related: (!tagged).then_some(RelatedVni {
+                        vni,
+                        evidence_flow_id: 1,
+                    }),
+                    bytes_per_second: 1000.,
+                    packets_per_second: 10.,
+                });
+            }
+        }
+        network.traffic.rates.push(TrafficRate {
+            flow: NetworkFlow {
+                vni: None,
+                ..flow()
+            },
+            related: None,
+            bytes_per_second: 1000.,
+            packets_per_second: 10.,
+        });
+        network.automation_filter(&crate::automation::TrafficFilter {
+            vni: "8, 3,8".parse().unwrap(),
+            include_related: true,
+            ..Default::default()
+        });
+        assert_eq!(network.filter.vni, "3,8");
+        let rates = network.traffic(&ctx);
+        assert_eq!(rates.len(), 4);
+        assert_eq!(
+            rates
+                .iter()
+                .map(|r| r.flow.vni.or(r.related.map(|v| v.vni)))
+                .collect::<Vec<_>>(),
+            vec![Some(3), Some(3), Some(8), Some(8)]
+        );
+        assert_eq!(rates.iter().filter(|r| r.flow.vni.is_some()).count(), 2);
+        network.filter.include_related = false;
+        assert_eq!(network.traffic(&ctx).len(), 2);
+        network.filter.protocol = "UDP".into();
+        assert!(network.traffic(&ctx).is_empty());
+        network.filter.protocol.clear();
+        network.filter.search = "absent".into();
+        assert!(network.traffic(&ctx).is_empty());
+        network.filter.search.clear();
+        for invalid in ["3,", "3,no", "3 8", "3,,8", "-1", "16777216"] {
+            network.filter.vni = invalid.into();
+            assert!(network.traffic(&ctx).is_empty(), "accepted {invalid}");
+        }
+        network.filter.vni = "  ".into();
+        assert_eq!(network.traffic(&ctx).len(), 7);
+    }
+
+    #[test]
+    fn filter_changes_invalidate_animation_once_for_ui_and_scenario_edits() {
+        let mut network = Network::default();
+        assert!(!network.take_filter_change());
+        network.filter.search = "10.123.0.9 198.18.250.20".into();
+        assert!(network.take_filter_change());
+        assert!(!network.take_filter_change());
+        network.automation_filter(&crate::automation::TrafficFilter {
+            vni: "3,8".parse().unwrap(),
+            search: "10.123.0.17 198.18.250.20".into(),
+            include_related: true,
+            ..Default::default()
+        });
+        assert!(network.take_filter_change());
+        assert!(!network.take_filter_change());
+    }
+
     #[test]
     fn idle_or_stale_traffic_does_not_animate() {
         let ctx = egui::Context::default();

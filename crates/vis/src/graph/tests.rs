@@ -1137,6 +1137,50 @@ fn sidebar_selection_reveals_hidden_resources_and_frames_their_graph_bounds() {
 }
 
 #[test]
+fn framing_nodes_centers_the_union_and_refits_after_panel_resize() {
+    let t = demo();
+    let ctx = egui::Context::default();
+    let mut graph = Graph::default();
+    graph.sync(&t, &t.nic_counts());
+    let positions = graph.positions.clone();
+    graph.focus("network:admin", &t);
+    for nodes in [vec!["vm:isolated"], vec!["vm:controller", "vm:isolated"]] {
+        graph.frame_nodes(nodes.iter().map(|id| (*id).into()).collect());
+        assert!(graph.focused.is_none());
+        for size in [vec2(1800., 900.), vec2(1100., 400.)] {
+            let mut canvas = Rect::NOTHING;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| {
+                    canvas = ui.available_rect_before_wrap();
+                    graph.show(ui, &t, &t.nic_counts(), "");
+                },
+            );
+            output.textures_delta.clear();
+            let scene = graph.scene(&t, &t.nic_counts());
+            let bounds = nodes
+                .iter()
+                .map(|id| scene.rect(id).unwrap())
+                .fold(Rect::NOTHING, Rect::union);
+            let view = View {
+                zoom: graph.zoom,
+                center: canvas.center() + graph.pan,
+            };
+            let framed = view.rect(bounds);
+            assert!(framed.center().distance(canvas.center()) < 0.1);
+            assert!(canvas.contains_rect(framed));
+            if nodes.len() == 1 {
+                assert!(graph.zoom > 1.4);
+            }
+        }
+    }
+    assert_eq!(graph.positions, positions);
+}
+
+#[test]
 fn graph_clicks_resolve_sidebar_selection_even_when_reselecting_the_same_resource() {
     let t = demo();
     let mut graph = Graph::default();

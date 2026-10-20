@@ -1,12 +1,15 @@
 //! Desktop startup, bounded frame delivery, and FFmpeg encoding.
+mod annotations;
+mod x11;
 use super::{
     Artifacts, Runner,
     config::{Action, Config},
 };
+use annotations::Annotation;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     fs::{self, File},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
@@ -108,6 +111,24 @@ impl Launch {
             .take()
             .expect("scenario document already taken")
     }
+    /// Keep the local source snapshot in the run artifacts, but identify the
+    /// document with the exact path registered on the connected backend. This
+    /// performs no filesystem access or registration on either host.
+    pub fn set_backend_source(&mut self, source: PathBuf) -> Result<()> {
+        ensure!(
+            source.is_absolute(),
+            "backend source must be an absolute path"
+        );
+        let parent = source.parent().context("backend source must name a file")?;
+        let document = self
+            .document
+            .as_mut()
+            .context("scenario document already taken")?;
+        document.base = parent.into();
+        self.config.source = source.to_string_lossy().into_owned();
+        document.source = Some(source);
+        Ok(())
+    }
     pub fn outcome(&self) -> Outcome {
         self.outcome.clone()
     }
@@ -119,6 +140,9 @@ impl Launch {
         };
         Ok(vmctl_viz_vis::automation::Options {
             viewport,
+            fullscreen: self.config.presentation.fullscreen,
+            bottom_height: self.config.presentation.bottom_height,
+            scale: self.config.presentation.scale,
             theme,
             driver: Box::new(self.runner()?),
         })
@@ -138,13 +162,17 @@ struct Frame {
     image: Arc<egui::ColorImage>,
     time: f64,
     names: Vec<String>,
+    origin_epoch: f64,
+    recording: bool,
 }
 enum Work {
     Frame(Frame),
-    Finish(f64),
+    Freeze,
+    Finish(f64, Vec<Annotation>),
 }
 enum Reply {
-    Frame { names: Vec<String> },
+    Frame { names: Vec<String>, recording: bool },
+    Frozen,
     Finished(Result<Value, String>),
 }
 struct NativeArtifacts {
@@ -156,8 +184,16 @@ struct NativeArtifacts {
     process: Arc<Mutex<Option<Child>>>,
     fps: u32,
     video: bool,
+    fullscreen: bool,
+    viewport_checked: bool,
+    presentation: Value,
     next_capture: f64,
-    in_flight: Option<f64>,
+    frozen: bool,
+    freeze_sent: bool,
+    continuous: bool,
+    recording_started: bool,
+    rendered_frames: u64,
+    in_flight: VecDeque<f64>,
     requested: Vec<String>,
     pending: BTreeSet<String>,
     ready: bool,
@@ -169,6 +205,7 @@ struct NativeArtifacts {
     worker_result: Option<Result<Value, String>>,
     complete: bool,
     elapsed: f64,
+    annotations: Vec<Annotation>,
 }
 impl NativeArtifacts {
     fn new(launch: &Launch) -> Result<Self> {
@@ -180,6 +217,8 @@ impl NativeArtifacts {
         let fps = launch.config.recording.fps;
         let size = launch.config.presentation.viewport;
         let video = launch.config.recording.enabled;
+        let capture_fps = launch.config.recording.capture_fps;
+        let continuous = video && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some();
         let process = Arc::new(Mutex::new(None));
         let worker_process = process.clone();
         thread::Builder::new()
@@ -191,6 +230,8 @@ impl NativeArtifacts {
                     &directory,
                     &ffmpeg,
                     fps,
+                    capture_fps,
+                    continuous,
                     size,
                     video,
                     worker_process,
@@ -206,8 +247,16 @@ impl NativeArtifacts {
             process,
             fps,
             video,
+            fullscreen: launch.config.presentation.fullscreen,
+            viewport_checked: false,
+            presentation: Value::Null,
             next_capture: 0.,
-            in_flight: None,
+            frozen: false,
+            freeze_sent: false,
+            continuous,
+            recording_started: launch.config.recording.auto_start,
+            rendered_frames: 0,
+            in_flight: VecDeque::new(),
             requested: vec![],
             pending: BTreeSet::new(),
             ready: false,
@@ -219,16 +268,20 @@ impl NativeArtifacts {
             worker_result: None,
             complete: false,
             elapsed: 0.,
+            annotations: Vec::new(),
         })
     }
     fn drain(&mut self) {
         while let Ok(reply) = self.rx.try_recv() {
             match reply {
-                Reply::Frame { names } => {
-                    self.ready = true;
+                Reply::Frame { names, recording } => {
+                    self.ready |= !self.recording_started || recording;
                     for name in names {
                         self.pending.remove(&name);
                     }
+                }
+                Reply::Frozen => {
+                    self.frozen = true;
                 }
                 Reply::Finished(result) => {
                     if let Err(error) = &result {
@@ -244,7 +297,7 @@ impl NativeArtifacts {
             return;
         };
         if let Some(tx) = &self.tx {
-            match tx.try_send(Work::Finish(time)) {
+            match tx.try_send(Work::Finish(time, self.annotations.clone())) {
                 Ok(()) | Err(TrySendError::Disconnected(_)) => {
                     self.tx = None;
                 }
@@ -262,7 +315,12 @@ impl NativeArtifacts {
             Some(Ok(stats)) => stats.clone(),
             _ => json!({"enabled":self.video}),
         };
+        report["recording"]["rendered_frames"] = json!(self.rendered_frames);
+        if let Some(duration) = report["recording"]["duration_seconds"].as_f64() {
+            report["recording"]["rendered_fps"] = json!(self.rendered_frames as f64 / duration);
+        }
         report["recording"]["queue_dropped_frames"] = json!(self.dropped);
+        report["presentation"] = self.presentation.clone();
         let successful = report["status"] == "passed";
         self.event(
             &json!({"event":"run_finished", "time":self.elapsed, "status":report["status"]}),
@@ -288,12 +346,24 @@ impl Artifacts for NativeArtifacts {
     fn tick(&mut self, ctx: &egui::Context, elapsed: f64) -> Result<()> {
         self.elapsed = elapsed;
         self.drain();
+        if self.continuous && self.recording_started && !self.frozen {
+            self.rendered_frames += 1;
+            if self.ready
+                && !self.freeze_sent
+                && let Some(child) = self.process.lock().unwrap().as_mut()
+                && let Some(status) = child.try_wait()?
+            {
+                bail!("Display capture exited early ({status}); see encoder.log");
+            }
+            // Keep the actual graph moving independently of evidence snapshots.
+            ctx.request_repaint();
+        }
         if self.report.is_some() {
             self.finish_worker();
             if self.worker_result.is_none()
                 && self
                     .finish_started
-                    .is_some_and(|t| t.elapsed() > Duration::from_secs(30))
+                    .is_some_and(|t| t.elapsed() > Duration::from_secs(120))
             {
                 if let Some(child) = self.process.lock().unwrap().as_mut() {
                     let _ = child.kill();
@@ -305,6 +375,35 @@ impl Artifacts for NativeArtifacts {
         }
         if let Some(error) = &self.error {
             bail!("{error}");
+        }
+        if !self.viewport_checked {
+            let (fullscreen, monitor) =
+                ctx.input(|i| (i.viewport().fullscreen, i.viewport().monitor_size));
+            let size = ctx.viewport_rect().size();
+            if self.fullscreen
+                && (fullscreen != Some(true)
+                    || monitor.is_some_and(|monitor| (monitor - size).length() > 2.))
+            {
+                if elapsed > 10. {
+                    self.viewport_checked = true;
+                    bail!("Fullscreen window did not reach the display size");
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                ctx.request_repaint();
+                return Ok(());
+            }
+            self.viewport_checked = true;
+            if std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some() {
+                // Xvfb initially parks its pointer over the graph. Keep the
+                // private pointer away from resources and hover affordances.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(
+                    size.x / 2.,
+                    2.,
+                )));
+            }
+            self.presentation = json!({"fullscreen": fullscreen, "window_points": [size.x, size.y],
+                "monitor_points": monitor.map(|size| [size.x, size.y]), "pixels_per_point": ctx.pixels_per_point(),
+                "headless": std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some()});
         }
         let frames: Vec<_> = ctx.input(|i| {
             i.events
@@ -322,6 +421,12 @@ impl Artifacts for NativeArtifacts {
                             image: image.clone(),
                             time: tag.time,
                             names: tag.names.clone(),
+                            recording: self.recording_started,
+                            origin_epoch: SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_secs_f64()
+                                - elapsed,
                         });
                     }
                     None
@@ -329,7 +434,10 @@ impl Artifacts for NativeArtifacts {
                 .collect()
         });
         for frame in frames {
-            self.in_flight = None;
+            self.in_flight.retain(|time| *time != frame.time);
+            if self.frozen && frame.names.is_empty() {
+                continue;
+            }
             let Some(tx) = &self.tx else {
                 continue;
             };
@@ -343,14 +451,21 @@ impl Artifacts for NativeArtifacts {
                 Err(TrySendError::Full(_)) => unreachable!(),
             }
         }
-        if self.in_flight.is_some_and(|time| elapsed - time > 10.) {
+        if self
+            .in_flight
+            .front()
+            .is_some_and(|time| elapsed - time > 10.)
+        {
             bail!("frame capture timed out");
         }
-        if self.in_flight.is_none()
+        if !self.frozen
+            && self.in_flight.len() < 3
             && elapsed >= self.next_capture
-            && (self.video || !self.ready || !self.requested.is_empty())
+            && ((self.video && self.recording_started && !self.continuous)
+                || !self.ready
+                || !self.requested.is_empty())
         {
-            self.in_flight = Some(elapsed);
+            self.in_flight.push_back(elapsed);
             self.next_capture = elapsed + 1. / f64::from(self.fps);
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                 CaptureTag {
@@ -358,6 +473,38 @@ impl Artifacts for NativeArtifacts {
                     names: std::mem::take(&mut self.requested),
                 },
             )));
+        }
+        Ok(())
+    }
+    fn annotate(&mut self, chapter: &super::config::Chapter) -> Result<()> {
+        let annotation = Annotation {
+            start: self.elapsed,
+            title: chapter.title.clone(),
+            subtitle: chapter.subtitle.clone(),
+        };
+        self.event(&json!({"event":"video_annotation", "annotation":annotation}))?;
+        self.annotations.push(annotation);
+        Ok(())
+    }
+    fn freeze(&mut self) -> Result<bool> {
+        self.in_flight.clear();
+        if !self.continuous || self.error.is_some() {
+            self.frozen = true;
+        } else if !self.freeze_sent
+            && let Some(tx) = &self.tx
+        {
+            match tx.try_send(Work::Freeze) {
+                Ok(()) => self.freeze_sent = true,
+                Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => self.frozen = true,
+            }
+        }
+        Ok(self.frozen)
+    }
+    fn start_recording(&mut self) -> Result<()> {
+        if !self.recording_started {
+            self.recording_started = true;
+            self.ready = false;
         }
         Ok(())
     }
@@ -444,7 +591,11 @@ impl Encoder {
         process: Arc<Mutex<Option<Child>>>,
     ) -> Result<Self> {
         let dimensions = format!("{}x{}", size[0], size[1]);
-        let scale = format!("scale={}:{}", output_size[0], output_size[1]);
+        // Fullscreen displays may have a different aspect ratio than the output.
+        let scale = format!(
+            "scale={}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={}:{}:(ow-iw)/2:(oh-ih)/2",
+            output_size[0], output_size[1], output_size[0], output_size[1]
+        );
         let mut child = Command::new(ffmpeg)
             .args([
                 "-hide_banner",
@@ -569,16 +720,33 @@ fn encode(
     directory: &Path,
     ffmpeg: &Path,
     fps: u32,
+    capture_fps: u32,
+    continuous: bool,
     size: [u32; 2],
     video: bool,
     process: Arc<Mutex<Option<Child>>>,
 ) -> Result<Value> {
     let mut encoder = None;
+    let mut encoder_start = 0.;
+    let mut display_capture = None;
+    let mut display_stats = None;
     while let Ok(work) = work.recv() {
         match work {
             Work::Frame(frame) => {
-                if video {
+                if continuous && frame.recording {
+                    if display_capture.is_none() && display_stats.is_none() {
+                        display_capture = Some(x11::Capture::start(
+                            ffmpeg,
+                            directory,
+                            size,
+                            capture_fps,
+                            frame.origin_epoch,
+                            process.clone(),
+                        )?);
+                    }
+                } else if video && frame.recording {
                     if encoder.is_none() {
+                        encoder_start = frame.time;
                         encoder = Some(Encoder::new(
                             ffmpeg,
                             directory,
@@ -588,22 +756,61 @@ fn encode(
                             process.clone(),
                         )?);
                     }
-                    encoder
-                        .as_mut()
-                        .unwrap()
-                        .frame(&frame.image, frame.time, fps)?;
+                    encoder.as_mut().unwrap().frame(
+                        &frame.image,
+                        frame.time - encoder_start,
+                        fps,
+                    )?;
                 }
                 for name in &frame.names {
                     save_png(&frame.image, &directory.join("screenshots").join(name))?;
                 }
-                let _ = replies.send(Reply::Frame { names: frame.names });
+                let _ = replies.send(Reply::Frame {
+                    names: frame.names,
+                    recording: frame.recording,
+                });
             }
-            Work::Finish(duration) => {
-                return match encoder {
-                    Some(encoder) => encoder.finish(duration, fps),
-                    None if !video => Ok(json!({"enabled":false})),
-                    None => bail!("video has no frames"),
+            Work::Freeze => {
+                if let Some(capture) = display_capture.take() {
+                    display_stats = Some(capture.finish()?);
+                }
+                let _ = replies.send(Reply::Frozen);
+            }
+            Work::Finish(duration, mut annotations) => {
+                let mut stats = if let Some(stats) = display_stats.take() {
+                    stats
+                } else if let Some(encoder) = encoder {
+                    let mut stats = encoder.finish(duration - encoder_start, fps)?;
+                    stats["capture_start_seconds"] = json!(encoder_start);
+                    stats["duration_seconds"] = json!(duration - encoder_start);
+                    stats
+                } else if !video {
+                    json!({"enabled":false})
+                } else {
+                    bail!("video has no frames");
                 };
+                let offset = stats["capture_start_seconds"].as_f64().unwrap_or(0.);
+                for annotation in &mut annotations {
+                    annotation.start = (annotation.start - offset).max(0.);
+                }
+                fs::write(
+                    directory.join("annotations.json"),
+                    serde_json::to_vec_pretty(&annotations)?,
+                )?;
+                if video && (!annotations.is_empty() || continuous) {
+                    annotations::composite(
+                        ffmpeg,
+                        directory,
+                        size,
+                        fps,
+                        stats["duration_seconds"].as_f64().unwrap_or(duration),
+                        &annotations,
+                        &process,
+                    )?;
+                }
+                stats["fps"] = json!(fps);
+                stats["annotations"] = json!(annotations.len());
+                return Ok(stats);
             }
         }
     }

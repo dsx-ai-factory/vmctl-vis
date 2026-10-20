@@ -1,0 +1,30 @@
+[
+  {
+    "name": "spark5-arm-nfs-tenant-1",
+    "cluster": 1,
+    "netrisVpc": 2,
+    "vni": 3,
+    "nicoVpc": "5b74d967-734b-4cbe-a9cb-37a15e583c2d",
+    "allocation": "a5822f1c-008a-41ba-8beb-224b72ed6f0d",
+    "ipBlock": "12af0bf4-3fb4-4bc8-838c-8b8cba2a38e1",
+    "prefix": "d9576a9a-5906-49b0-aaaf-a6d579573794",
+    "cidr": "10.123.0.8/29",
+    "instance": "1c691ae6-6dc1-4e50-80c1-d9a60d24ad6f",
+    "storageAddress": "198.18.250.20",
+    "storageName": "nico-netris-storage-2"
+  },
+  {
+    "name": "spark5-arm-nfs-tenant-2",
+    "cluster": 2,
+    "netrisVpc": 3,
+    "vni": 8,
+    "nicoVpc": "25711907-4209-4ef2-b43d-4bdf27926923",
+    "allocation": "926a46d6-b3e8-4b77-9a6b-f9d1cbfc596b",
+    "ipBlock": "e9902b44-c0f9-4fab-8260-a063a2396830",
+    "prefix": "fbb8db13-971d-403b-9648-5fd37b6aa54a",
+    "cidr": "10.123.0.16/29",
+    "instance": "bcce7f90-c160-44cd-b55c-0acdf9c488bd",
+    "storageAddress": "198.18.250.10",
+    "storageName": "nico-netris-storage"
+  }
+]

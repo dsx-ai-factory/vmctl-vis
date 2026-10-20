@@ -9,18 +9,30 @@ mod script;
 mod tests;
 
 use anyhow::{Result, bail, ensure};
-use config::{Action, Config, Pacing, Panel, Step};
+use config::{Action, Chapter, Config, NetworkColor, Pacing, Panel, Selector, Step};
 use playback::{Mode, Playback};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use vmctl_viz_vis::automation::{Controls, Driver, Panel as ToolPanel, TerminalId, TrafficFilter};
+use vmctl_viz_vis::automation::{
+    Controls, Driver, Panel as ToolPanel, TerminalId, TrafficColor, TrafficFilter,
+};
 
 pub(crate) trait Artifacts {
     fn tick(&mut self, ctx: &egui::Context, elapsed: f64) -> Result<()>;
     fn ready(&self) -> bool;
+    fn start_recording(&mut self) -> Result<()> {
+        Ok(())
+    }
     fn screenshot(&mut self, name: &str) -> Result<()>;
     fn screenshot_pending(&self) -> bool;
     fn event(&mut self, event: &Value) -> Result<()>;
+    /// Retain the final evidence frame while sessions are released.
+    fn freeze(&mut self) -> Result<bool> {
+        Ok(true)
+    }
+    fn annotate(&mut self, _chapter: &Chapter) -> Result<()> {
+        Ok(())
+    }
     fn finish(&mut self, report: Value) -> Result<()>;
     fn finished(&mut self) -> Option<Result<()>>;
 }
@@ -131,20 +143,33 @@ impl Runner {
         } else {
             Some(self.index.min(self.config.steps.len() - 1))
         };
-        let description = index.map_or_else(
-            || self.config.name.clone(),
-            |index| {
-                let step = &self.config.steps[index];
-                match &step.id {
-                    Some(id) => format!("{id} · {}", step.action.name()),
-                    None => step.action.name().to_owned(),
-                }
-            },
-        );
+        let description = self.description(index, ui.input(|i| i.time));
         ui.add_sized(
             egui::vec2(ui.available_width().min(240.), ui.spacing().interact_size.y),
             egui::Label::new(egui::RichText::new(description).small()).truncate(),
         );
+    }
+    fn description(&mut self, index: Option<usize>, now: f64) -> String {
+        let Some(index) = index else {
+            return self.config.name.clone();
+        };
+        let step = &self.config.steps[index];
+        let action = if let Action::Hold(duration) = step.action {
+            let remaining = if index < self.index {
+                0.
+            } else if self.entered.is_some() {
+                (duration.0 - (self.playback.time(now) - self.active_entered)).max(0.)
+            } else {
+                duration.0
+            };
+            format!("hold {}s", remaining.ceil() as u64)
+        } else {
+            step.action.name().to_owned()
+        };
+        match &step.id {
+            Some(id) => format!("{id} · {action}"),
+            None => action,
+        }
     }
     fn progress(&self) -> String {
         let (state, count) = if self.finishing.is_some() {
@@ -213,7 +238,7 @@ impl Runner {
             return;
         }
         if !self.artifacts.ready() {
-            if elapsed > self.config.defaults.timeout.0 {
+            if elapsed - self.entered.unwrap_or(0.) > self.config.defaults.timeout.0 {
                 self.failure = Some("Recording did not produce its first frame".into());
             }
             return;
@@ -355,6 +380,18 @@ impl Runner {
                     .get_or_insert_with(|| "Final screenshot timed out".into());
             }
             if !self.cleanup_started {
+                match self.artifacts.freeze() {
+                    Ok(false) if elapsed - self.finishing.unwrap() < 25. => return,
+                    Ok(true) => {}
+                    Ok(false) => {
+                        self.failure
+                            .get_or_insert_with(|| "Recorder stop timed out".into());
+                    }
+                    Err(error) => {
+                        self.failure
+                            .get_or_insert_with(|| format!("Recorder stop: {error:#}"));
+                    }
+                }
                 for terminal in self.terminals.values() {
                     host.terminal_close(terminal.id);
                 }
@@ -443,19 +480,35 @@ impl Runner {
     ) -> Result<bool> {
         let first = !self.applied;
         match action {
+            Action::StartRecording(_) => {
+                if first {
+                    self.artifacts.start_recording()?;
+                }
+                return Ok(self.artifacts.ready());
+            }
+            Action::Chapter(v) => {
+                if first {
+                    self.artifacts.annotate(v)?;
+                }
+            }
+            Action::Deselect(_) => {
+                if first {
+                    host.deselect();
+                }
+            }
             Action::Focus(v) => {
                 if first {
                     host.focus(&v.resource.id())?;
                 }
             }
-            Action::Fit(_) => {
+            Action::Fit(v) => {
                 if first {
-                    host.fit();
+                    host.fit(&v.resources.iter().map(Selector::id).collect::<Vec<_>>())?;
                 }
             }
-            Action::Panel(panel) => {
+            Action::Panel(panel) | Action::MaximizePanel(panel) | Action::ClosePanel(panel) => {
                 if first {
-                    host.panel(match panel {
+                    let panel = match panel {
                         Panel::Resources => ToolPanel::Resources,
                         Panel::Properties => ToolPanel::Properties,
                         Panel::Topology => ToolPanel::Topology,
@@ -463,7 +516,19 @@ impl Runner {
                         Panel::Activity => ToolPanel::Activity,
                         Panel::Terminal => ToolPanel::Terminal,
                         Panel::Network => ToolPanel::Network,
-                    });
+                    };
+                    if matches!(action, Action::MaximizePanel(_)) {
+                        host.panel_maximize(panel);
+                    } else if matches!(action, Action::ClosePanel(_)) {
+                        host.panel_close(panel);
+                    } else {
+                        host.panel(panel);
+                    }
+                }
+            }
+            Action::RestorePanel(_) => {
+                if first {
+                    host.panel_restore();
                 }
             }
             Action::SetProperty(v) => {
@@ -533,7 +598,12 @@ impl Runner {
                         .as_ref()
                         .or(v.script.as_ref())
                         .ok_or_else(|| anyhow::anyhow!("script file was not loaded"))?;
-                    let bytes = script::command(body, &v.interpreter, &marker);
+                    let bytes = script::command(
+                        body,
+                        &v.interpreter,
+                        &marker,
+                        v.clear.unwrap_or(self.config.defaults.terminal_clear),
+                    );
                     let cursor = host.terminal_cursor(id)?;
                     host.terminal_focus(id)?;
                     host.terminal_send(id, bytes.as_bytes())?;
@@ -631,9 +701,33 @@ impl Runner {
                     host.capture_filter(&TrafficFilter {
                         network: v.filter.network.clone(),
                         protocol: v.filter.protocol.clone(),
-                        vni: v.filter.vni,
+                        vni: v.filter.vni.clone(),
                         search: v.filter.search.clone(),
+                        include_related: v.filter.include_related,
                     });
+                    if let Some(color) = v.color_by {
+                        host.capture_color(match color {
+                            NetworkColor::Network => TrafficColor::Network,
+                            NetworkColor::Vni => TrafficColor::Vni,
+                        });
+                    }
+                }
+            }
+            Action::SnapshotNetwork(v) => {
+                ensure!(
+                    self.capture.as_ref() == Some(&v.capture),
+                    "unknown capture: {}",
+                    v.capture
+                );
+                self.last_wait = "waiting for capture snapshot".into();
+                let Some(snapshot) = host.capture_snapshot()? else {
+                    return Ok(false);
+                };
+                if first {
+                    self.artifacts.event(&json!({
+                        "event": "network_snapshot", "name": v.name, "capture": v.capture,
+                        "snapshot": snapshot,
+                    }))?;
                 }
             }
             Action::ExpectNetwork(v) => {
@@ -657,6 +751,9 @@ impl Runner {
                             && v.protocol
                                 .as_ref()
                                 .is_none_or(|p| p.eq_ignore_ascii_case(&f.protocol))
+                            && v.source_ip
+                                .as_ref()
+                                .is_none_or(|ip| Some(ip.as_str()) == f.source.ip.as_deref())
                             && v.destination_ip
                                 .as_ref()
                                 .is_none_or(|ip| Some(ip.as_str()) == f.destination.ip.as_deref())

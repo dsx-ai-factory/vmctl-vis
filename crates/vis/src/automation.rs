@@ -1,5 +1,6 @@
 //! Application control boundary. Drivers supply policy; this adapter invokes
 //! the same typed document, terminal, and capture operations as the UI.
+pub use crate::network::vni_filter::VniFilter;
 use crate::{App, live, manifest, workspace};
 use anyhow::{Result, ensure};
 use eframe::egui;
@@ -19,18 +20,42 @@ pub enum Panel {
     Terminal,
     Network,
 }
+impl From<Panel> for workspace::Panel {
+    fn from(panel: Panel) -> Self {
+        match panel {
+            Panel::Resources => Self::Resources,
+            Panel::Properties => Self::Properties,
+            Panel::Topology => Self::Topology,
+            Panel::Yaml => Self::Yaml,
+            Panel::Activity => Self::Activity,
+            Panel::Terminal => Self::Terminals,
+            Panel::Network => Self::Network,
+        }
+    }
+}
 #[derive(Clone, Debug, Default)]
 pub struct TrafficFilter {
     pub network: String,
     pub protocol: String,
-    pub vni: Option<u32>,
+    pub vni: VniFilter,
     pub search: String,
+    pub include_related: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum TrafficColor {
+    Network,
+    Vni,
 }
 
 pub trait Controls {
     fn focus(&mut self, resource: &ResourceId) -> Result<()>;
-    fn fit(&mut self);
+    fn deselect(&mut self);
+    fn fit(&mut self, resources: &[ResourceId]) -> Result<()>;
     fn panel(&mut self, panel: Panel);
+    fn panel_close(&mut self, panel: Panel);
+    fn panel_maximize(&mut self, panel: Panel);
+    fn panel_restore(&mut self);
     fn resource(&self, resource: &ResourceId) -> Option<Value>;
     fn replace_resource(&mut self, resource: &ResourceId, value: Value) -> Result<()>;
     /// Only fresh backend observations are returned.
@@ -55,6 +80,7 @@ pub trait Controls {
     fn capture_stopped(&self) -> Result<bool>;
     fn capture_snapshot(&self) -> Result<Option<&NetworkSnapshot>>;
     fn capture_filter(&mut self, filter: &TrafficFilter);
+    fn capture_color(&mut self, color: TrafficColor);
     fn capture_close(&mut self);
     /// Wait for released sessions, including late terminal/capture creation replies.
     fn cleanup_complete(&self) -> Result<bool>;
@@ -71,6 +97,9 @@ pub trait Driver {
 }
 pub struct Options {
     pub viewport: [u32; 2],
+    pub fullscreen: bool,
+    pub bottom_height: f32,
+    pub scale: f32,
     pub theme: egui::Theme,
     pub driver: Box<dyn Driver>,
 }
@@ -81,6 +110,9 @@ pub(crate) struct AppControls<'a> {
     pub live: live::State,
 }
 impl Controls for AppControls<'_> {
+    fn deselect(&mut self) {
+        self.app.select(None, &manifest::topology(&self.app.doc));
+    }
     fn focus(&mut self, id: &ResourceId) -> Result<()> {
         ensure!(
             self.app.doc.resource(id).is_some(),
@@ -91,22 +123,41 @@ impl Controls for AppControls<'_> {
         self.app
             .select(Some(id.clone()), &manifest::topology(&self.app.doc));
         self.app.sidebar_reveal = Some(id.clone());
+        self.fit(std::slice::from_ref(id))?;
         Ok(())
     }
-    fn fit(&mut self) {
-        self.app.graph.fit = true;
+    fn fit(&mut self, resources: &[ResourceId]) -> Result<()> {
+        let topology = manifest::topology(&self.app.doc);
+        // Resolve every selector before changing visibility or the camera.
+        let nodes = resources
+            .iter()
+            .map(|id| {
+                topology
+                    .nodes
+                    .iter()
+                    .find(|node| node.resources.contains(id))
+                    .map(|node| node.id.clone())
+                    .ok_or_else(|| anyhow::anyhow!("graph node not found: {}", id.name))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for id in resources {
+            self.app.graph.set_visible(id, true);
+        }
+        self.app.graph.frame_nodes(nodes);
         self.app.workspace.open(workspace::Panel::Topology);
+        Ok(())
     }
     fn panel(&mut self, panel: Panel) {
-        self.app.workspace.open(match panel {
-            Panel::Resources => workspace::Panel::Resources,
-            Panel::Properties => workspace::Panel::Properties,
-            Panel::Topology => workspace::Panel::Topology,
-            Panel::Yaml => workspace::Panel::Yaml,
-            Panel::Activity => workspace::Panel::Activity,
-            Panel::Terminal => workspace::Panel::Terminals,
-            Panel::Network => workspace::Panel::Network,
-        });
+        self.app.workspace.open(panel.into());
+    }
+    fn panel_close(&mut self, panel: Panel) {
+        self.app.workspace.close(panel.into());
+    }
+    fn panel_maximize(&mut self, panel: Panel) {
+        self.app.workspace.maximize(panel.into());
+    }
+    fn panel_restore(&mut self) {
+        self.app.workspace.restore_layout();
     }
     fn resource(&self, id: &ResourceId) -> Option<Value> {
         self.app.doc.resource(id)
@@ -212,6 +263,12 @@ impl Controls for AppControls<'_> {
     fn capture_filter(&mut self, filter: &TrafficFilter) {
         self.app.live.network.automation_filter(filter);
         self.app.workspace.open(workspace::Panel::Network);
+    }
+    fn capture_color(&mut self, color: TrafficColor) {
+        self.app.graph.traffic_color_mode = match color {
+            TrafficColor::Network => crate::graph::TrafficColorMode::Network,
+            TrafficColor::Vni => crate::graph::TrafficColorMode::Vni,
+        };
     }
     fn capture_close(&mut self) {
         self.app.live.network.reset(&self.ctx);

@@ -3,6 +3,8 @@ use clap::{ArgGroup, Parser};
 use std::{path::PathBuf, time::Duration};
 use vmctl_viz_core::{Document, manifest, schema};
 use vmctl_viz_vis::export;
+#[cfg(target_os = "linux")]
+mod headless;
 
 #[derive(Clone, Copy, Debug, Default, clap::ValueEnum)]
 enum DiagramTheme {
@@ -28,9 +30,18 @@ struct Args {
     /// Run and record a desktop scenario YAML
     #[arg(long, conflicts_with_all = ["schema", "dump", "validate", "export", "export_diagram", "quit_after"])]
     scenario: Option<PathBuf>,
+    /// Record a scenario on a private virtual display (Linux; requires Xvfb)
+    #[arg(long, requires = "scenario")]
+    scenario_headless: bool,
+    /// Xvfb executable for the private scenario display
+    #[arg(long, default_value = "Xvfb", requires = "scenario_headless")]
+    scenario_xvfb: PathBuf,
     /// FFmpeg executable for scenario video recording
     #[arg(long, default_value = "ffmpeg", requires = "scenario")]
     scenario_ffmpeg: PathBuf,
+    /// Host manifest path when a scenario uses a local copy of a remote stack
+    #[arg(long, requires_all = ["scenario", "backend"])]
+    scenario_backend_source: Option<PathBuf>,
     /// vm executable used for validation and the local launcher service
     #[arg(long, default_value = "vm")]
     vm_bin: PathBuf,
@@ -82,6 +93,12 @@ fn main() -> std::process::ExitCode {
     }
 }
 fn run(args: Args) -> Result<()> {
+    if args.scenario_headless && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_none() {
+        #[cfg(target_os = "linux")]
+        return headless::run(args.scenario.as_ref().unwrap(), &args.scenario_xvfb);
+        #[cfg(not(target_os = "linux"))]
+        anyhow::bail!("Headless scenario recording requires Linux and Xvfb");
+    }
     if args.schema {
         serde_json::to_writer_pretty(std::io::stdout().lock(), &schema::json_schema())?;
         println!();
@@ -92,6 +109,12 @@ fn run(args: Args) -> Result<()> {
         .as_ref()
         .map(|path| vmctl_viz_scenario::native::Launch::load(path, args.scenario_ffmpeg.clone()))
         .transpose()?;
+    if let Some(source) = args.scenario_backend_source {
+        scenario
+            .as_mut()
+            .expect("clap requires a scenario")
+            .set_backend_source(source)?;
+    }
     let outcome = scenario.as_ref().map(|s| s.outcome());
     let doc = if let Some(scenario) = &mut scenario {
         scenario.take_document()
@@ -200,6 +223,22 @@ fn run(args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_display_requires_a_scenario() {
+        assert!(Args::try_parse_from(["vis", "--scenario-headless"]).is_err());
+        assert!(Args::try_parse_from(["vis", "--scenario-xvfb", "Xvfb"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "vis",
+                "--scenario",
+                "demo.yaml",
+                "--scenario-headless",
+                "--scenario-xvfb",
+                "/opt/Xvfb"
+            ])
+            .is_ok()
+        );
+    }
     #[test]
     fn removed_live_options_are_rejected() {
         for flag in ["--capture", "--pcap", "--stack", "--state-dir", "--poll"] {

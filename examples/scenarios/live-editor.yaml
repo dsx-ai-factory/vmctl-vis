@@ -25,4 +25,5 @@ steps:
       equals: 8192
   - hold: 3s
   - screenshot: properties.png
+  - panel.close: properties
   - view.fit: {}

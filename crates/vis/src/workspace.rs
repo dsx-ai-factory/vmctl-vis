@@ -65,6 +65,20 @@ impl Default for Workspace {
 }
 
 impl Workspace {
+    #[cfg(any(not(target_arch = "wasm32"), test))]
+    pub fn scenario(bottom_height: f32) -> Self {
+        let mut dock = DockState::new(vec![Panel::Topology, Panel::Yaml]);
+        dock.main_surface_mut().split_below(
+            NodeIndex::root(),
+            1.0 - bottom_height,
+            vec![Panel::Terminals, Panel::Activity, Panel::Network],
+        );
+        Self {
+            dock,
+            maximized: None,
+        }
+    }
+
     pub fn restore(storage: Option<&dyn eframe::Storage>) -> Self {
         let Some(mut dock) =
             storage.and_then(|s| eframe::get_value::<DockState<Panel>>(s, STORAGE_KEY))
@@ -94,8 +108,18 @@ impl Workspace {
                 _ => Panel::Topology,
             };
             if let Some(path) = self.dock.find_tab(&anchor) {
-                self.dock.set_focused_node_and_surface(path.node_path());
-                self.dock.push_to_focused_leaf(panel.clone());
+                match panel {
+                    Panel::Resources => {
+                        self.dock[path.surface].split_left(path.node, 0.20, vec![panel.clone()]);
+                    }
+                    Panel::Properties => {
+                        self.dock[path.surface].split_right(path.node, 0.74, vec![panel.clone()]);
+                    }
+                    _ => {
+                        self.dock.set_focused_node_and_surface(path.node_path());
+                        self.dock.push_to_focused_leaf(panel.clone());
+                    }
+                }
             } else {
                 self.dock
                     .main_surface_mut()
@@ -109,6 +133,24 @@ impl Workspace {
                 leaf.collapsed = false;
             }
         }
+    }
+
+    pub fn close(&mut self, panel: Panel) {
+        if self.maximized.as_ref() == Some(&panel) {
+            self.maximized = None;
+        }
+        if let Some(path) = self.dock.find_tab(&panel) {
+            self.dock.remove_tab(path);
+        }
+    }
+
+    pub fn maximize(&mut self, panel: Panel) {
+        self.open(panel.clone());
+        self.maximized = Some(panel);
+    }
+
+    pub fn restore_layout(&mut self) {
+        self.maximized = None;
     }
 
     pub fn menu_contents(&mut self, ui: &mut egui::Ui) {
@@ -135,7 +177,7 @@ impl Workspace {
                     ui.horizontal(|ui| {
                         ui.strong(panel.title());
                         if ui.button("Restore layout").clicked() {
-                            self.maximized = None;
+                            self.restore_layout();
                         }
                     });
                     ui.separator();
@@ -273,11 +315,11 @@ mod tests {
         assert!(topology.width() > 750.0);
         assert!(rect(&workspace, Panel::Properties).left() > topology.right());
         assert!(rect(&workspace, Panel::Activity).top() > topology.bottom());
-        workspace.maximized = Some(Panel::Topology);
+        workspace.maximize(Panel::Topology);
         let maximized_ids = frame(&mut workspace);
         assert_eq!(maximized_ids.len(), 1);
         assert_eq!(ids[&Panel::Topology], maximized_ids[&Panel::Topology]);
-        workspace.maximized = None;
+        workspace.restore_layout();
         frame(&mut workspace);
         assert_eq!(rect(&workspace, Panel::Topology), topology);
     }
@@ -358,5 +400,45 @@ mod tests {
             workspace.open(panel);
         }
         assert_eq!(workspace.dock.iter_all_tabs().count(), Panel::TOOLS.len());
+    }
+
+    #[test]
+    fn scenario_panels_start_closed_and_property_changes_preserve_terminal_height() {
+        let ctx = egui::Context::default();
+        let mut workspace = Workspace::scenario(0.42);
+        let frame = |workspace: &mut Workspace| {
+            let mut rects = std::collections::HashMap::new();
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1600., 1000.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        workspace.show(ui, |ui, panel| {
+                            rects.insert(panel.clone(), ui.max_rect());
+                        })
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            rects
+        };
+        let before = frame(&mut workspace);
+        assert!(!before.contains_key(&Panel::Resources));
+        assert!(!before.contains_key(&Panel::Properties));
+        assert!(before[&Panel::Topology].width() > 1500.);
+        assert!(before[&Panel::Terminals].height() > 350.);
+        workspace.open(Panel::Properties);
+        let during = frame(&mut workspace);
+        assert!(during[&Panel::Properties].left() > during[&Panel::Topology].right());
+        assert_eq!(during[&Panel::Terminals], before[&Panel::Terminals]);
+        workspace.close(Panel::Properties);
+        let after = frame(&mut workspace);
+        assert_eq!(after[&Panel::Topology], before[&Panel::Topology]);
+        assert_eq!(after[&Panel::Terminals], before[&Panel::Terminals]);
     }
 }

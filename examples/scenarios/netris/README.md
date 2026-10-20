@@ -1,6 +1,7 @@
 # NICo + Netris: VPC-isolated NFS
 
-A paced recording against the retained lab on `dt-admin@100.87.147.58`.
+A paced recording against the retained lab on Spark 5
+(`spark5-shared`, `dt-admin@100.87.147.58`).
 It reuses the working allocations, reads both controllers, and proves storage
 access with two tests: a sustained read stream and a blocked connection burst.
 It does not provision or release instances, change VPC membership, or disturb
@@ -44,6 +45,8 @@ Storage 2, and their data networks. Controller, BMC, power, management, and the
 other host's resources are hidden. The blocked scene keeps Storage 2 visible as
 the intended destination; animation still requires observed traffic.
 Use `others: dim` to retain the full layout with the remaining resources faded.
+The YAML steps `focus-host1-request` and `focus-host2-request` define these
+sets. Change their `resources` lists to show a different request path.
 Packet assertions require observed tagged packets:
 VNI 3 responses from storage-2 to Host 1, and VNI 8 requests from Host 2 on
 `tor-link`. Related traffic alone cannot satisfy those assertions.

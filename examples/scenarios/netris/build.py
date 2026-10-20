@@ -42,7 +42,7 @@ def scenario(source, networks, start_paused=False, test=False):
                 {'kind': 'network', 'name': name}
                 for name in (f'dpu{host}-a', f'dpu{host}-b', 'tor-link', 'storage-2')
             ]
-            add('view.select', {'resources': resources, 'others': 'hide'})
+            add('view.select', {'resources': resources, 'others': 'hide'}, f'focus-host{host}-request')
         add('view.fit', {})
         add('panel.maximize', 'topology')
 

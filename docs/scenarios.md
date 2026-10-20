@@ -10,6 +10,9 @@ cargo run --release -- --scenario examples/scenarios/editor.yaml
 The [fabric isolation example](../examples/scenarios/fabric/README.md) preserves
 a complete remote-lab demo with controller checks, two NFS traffic tests,
 VNI-colored traffic, context slides, timed chapters, and a headless recording launcher.
+The [demo configuration demo](../examples/scenarios/fabric-demo/README.md)
+shows live NICo and fabric `curl | jq` queries, applied switch policy, and a
+positive → negative → positive storage test on the prepared lab.
 
 Install FFmpeg with the `libx264` encoder on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set

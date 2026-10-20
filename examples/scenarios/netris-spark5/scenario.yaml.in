@@ -1,0 +1,394 @@
+# Build with build.py. The output directory contains runnable YAML and guest scripts.
+version: 1
+name: spark5-nico-netris-configuration
+source: source.yaml
+presentation:
+  viewport: [2560, 1440]
+  fullscreen: true
+  scale: 1.5
+  bottom_height: 0.48
+  theme: dark
+  pacing: ${pacing}
+  start_paused: ${paused}
+recording:
+  enabled: ${recording}
+  auto_start: false
+  capture_fps: 60
+  fps: 30
+  output: recordings
+defaults:
+  timeout: 2m
+  terminal_clear: true
+
+steps:
+  # All preparation is read-only. Workload files and mounts are created per test.
+  - id: open-nico
+    terminal.open:
+      resource: {kind: vm, name: nico-netris-demo-nico}
+      as: nico
+  - terminal.run: {terminal: nico, command: stty -echo}
+  - terminal.send: {terminal: nico, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: nico-cli-tools
+    terminal.run:
+      terminal: nico
+      command: 'for tool in bash curl jq; do command -v "$$tool" || { printf "Install %s in this controller\n" "$$tool"; exit 1; }; done'
+  - id: open-netris
+    terminal.open:
+      resource: {kind: vm, name: nico-netris-demo-netris}
+      as: netris
+  - terminal.run: {terminal: netris, command: stty -echo}
+  - terminal.send: {terminal: netris, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: netris-cli-tools
+    terminal.run:
+      terminal: netris
+      command: 'for tool in bash curl jq; do command -v "$$tool" || { printf "Install %s in this controller\n" "$$tool"; exit 1; }; done'
+  - id: open-tor2
+    terminal.open:
+      resource: {kind: vm, name: nico-netris-demo-tor2}
+      as: fabric
+  - terminal.run: {terminal: fabric, command: stty -echo}
+  - terminal.send: {terminal: fabric, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: open-storage
+    terminal.open:
+      resource: {kind: vm, name: ${storage_vm}}
+      as: storage
+  - terminal.run: {terminal: storage, command: stty -echo}
+  - terminal.send: {terminal: storage, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: open-host1
+    terminal.open:
+      resource: {kind: vm, name: nico-netris-demo-host-1}
+      as: host1
+  - terminal.run: {terminal: host1, command: stty -echo}
+  - terminal.send: {terminal: host1, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: open-host2
+    terminal.open:
+      resource: {kind: vm, name: nico-netris-demo-host-2}
+      as: host2
+  - terminal.run: {terminal: host2, command: stty -echo}
+  - terminal.send: {terminal: host2, text: "PS1='> '; PS2=''; PROMPT_COMMAND='';\r"}
+  - id: no-legacy-readers
+    terminal.run:
+      terminal: host1
+      file: scripts/inspect.py
+      interpreter: [sudo, python3, -c]
+  - id: verify-nico
+    timeout: 4m
+    terminal.run:
+      terminal: nico
+      file: scripts/nico.py
+      interpreter: [sudo, python3, -c]
+  - id: verify-netris
+    timeout: 4m
+    terminal.run:
+      terminal: netris
+      file: scripts/netris.py
+      interpreter: [sudo, python3, -c]
+  - id: verify-fabric
+    terminal.run:
+      terminal: fabric
+      file: scripts/fabric.py
+      interpreter: [sudo, python3, -c]
+  - id: verify-storage
+    terminal.run:
+      terminal: storage
+      file: scripts/storage.py
+      interpreter: [sudo, python3, -c]
+  - id: capture-ready
+    network.capture.start: {as: traffic}
+  - view.deselect: {}
+  - view.fit: {}
+  - panel.maximize: topology
+  - screenshot: 00-topology-ready.png
+  - slide:
+      title: NICo + Netris
+      body: |
+        Compute. Storage. Two isolated VPCs.
+
+        NICo     Hosts, DPUs, tenant prefixes
+        Netris   Storage membership
+        EVPN     Matching VNIs, separate route targets
+
+        Configuration → Access → Isolation → Recheck
+  - recording.start: {}
+  - hold: 6s
+  - chapter:
+      title: Two VPCs, one fabric
+      subtitle: "Host 1 · VNI ${vni1}     Host 2 · VNI ${vni2}"
+  - hold: 4s
+
+  # bash -v displays each actual curl/jq pipeline before executing it.
+  - chapter:
+      title: 1 · NICo API
+      subtitle: GET /vpc · VNI · Readiness
+  - panel.restore: {}
+  - view.select:
+      resources:
+        - {kind: vm, name: nico-netris-demo-nico}
+        - {kind: vm, name: nico-netris-demo-host-1}
+        - {kind: vm, name: nico-netris-demo-host-2}
+        - {kind: vm, name: nico-netris-demo-dpu-1}
+        - {kind: vm, name: nico-netris-demo-dpu-2}
+        - {kind: device, name: mlx5nic-1}
+        - {kind: device, name: mlx5nic-2}
+      others: dim
+  - view.fit: {}
+  - panel.maximize: terminal
+  - id: show-nico-vpc-api
+    timeout: 4m
+    terminal.run:
+      terminal: nico
+      file: scripts/nico-vpcs.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: nico, contains: NICo VPC API   PASS, source: command}
+  - hold: 8s
+  - screenshot: 01a-nico-vpc-api.png
+  - chapter: {title: NICo instances, subtitle: GET /instance · VPC assignment · Readiness}
+  - id: show-nico-instance-api
+    timeout: 4m
+    terminal.run:
+      terminal: nico
+      file: scripts/nico-instances.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: nico, contains: NICo instance API   PASS, source: command}
+  - hold: 7s
+  - screenshot: 01b-nico-instance-api.png
+  - chapter: {title: NICo tenant prefixes, subtitle: GET /vpc-prefix · Address pools}
+  - id: show-nico-prefix-api
+    timeout: 4m
+    terminal.run:
+      terminal: nico
+      file: scripts/nico-prefixes.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: nico, contains: NICo prefix API   PASS, source: command}
+  - hold: 7s
+  - screenshot: 01c-nico-prefix-api.png
+
+  - chapter:
+      title: 2 · Netris API
+      subtitle: GET /api/v2/vpc · Matching VNIs
+  - view.select:
+      resources:
+        - {kind: vm, name: nico-netris-demo-netris}
+        - {kind: vm, name: nico-netris-demo-tor2}
+        - {kind: vm, name: ${storage_vm}}
+        - {kind: network, name: ${storage_network}}
+      others: dim
+  - view.fit: {}
+  - panel.maximize: terminal
+  - id: show-netris-vpc-api
+    timeout: 4m
+    terminal.run:
+      terminal: netris
+      file: scripts/netris-vpcs.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: netris, contains: Netris VPC API   PASS, source: command}
+  - hold: 8s
+  - screenshot: 02a-netris-vpc-api.png
+  - chapter: {title: Netris Server Clusters, subtitle: GET /api/v2/server-cluster · Storage membership}
+  - id: show-netris-cluster-api
+    timeout: 4m
+    terminal.run:
+      terminal: netris
+      file: scripts/netris-clusters.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: netris, contains: Netris Server Cluster API   PASS, source: command}
+  - hold: 9s
+  - screenshot: 02b-netris-cluster-api.png
+
+  - chapter:
+      title: 3 · Applied fabric policy
+      subtitle: ToR 2 · Per-VPC route-target imports and exports
+  - panel.restore: {}
+  - id: show-applied-policy
+    terminal.run:
+      terminal: fabric
+      file: scripts/fabric.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: fabric, contains: Route-target isolation   PASS, source: command}
+  - hold: 7s
+  - screenshot: 03-applied-policy.png
+  - chapter:
+      title: ${storage_label}
+      subtitle: NFS · Client permissions · MTU
+  - id: show-storage-export
+    terminal.run:
+      terminal: storage
+      file: scripts/storage.py
+      interpreter: [sudo, python3, -c]
+  - terminal.expect: {terminal: storage, contains: Storage configuration   PASS, source: command}
+  - hold: 5s
+  - screenshot: 04-storage-export.png
+
+  - slide:
+      title: Test the configuration
+      body: |
+        Target   ${server}:/srv/nfs/vpc
+
+        Host 1 · VNI ${vni1}     Read
+        Host 2 · VNI ${vni2}     Attempt connection and mount
+        Host 1 · VNI ${vni1}     Read again
+  - hold: 5s
+  - id: prepare-read
+    terminal.run:
+      terminal: host1
+      file: scripts/allow.py
+      interpreter: [sudo, python3, -c]
+      wait: false
+  - terminal.expect: {terminal: host1, contains: Traffic       READY, source: command}
+  - network.show:
+      capture: traffic
+      color_by: vni
+      filter: {vni: [${vni1}], protocol: TCP, search: "${server} ${host1}", include_related: true}
+  - id: focus-host1-path
+    view.select:
+      resources: &host1_path
+        - {kind: vm, name: nico-netris-demo-host-1}
+        - {kind: vm, name: nico-netris-demo-dpu-1}
+        - {kind: device, name: mlx5nic-1}
+        - {kind: vm, name: nico-netris-demo-tor1}
+        - {kind: vm, name: nico-netris-demo-tor2}
+        - {kind: vm, name: ${storage_vm}}
+        - {kind: network, name: dpu1-a}
+        - {kind: network, name: dpu1-b}
+        - {kind: network, name: tor-link}
+        - {kind: network, name: ${storage_network}}
+      others: hide
+  - view.fit: {}
+  - panel.maximize: topology
+  - network.snapshot: {capture: traffic, name: before-read}
+  - chapter:
+      title: 4 · Same-VPC reads
+      subtitle: "Host 1 → DPU 1 → ToR 1 → ToR 2 → ${server}"
+  - terminal.send: {terminal: host1, text: "start\r", focus: false}
+  - terminal.expect: {terminal: host1, contains: Read stream   RUNNING, source: command}
+  - id: read-packets
+    timeout: 20s
+    network.expect:
+      capture: traffic
+      since: before-read
+      vni: ${vni1}
+      source_ip: ${server}
+      destination_ip: ${host1}
+      min_packets: 100
+  - hold: 8s
+  - screenshot: 05-same-vpc-traffic.png
+  - terminal.wait: host1
+  - terminal.expect: {terminal: host1, contains: NFS reads     PASS, source: command}
+  - terminal.expect: {terminal: host1, contains: Demo mount    REMOVED, source: command}
+  - network.snapshot: {capture: traffic, name: read-complete}
+  - panel.restore: {}
+  - terminal.send: {terminal: host1, text: ""}
+  - chapter: {title: "Same-VPC reads · PASS", subtitle: "Host 1 · VNI ${vni1}"}
+  - hold: 5s
+  - screenshot: 06-read-pass.png
+
+  - slide:
+      title: Cross the VPC boundary
+      body: |
+        Host 2 · VNI ${vni2}
+        Storage · VNI ${vni1}
+
+        Same destination. Different VPC.
+  - hold: 4s
+  - id: prepare-denial
+    terminal.run:
+      terminal: host2
+      file: scripts/deny.py
+      interpreter: [sudo, python3, -c]
+      wait: false
+  - terminal.expect: {terminal: host2, contains: Traffic       READY, source: command}
+  - network.show:
+      capture: traffic
+      color_by: vni
+      filter: {vni: [${vni1}, ${vni2}], protocol: TCP, search: "${server} ${host2}", include_related: true}
+  - id: focus-host2-path
+    view.select:
+      resources:
+        - {kind: vm, name: nico-netris-demo-host-2}
+        - {kind: vm, name: nico-netris-demo-dpu-2}
+        - {kind: device, name: mlx5nic-2}
+        - {kind: vm, name: nico-netris-demo-tor1}
+        - {kind: vm, name: nico-netris-demo-tor2}
+        - {kind: vm, name: ${storage_vm}}
+        - {kind: network, name: dpu2-a}
+        - {kind: network, name: dpu2-b}
+        - {kind: network, name: tor-link}
+        - {kind: network, name: ${storage_network}}
+      others: hide
+  - view.fit: {}
+  - panel.maximize: topology
+  - network.snapshot: {capture: traffic, name: before-denial}
+  - chapter:
+      title: 5 · Cross-VPC attempts
+      subtitle: "Host 2 → DPU 2 → ToR 1 → ToR 2 → ${server}"
+  - terminal.send: {terminal: host2, text: "start\r", focus: false}
+  - terminal.expect: {terminal: host2, contains: NFS requests  RUNNING, source: command}
+  - id: denied-request-packets
+    timeout: 20s
+    network.expect:
+      capture: traffic
+      since: before-denial
+      network: tor-link
+      vni: ${vni2}
+      source_ip: ${host2}
+      destination_ip: ${server}
+      destination_port: 2049
+      min_packets: 100
+  - hold: 8s
+  - screenshot: 07-cross-vpc-traffic.png
+  - terminal.wait: host2
+  - terminal.expect: {terminal: host2, contains: Cross-VPC isolation   PASS, source: command}
+  - terminal.expect: {terminal: host2, contains: Demo mount    REMOVED, source: command}
+  - network.snapshot: {capture: traffic, name: denial-complete}
+  - panel.restore: {}
+  - terminal.send: {terminal: host2, text: ""}
+  - chapter: {title: "Cross-VPC access · BLOCKED", subtitle: TCP 2049 · NFS mount}
+  - hold: 5s
+  - screenshot: 08-isolation-pass.png
+
+  # A fresh positive probe after denial rules out a storage outage.
+  - chapter: {title: 6 · Recheck storage access, subtitle: "Host 1 · VNI ${vni1}"}
+  - id: prepare-recheck
+    terminal.run:
+      terminal: host1
+      file: scripts/recheck.py
+      interpreter: [sudo, python3, -c]
+      wait: false
+  - terminal.expect: {terminal: host1, contains: Traffic       READY, source: command}
+  - view.select: {resources: *host1_path, others: hide}
+  - view.fit: {}
+  - network.show:
+      capture: traffic
+      color_by: vni
+      filter: {vni: [${vni1}], protocol: TCP, search: "${server} ${host1}", include_related: true}
+  - network.snapshot: {capture: traffic, name: before-recheck}
+  - terminal.send: {terminal: host1, text: "start\r"}
+  - terminal.wait: host1
+  - terminal.expect: {terminal: host1, contains: NFS reads     PASS, source: command}
+  - terminal.expect: {terminal: host1, contains: Demo mount    REMOVED, source: command}
+  - id: recheck-packets
+    timeout: 20s
+    network.expect:
+      capture: traffic
+      since: before-recheck
+      vni: ${vni1}
+      source_ip: ${server}
+      destination_ip: ${host1}
+      min_packets: 1
+  - chapter: {title: "Storage recheck · PASS", subtitle: Fresh mount · Fresh file · Direct reads}
+  - hold: 5s
+  - screenshot: 09-recheck-pass.png
+  - network.capture.stop: traffic
+  - view.deselect: {}
+  - view.fit: {}
+  - panel.maximize: topology
+  - slide:
+      title: Configuration verified
+      body: |
+        NICo + Netris     Matching VNIs
+        ToR 2            Separate route targets
+
+        Same-VPC reads   PASS
+        Cross-VPC access BLOCKED
+        Storage recheck  PASS
+  - hold: 6s

@@ -10,6 +10,9 @@ cargo run --release -- --scenario examples/scenarios/editor.yaml
 The [Netris isolation example](../examples/scenarios/netris/README.md) preserves
 a complete remote-lab demo with controller checks, two NFS traffic tests,
 VNI-colored traffic, context slides, timed chapters, and a headless recording launcher.
+The [Spark5 configuration demo](../examples/scenarios/netris-spark5/README.md)
+shows live NICo and Netris `curl | jq` queries, applied switch policy, and a
+positive → negative → positive storage test on the prepared lab.
 
 Install FFmpeg with the `libx264` encoder on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set

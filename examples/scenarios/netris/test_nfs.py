@@ -1,7 +1,6 @@
-"""Local control-flow checks. No network, mount, or guest operations run."""
+"""Local lifecycle checks. No guest, mount, or network operations run."""
 from contextlib import ExitStack, redirect_stdout
 import io
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -13,52 +12,42 @@ import nfs
 
 
 class NfsLifecycleTests(unittest.TestCase):
-    def run_probe(self, expect, errors=(), cleanup_error=False, source='10.123.0.9'):
+    def run_probe(self, expect, cleanup_error=False, stream_error=False):
         events = []
         output = io.StringIO()
-        mounted = False
-        errors = iter(errors)
+        is_mounted = False
 
-        def connect(*args, **kwargs):
-            events.append('connect')
-            error = next(errors, None)
-            if error:
-                raise error
-            class Connection:
-                def __enter__(self): return self
-                def __exit__(self, *args): pass
-            return Connection()
-
-        def command(args, **kwargs):
-            nonlocal mounted
-            events.append(args[0])
-            code, stderr = 0, ''
-            if args[0] == 'mount':
-                mounted = expect == 'allow'
-                if not mounted:
-                    code, stderr = 1, 'No route to host'
-            elif args[0] == 'mountpoint':
-                code = 0 if mounted else 32
-            elif args[0] == 'umount':
+        def command(argv, **kwargs):
+            nonlocal is_mounted
+            events.append(argv[0])
+            if argv[0] == 'mount':
+                if expect == 'deny':
+                    raise subprocess.CalledProcessError(1, argv, stderr=b'No route to host')
+                is_mounted = True
+            if argv[0] == 'umount':
                 if cleanup_error:
-                    raise subprocess.CalledProcessError(1, args)
-                mounted = False
-            return subprocess.CompletedProcess(args, code, '', stderr)
+                    raise subprocess.CalledProcessError(1, argv)
+                is_mounted = False
+            return ''
+
+        def stream(*args):
+            events.append('readers')
+            if stream_error:
+                raise RuntimeError('dd failed')
 
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             mount = Path(directory) / 'mount'
             mount.mkdir()
             stack.enter_context(patch.object(sys, 'argv', [
                 'nfs.py', expect, '--host', '1', '--server', '198.18.250.20',
-                '--cidr', '10.123.0.8/29', '--source', '10.123.0.9',
-                '--attempts', '4' if expect == 'deny' else '1']))
-            stack.enter_context(patch.object(nfs.subprocess, 'check_output', side_effect=[
-                json.dumps([{'prefsrc': source, 'gateway': '10.123.0.8', 'dev': 'eth0'}]),
-                json.dumps([{'ifname': 'lo'}, {'ifname': 'eth0'}])]))
-            stack.enter_context(patch.object(nfs.subprocess, 'run', side_effect=command))
-            stack.enter_context(patch.object(nfs.socket, 'create_connection', side_effect=connect))
+                '--cidr', '10.123.0.8/29', '--source', '10.123.0.9']))
+            stack.enter_context(patch.object(nfs.signal, 'signal'))
+            stack.enter_context(patch.object(nfs, 'validate_route', return_value=('10.123.0.9', '10.123.0.8')))
+            stack.enter_context(patch.object(nfs, 'command', side_effect=command))
+            stack.enter_context(patch.object(nfs, 'mounted', side_effect=lambda _: is_mounted))
+            stack.enter_context(patch.object(nfs, 'read_stream', side_effect=stream))
+            stack.enter_context(patch.object(nfs, 'connection_burst'))
             stack.enter_context(patch.object(nfs.tempfile, 'mkdtemp', return_value=str(mount)))
-            stack.enter_context(patch.object(nfs.time, 'sleep'))
             stack.enter_context(redirect_stdout(output))
             try:
                 nfs.main()
@@ -67,10 +56,11 @@ class NfsLifecycleTests(unittest.TestCase):
             self.assertFalse(mount.exists())
         return events, output.getvalue(), None
 
-    def test_completion_requires_child_exit_and_unmount(self):
+    def test_completion_requires_reader_exit_and_unmount(self):
         events, output, error = self.run_probe('allow')
         self.assertIsNone(error)
-        self.assertLess(events.index('python3'), events.index('umount'))
+        self.assertLess(events.index('readers'), events.index('rm'))
+        self.assertLess(events.index('rm'), events.index('umount'))
         self.assertIn('Demo I/O      STOPPED', output)
         self.assertIn('Demo mount    REMOVED', output)
         _, output, error = self.run_probe('allow', cleanup_error=True)
@@ -78,21 +68,50 @@ class NfsLifecycleTests(unittest.TestCase):
         self.assertNotIn('STOPPED', output)
         self.assertNotIn('REMOVED', output)
 
-    def test_deny_retries_are_bounded_and_every_attempt_must_fail(self):
-        events, output, error = self.run_probe('deny', errors=[TimeoutError()] * 4)
-        self.assertIsNone(error)
-        self.assertEqual(events.count('connect'), 4)
-        self.assertIn('NFS TCP attempt 4/4   BLOCKED', output)
-        self.assertIn('Cross-VPC isolation   PASS', output)
-        for errors in [[TimeoutError(), None], [ConnectionRefusedError()]]:
-            _, output, error = self.run_probe('deny', errors=errors)
-            self.assertIsInstance(error, RuntimeError)
-            self.assertNotIn('isolation   PASS', output)
-
-    def test_filter_source_must_match_actual_route(self):
-        events, _, error = self.run_probe('allow', source='10.123.0.10')
+    def test_failed_reader_still_cleans_its_file_and_mount(self):
+        events, output, error = self.run_probe('allow', stream_error=True)
         self.assertIsInstance(error, RuntimeError)
-        self.assertNotIn('connect', events)
+        self.assertIn('rm', events)
+        self.assertIn('umount', events)
+        self.assertNotIn('PASS', output)
+
+    def test_burst_requires_every_connection_to_be_network_blocked(self):
+        with redirect_stdout(io.StringIO()), patch.object(nfs.socket, 'create_connection', side_effect=TimeoutError()) as connect:
+            result = nfs.connection_burst('192.0.2.2', '192.0.2.1', 0.05, 4)
+        self.assertEqual(result, {'attempts': 4, 'blocked': 4, 'connected': 0})
+        self.assertEqual(connect.call_count, 4)
+        for error in (ConnectionRefusedError(), None):
+            with redirect_stdout(io.StringIO()), patch.object(nfs.socket, 'create_connection', side_effect=error):
+                with self.assertRaisesRegex(RuntimeError, 'did not prove isolation'):
+                    nfs.connection_burst('192.0.2.2', '192.0.2.1', 0.05, 4)
+
+    def test_mount_cleanup_precedes_isolation_pass(self):
+        _, output, error = self.run_probe('deny')
+        self.assertIsNone(error)
+        self.assertLess(output.index('Demo mount    REMOVED'), output.index('Cross-VPC isolation   PASS'))
+
+    def test_timed_out_command_is_reaped(self):
+        children = []
+        popen = subprocess.Popen
+        def spawn(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+        with patch.object(nfs.subprocess, 'Popen', side_effect=spawn):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                nfs.command([sys.executable, '-c', 'import time; time.sleep(30)'], timeout=0.1)
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
+
+    def test_dd_creates_exclusive_file_and_reads_with_direct_io(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(nfs, 'TENANT', {}), redirect_stdout(io.StringIO()):
+            target = Path(directory) / 'data'
+            nfs.create_file(target, 16)
+            self.assertEqual(target.stat().st_size, 16 * 1024**2)
+            with self.assertRaises(subprocess.CalledProcessError):
+                nfs.create_file(target, 16)
+            total = nfs.read_stream(target, 0.15, 2, 16)
+            self.assertGreaterEqual(total, 32 * 1024**2)
 
 
 if __name__ == '__main__':

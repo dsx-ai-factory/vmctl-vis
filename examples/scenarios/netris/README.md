@@ -2,8 +2,9 @@
 
 A paced recording against the retained lab on `dt-admin@100.87.147.58`.
 It reuses the working allocations, reads both controllers, and proves storage
-access with an allow / block / allow sequence. It does not provision or release
-instances, change VPC membership, or disturb existing NFS mounts.
+access with two tests: a sustained read stream and a blocked connection burst.
+It does not provision or release instances, change VPC membership, or disturb
+existing NFS mounts.
 
 ## Story
 
@@ -15,28 +16,37 @@ narrated as provisioning calls. The retained lab has one NICo tenant account and
 two VPCs; the demonstration establishes data-plane VPC isolation, not independent
 customer authorization. Its DPUs and switches are virtual lab resources.
 
-| Phase | Visible evidence | Reading pause |
+| Phase | Visible evidence | Duration |
 | --- | --- | --- |
-| Two VPCs | Host 1 / VNI 3, Host 2 / VNI 8, storage-2 | 4 seconds |
-| Allocations | Both NICo instances Ready; Netris storage membership | 4 seconds per controller |
-| Same-VPC access | Fresh NFS mount, VNI-colored traffic during IO, readback checksum | 7 seconds traffic; 6 seconds result |
-| Cross-VPC access | Host 2 gateway reachable, NFS TCP and mount blocked | 6 seconds |
-| Availability recheck | Host 1 succeeds again against the same server | 8 seconds |
+| Full graph | Entire topology; Host 1 / VNI 3, Host 2 / VNI 8, storage-2 | 2 seconds |
+| Same-VPC reads | Three parallel `dd` readers; storage-2 → Host 1 | 20 seconds traffic; 4 seconds result |
+| Cross-VPC burst | 128 parallel NFS connection attempts; no successful connections or mount | 20 seconds traffic; mount check; 6 seconds result |
+
+Controller checks, terminal setup, gateway checks, the fresh mount, test-file
+creation, and capture readiness finish before `recording.start`. Both traffic
+commands wait for an explicit scenario `terminal.send` to start. A screenshot
+barrier ensures the entire graph has rendered before the first video frame.
+The start inputs use `focus: false`, keeping the graph maximized during traffic.
+There is no third test or on-camera provisioning/setup sequence.
 
 FFmpeg composites chapter labels above the app in the video; the app UI and
-screenshots stay unannotated. Scenario YAML supplies every label and cue. Holds show their
-remaining seconds in the playback bar. Traffic scenes clear node selection,
-color by VNI, and include related untagged flows. A packet assertion requires
-observed VNI 3 NFS traffic; related traffic alone cannot satisfy it.
-The cross-VPC scene selects both VNIs (`vni: [3, 8]`), so the view does not
-hide the storage-side VNI. The terminal's TCP and mount results establish
-blocked access; an absence of animated packets does not establish it.
-Each scene also searches for both its compute IP and storage IP, keeping
-unrelated connections out of the comparison. Test 2 makes four bounded TCP
-attempts while its path is maximized. A packet assertion requires an observed
-Host 2 → storage-2 packet with VNI 8 on `tor-link`. The visualization follows
-observed attachments; it does not infer a firewall rule or animate a drop.
-Named `network.snapshot` steps retain the unfiltered evidence around test 2.
+screenshots stay unannotated. Scenario YAML supplies every label and cue. Holds
+show their remaining seconds in the playback bar. Subtitles list the request
+path in order: Host → DPU → ToR 1 → ToR 2 → Storage 2. The blocked result ends
+with “Storage 2 not reached.” Both traffic scenes maximize
+Topology, fit the entire graph, clear node selection, color by VNI, and include
+related untagged flows. Packet assertions require observed tagged packets:
+VNI 3 responses from storage-2 to Host 1, and VNI 8 requests from Host 2 on
+`tor-link`. Related traffic alone cannot satisfy those assertions.
+
+The cross-VPC scene selects both VNIs (`vni: [3, 8]`) and each scene filters by
+both endpoint IPs. The terminal's TCP and mount results establish blocked access;
+an absence of animated packets alone does not. A blocked TCP handshake cannot
+issue NFS file-read requests. Test 2 therefore generates real connection attempts
+to the NFS port, at up to 256 new connections per second, for a bounded window.
+The visualization shows observed attachments without inferring a firewall rule
+or inventing a drop animation. Named `network.snapshot` steps retain the
+unfiltered evidence before, during, and after the tests.
 
 The live assignments intentionally preserve the lab's prior storage swap:
 
@@ -47,26 +57,29 @@ The live assignments intentionally preserve the lab's prior storage swap:
 
 The recorded negative test is Host 2 → `198.18.250.20`. A healthy own-gateway
 probe is required first. Connection refusal, authentication failure, or a generic
-mount error cannot pass as network isolation. Both positive tests use a new mount
-and a unique file, perform IO as UID 1000 on the root-squashed export, and remove
-only that file and mount. Existing workloads and mounts are left running.
-The traffic chapter runs a bounded 16-cycle write/fsync/read command asynchronously
-through the scenario terminal, so the framed topology shows traffic while IO is
-still running. The scenario waits for its exit and cleanup before continuing.
-It checks `Demo I/O STOPPED` and `Demo mount REMOVED` before starting test 2.
+mount error cannot pass as network isolation. Test 1 creates a unique 512 MiB
+file and runs three parallel `dd if=... of=/dev/null bs=1M iflag=direct` loops.
+Direct I/O avoids satisfying repeated reads from the client's page cache; the
+terminal reports completed GiB and throughput. File creation and reads run as
+UID 1000 on the root-squashed export. Each workload has a time limit, owns its
+children, and reaps them before removing its own file and mount. Existing
+workloads and mounts are left running.
+
+The scenario waits for Test 1's successful exit, `Demo I/O STOPPED`, and
+`Demo mount REMOVED` before starting Test 2. It removes only its unique file
+and mount. Connection attempts are bounded to 128 concurrent sockets, at most
+two new attempts per worker per second, with one-second connection timeouts.
 `inspect.py` provides read-only process, mount, and socket diagnostics through
 a scenario terminal. Preparation fails if the old `netris-dd-three-*` reader
 workload is present; the scenario never stops an unrelated workload.
 
 ## Build and run
 
-The demo runs entirely through scenario actions. It opens the four terminals
-and confirms echo settings before `recording.start`; these preparation steps
-remain in the event log. Controller reads and all isolation tests run on camera. There is no SSH command runner,
-guest helper installation, preparatory API workflow, or external traffic
-process. Every controller read, gateway check, NFS operation, capture, and
-assertion is a recorded scenario step. `terminal.run.file` sends the checked-in
-Python code through the real guest terminal; scripts are retained with the run.
+The demo runs entirely through scenario actions. Preparation remains in the
+event log and terminal transcripts even though it precedes recording. Every
+controller read, gateway check, NFS operation, capture, workload start, and
+assertion is a scenario step. `terminal.run.file` sends the checked-in Python
+code through the real guest terminal; scripts are retained with the run.
 The Netris script reads its existing bootstrap credentials, and the NICo script
 reads its installed Keycloak realm. Neither prints authentication material.
 
@@ -105,21 +118,21 @@ python3 examples/scenarios/netris/run.py \
 
 Use `check.yaml` for a live rehearsal without video or timed holds. Use `live.yaml`
 with `--interactive` to start paused on the desktop for a presenter. **Break**, **Next**, and **Continue** remain
-available. Add `"break": true` to a step for a presenter checkpoint. Timed holds,
-controller waits, and NFS timeouts remain in the raw recording.
+available. Add `"break": true` to a step for a presenter checkpoint. Timed holds
+and on-camera workload and mount waits remain in the raw recording.
 The scenario runs fullscreen at 2560×1440 with UI scale 1.5. It captures the
 private display continuously at 60 FPS and downsamples the final video to 30 FPS.
 The app uses Mesa CPU rendering on the virtual display, avoiding slow GPU
 presentation copies. Actual capture and rendering rates are retained in the report. Both sidebars stay closed;
-the terminal uses 42% of the workspace. Traffic scenes center and fit the specified compute, DPU, switch, and storage
-nodes in the maximized topology, with resource selection cleared.
+the terminal uses 42% of the workspace when showing results. Traffic scenes
+center and fit the entire graph in the maximized topology.
 Each terminal waits for a tracked `stty -echo` command before receiving scripts.
 `defaults.terminal_clear: true` clears before every command, including Python
 scripts. All framing, panel changes, commands, and pauses are scenario actions.
 
 The runner uses `--scenario-backend-source` to identify the remote stack while
 retaining a local source snapshot. This requires the scenario-tooling change
-included with this demo; the recorded run used backend release `bab0533`.
+included with this demo; the retained lab runs backend release `bab0533`.
 The defaults select `http://100.87.147.58:8787` and the retained lab's exact
 manifest path. Both can be overridden through the runner arguments.
 
@@ -132,12 +145,9 @@ before changing that mapping.
 
 ## Suggested narration
 
-1. “Two existing VPCs: Host 1 in VNI 3 and Host 2 in VNI 8. We will test access
-   to the same NFS server from both.”
-2. “NICo reports both compute instances Ready. Netris has storage-2 in VNI 3.”
-3. “Host 1 creates a fresh mount, writes and flushes data, and verifies its
-   checksum. These are live NFS flows, colored by VNI, with related traffic.”
-4. “Host 2 reaches its own DPU gateway, but both the NFS connection and mount
-   are blocked across the VPC boundary.”
-5. “Host 1 succeeds again against that same storage server. The server remains
-   available while cross-VPC access is blocked.”
+1. “Host 1 and Storage 2 share VNI 3. Host 2 is in VNI 8.”
+2. “Host 1 reads Storage 2. Three parallel dd readers continuously pull data.
+   Direct I/O keeps these reads on the network. Watch the returning data stream.”
+3. “All readers have stopped and their temporary mount is gone.”
+4. “Host 2 attempts to read Storage 2. Its connection attempts enter the fabric
+   but do not reach Storage 2. No connection or mount succeeds.”

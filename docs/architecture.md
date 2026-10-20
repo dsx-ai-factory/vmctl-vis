@@ -171,6 +171,15 @@ NICs to one network remain distinct. Network headers and borders select the
 existing network resource; the band's interior remains available for panning.
 External networks have a second outline and an explicit external label.
 
+Power and device bindings form resource groups. For two machines sharing one
+or two devices, the device with the most bindings sits between the machines;
+other devices and power-only controllers sit below. Same-row device bindings
+use separate, straight side ports, keeping the main traffic path clear of BMC
+cards. Larger groups put devices before power-only controllers and reserve
+space for their cable fans. Obstructed management NICs use the outside of the
+group. Device routes use distinct ports and tracks, avoid intervening cards
+after dragging, and are shared by cable drawing, traffic animation, and exports.
+
 Network focus projects the same topology into an enclosing rectangle containing
 only member VMs and labeled NIC ports. Each port retains its edge identity and
 can select or focus its network, including other networks. Container bounds

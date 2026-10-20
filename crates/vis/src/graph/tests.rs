@@ -1627,22 +1627,21 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
         let controller = positions[&format!("vm:{host}-control")];
         assert_eq!(p.x, controller.x);
         assert!(p.y < controller.y);
-        let distance = p.distance(controller);
         for device in t
             .edges
             .iter()
             .filter(|e| e.kind == EdgeKind::Device && e.from == format!("vm:{host}"))
         {
             assert!(
-                distance < p.distance(positions[&device.to]),
-                "power target must be closest"
+                positions[&device.to].y < controller.y,
+                "device traffic must stay above the power controller"
             );
         }
     }
     let one = positions["vm:one"];
     let two = positions["vm:two"];
     assert_eq!(one.y, two.y);
-    assert_eq!((one.x - two.x).abs(), layout::COLUMN);
+    assert_eq!((one.x - two.x).abs(), 2.0 * layout::COLUMN);
     let shared = positions["device:shared"];
     assert!(shared.x >= one.x.min(two.x) && shared.x <= one.x.max(two.x));
     assert!(shared.y - one.y <= 2.0 * 170.0);
@@ -1926,7 +1925,7 @@ fn dragging_rack_header_moves_its_members_without_panning() {
 }
 
 #[test]
-fn nico_rack_groups_use_at_least_half_their_area_for_resources() {
+fn nico_racks_put_shared_devices_inline_with_machines_and_management_below() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
@@ -1940,23 +1939,145 @@ fn nico_rack_groups_use_at_least_half_their_area_for_resources() {
     assert_eq!(scene.groups.len(), 2);
     assert_rack_boxes(&scene);
     for group in &scene.groups {
-        let occupied: f32 = group.members.iter().map(|id| scene.cards[id].area()).sum();
-        assert!(
-            occupied / group.bounds.area() >= 0.5,
-            "{} has too much empty space",
-            group.label
-        );
-        assert!(group.bounds.height() < 420.0);
+        assert!(group.bounds.height() <= 300.0);
+        assert!(group.bounds.width() <= 3.0 * layout::COLUMN);
     }
     for index in [1, 2] {
         let host = scene.cards[&format!("vm:nico-local-dpf-host-{index}")];
         let dpu = scene.cards[&format!("vm:nico-local-dpf-dpu-{index}")];
         assert_eq!(host.top(), dpu.top());
+        let device = scene.cards[&format!("device:mlx5nic-{index}")];
+        assert_eq!(device.top(), host.top());
+        assert!(dpu.right() < device.left());
+        assert!(device.right() < host.left());
+        for edge in t
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Device && e.to == format!("device:mlx5nic-{index}"))
+        {
+            let path = scene.attachment_path(&t, edge).unwrap();
+            assert_eq!(path.len(), 2, "the main traffic path must have no elbows");
+            assert_eq!(path[0].y, path[1].y);
+        }
         for name in ["host", "dpu"] {
             let target = scene.cards[&format!("vm:nico-local-dpf-{name}-{index}")];
             let bmc = scene.cards[&format!("vm:nico-local-dpf-{name}-bmc-{index}")];
             assert_eq!(target.center().x, bmc.center().x);
-            assert!(bmc.top() - target.bottom() <= 44.0);
+            assert!(bmc.top() > device.bottom());
+        }
+    }
+}
+
+#[test]
+fn device_routes_avoid_cards_after_dragging_to_another_row() {
+    let t = grouped_topology();
+    let mut g = Graph::default();
+    g.sync(&t, &t.nic_counts());
+    let right = g.positions.values().map(|p| p.x).fold(0.0, f32::max) + 2.0 * layout::COLUMN;
+    for y in [-128.0, 0.0, 240.0] {
+        g.positions.insert("device:shared".into(), pos2(right, y));
+        let scene = g.scene(&t, &t.nic_counts());
+        for edge in t
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Device && e.to == "device:shared")
+        {
+            let path = scene.attachment_path(&t, edge).unwrap();
+            assert!(scene.cards[&edge.from].contains(path[0]));
+            assert!(scene.cards[&edge.to].contains(*path.last().unwrap()));
+            for pair in path.windows(2) {
+                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                for (id, card) in &scene.cards {
+                    if id != &edge.from && id != &edge.to {
+                        assert!(
+                            !card.intersects(Rect::from_two_pos(pair[0], pair[1])),
+                            "{} crosses {id} after dragging: {path:?}",
+                            edge.id
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn device_traffic_has_clear_separate_routes_in_both_network_layouts() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "nico.yaml",
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
+        )
+        .unwrap(),
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
+        let paths: Vec<_> = t
+            .edges
+            .iter()
+            .filter_map(|e| {
+                if e.kind == EdgeKind::Nic {
+                    scene.nic_path(e).map(|p| (e, p.to_vec()))
+                } else if matches!(e.kind, EdgeKind::Device | EdgeKind::Power) {
+                    scene.attachment_path(&t, e).map(|p| (e, p))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for (edge, path) in paths.iter().filter(|(e, _)| e.kind == EdgeKind::Device) {
+            assert!(scene.cards[&edge.from].contains(path[0]));
+            assert!(scene.cards[&edge.to].contains(*path.last().unwrap()));
+            for segment in path.windows(2) {
+                assert!(segment[0].x == segment[1].x || segment[0].y == segment[1].y);
+                for (id, card) in &scene.cards {
+                    if id != &edge.from && id != &edge.to {
+                        assert!(
+                            !card
+                                .expand(8.0)
+                                .intersects(Rect::from_two_pos(segment[0], segment[1])),
+                            "{} obscured by {id}",
+                            edge.id
+                        );
+                    }
+                }
+                for (other, other_path) in &paths {
+                    if edge.id == other.id {
+                        continue;
+                    }
+                    for peer in other_path.windows(2) {
+                        let (a, b) = (
+                            Rect::from_two_pos(segment[0], segment[1]),
+                            Rect::from_two_pos(peer[0], peer[1]),
+                        );
+                        let horizontal = a.height() == 0.0
+                            && b.height() == 0.0
+                            && a.left().max(b.left()) < a.right().min(b.right())
+                            && (a.top() - b.top()).abs() < 8.0;
+                        let vertical = a.width() == 0.0
+                            && b.width() == 0.0
+                            && a.top().max(b.top()) < a.bottom().min(b.bottom())
+                            && (a.left() - b.left()).abs() < 8.0;
+                        assert!(
+                            !horizontal && !vertical,
+                            "{} merges with {}: {segment:?} / {peer:?}",
+                            edge.id,
+                            other.id
+                        );
+                    }
+                }
+            }
+        }
+        // Topology iteration order must not reshuffle the cables.
+        let mut reversed = t.clone();
+        reversed.nodes.reverse();
+        reversed.edges.reverse();
+        let reordered = g.scene(&reversed, &reversed.nic_counts());
+        for (edge, path) in paths.iter().filter(|(e, _)| e.kind == EdgeKind::Device) {
+            assert_eq!(reordered.attachment_path(&t, edge).as_ref(), Some(path));
         }
     }
 }

@@ -1,19 +1,195 @@
 #!/usr/bin/env python3
-"""Fresh NFS read/write or isolation check with tenant-route validation.
-
-Use dedicated temporary mounts; never unmount the lab's existing mounts. A
-negative result requires a healthy DPU gateway and a network-level TCP failure.
-"""
+"""Bounded NFS read streams or connection bursts, run through scenario terminals."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor, wait
 import errno
 import ipaddress
 import json
 from pathlib import Path
+import select
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import uuid
+
+TENANT = {'user': 1000, 'group': 1000, 'extra_groups': []}
+
+
+def stop_child(child):
+    if child.poll() is None:
+        child.terminate()
+        try:
+            child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait(timeout=3)
+
+
+def command(argv, *, timeout=30, tenant=False):
+    # Own and reap each child even when the scenario closes its terminal.
+    child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, **(TENANT if tenant else {}))
+    try:
+        stdout, stderr = child.communicate(timeout=timeout)
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode, argv, stdout, stderr)
+        return stdout.decode()
+    finally:
+        stop_child(child)
+
+
+def await_start():
+    print('Traffic       READY', flush=True)
+    if not select.select([sys.stdin], [], [], 180)[0] or sys.stdin.readline().strip() != 'start':
+        raise RuntimeError('Scenario did not start the traffic window')
+    # Clear preparation output when the scenario starts the on-camera workload.
+    print('\033[2J\033[H', end='', flush=True)
+
+
+def validate_route(args):
+    route = json.loads(command(['ip', '-j', 'route', 'get', args.server]))[0]
+    source = route.get('prefsrc') or route.get('src')
+    if not source or ipaddress.ip_address(source) not in ipaddress.ip_network(args.cidr) or not route.get('gateway'):
+        raise RuntimeError('Storage route does not traverse the tenant DPU')
+    if args.source and source != args.source:
+        raise RuntimeError('Storage source IP differs from the scenario traffic filter')
+    links = json.loads(command(['ip', '-j', 'link']))
+    if {link['ifname'] for link in links} != {'lo', route['dev']}:
+        raise RuntimeError('Unexpected compute interface; check the tenant data path')
+    command(['ping', '-I', source, '-c', '2', '-W', '2', route['gateway']], timeout=8)
+    return source, route['gateway']
+
+
+def read_stream(target, seconds, readers, file_mib):
+    argv = ['dd', 'if=' + str(target), 'of=/dev/null', 'bs=1M', 'iflag=direct', 'status=none']
+    print(f'dd readers    {readers} parallel · {file_mib} MiB/file · direct I/O', flush=True)
+    print(f'Read stream   RUNNING · {seconds:g}s', flush=True)
+    children = []
+    completed = 0
+    started = time.monotonic()
+    deadline = started + seconds
+    report_at = started + 4
+    try:
+        while time.monotonic() < deadline or children:
+            for child in children[:]:
+                status = child.poll()
+                if status is not None:
+                    _, stderr = child.communicate()
+                    children.remove(child)
+                    if status:
+                        raise RuntimeError('dd read failed: ' + stderr.decode(errors='replace').strip())
+                    completed += 1
+            now = time.monotonic()
+            while now < deadline and len(children) < readers:
+                children.append(subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                                 start_new_session=True, **TENANT))
+            if now >= report_at:
+                print(f'Data read     {completed * file_mib / 1024:.2f} GiB', flush=True)
+                report_at = now + 4
+            if now > deadline + 10:
+                raise RuntimeError('dd readers did not finish within the cleanup deadline')
+            time.sleep(0.05)
+        if completed < readers:
+            raise RuntimeError('No complete NFS read from every reader')
+        total = completed * file_mib * 1024 * 1024
+        print(f'Data read     {total / 1024**3:.2f} GiB · {total / 1024**2 / (time.monotonic() - started):.1f} MiB/s', flush=True)
+        print('NFS reads     PASS', flush=True)
+        return total
+    finally:
+        for child in children:
+            stop_child(child)
+            child.communicate()
+
+
+def create_file(target, file_mib):
+    command(['dd', 'if=/dev/zero', 'of=' + str(target), 'bs=1M',
+             'count=' + str(file_mib), 'conv=excl,fsync', 'status=none'],
+            timeout=60, tenant=True)
+
+
+def connection_burst(server, source, seconds, parallel):
+    # A blocked TCP handshake cannot issue an NFS READ. Keep that distinction
+    # explicit, and never count refusal/authentication errors as isolation.
+    counts = {'attempts': 0, 'blocked': 0, 'connected': 0}
+    errors = []
+    lock = threading.Lock()
+    stopped = threading.Event()
+    deadline = time.monotonic() + seconds
+
+    def worker():
+        while not stopped.is_set() and time.monotonic() < deadline:
+            started = time.monotonic()
+            with lock:
+                counts['attempts'] += 1
+            try:
+                with socket.create_connection((server, 2049), timeout=1, source_address=(source, 0)):
+                    pass
+            except OSError as error:
+                if isinstance(error, TimeoutError) or error.errno in (errno.ETIMEDOUT, errno.EHOSTUNREACH, errno.ENETUNREACH):
+                    with lock:
+                        counts['blocked'] += 1
+                else:
+                    with lock:
+                        errors.append(type(error).__name__)
+                    stopped.set()
+            else:
+                with lock:
+                    counts['connected'] += 1
+                stopped.set()
+            # At most two new connections per worker per second, including when
+            # an unreachable route fails immediately. No unbounded retry loop.
+            stopped.wait(max(0, 0.5 - (time.monotonic() - started)))
+
+    print(f'NFS requests  RUNNING · {parallel} parallel · {seconds:g}s', flush=True)
+    executor = ThreadPoolExecutor(max_workers=parallel)
+    try:
+        pending = {executor.submit(worker) for _ in range(parallel)}
+        report_at = time.monotonic() + 4
+        while pending:
+            _, pending = wait(pending, timeout=0.25)
+            if time.monotonic() >= report_at:
+                with lock:
+                    print(f"Attempts      {counts['attempts']} · blocked {counts['blocked']} · connected {counts['connected']}", flush=True)
+                report_at = time.monotonic() + 4
+    finally:
+        stopped.set()
+        executor.shutdown(wait=True, cancel_futures=True)
+    print(f"Attempts      {counts['attempts']} · blocked {counts['blocked']} · connected {counts['connected']}", flush=True)
+    if errors or counts['connected'] or counts['blocked'] != counts['attempts'] or counts['attempts'] < parallel:
+        raise RuntimeError('NFS connection burst did not prove isolation')
+    print('NFS TCP       BLOCKED', flush=True)
+    return counts
+
+
+def mounted(path):
+    result = subprocess.run(['mountpoint', '-q', str(path)], timeout=5)
+    if result.returncode not in (0, 32):
+        raise RuntimeError('Cannot determine demo mount state')
+    return result.returncode == 0
+
+
+def mount_export(server, mount):
+    return command(['mount', '-t', 'nfs4', '-o',
+        'vers=4.2,proto=tcp,soft,timeo=5,retrans=1,retry=0,nosuid,nodev',
+        server + ':/srv/nfs/vpc', str(mount)], timeout=15)
+
+
+def cleanup(mount, target):
+    if mounted(mount):
+        try:
+            if target is not None:
+                command(['rm', '-f', '--', str(target)], tenant=True)
+        finally:
+            command(['umount', str(mount)], timeout=20)
+    mount.rmdir()
+
+
+def interrupted(signum, frame):
+    raise InterruptedError(f'Traffic interrupted by signal {signum}')
 
 
 def main():
@@ -22,100 +198,53 @@ def main():
     p.add_argument('--host', required=True)
     p.add_argument('--server', required=True)
     p.add_argument('--cidr', required=True)
-    p.add_argument('--source', help='Require the source IP used by the scenario traffic filter')
-    p.add_argument('--cycles', type=int, default=3)
-    p.add_argument('--attempts', type=int, default=1)
+    p.add_argument('--source')
+    p.add_argument('--seconds', type=float, default=20)
+    p.add_argument('--readers', type=int, default=3)
+    p.add_argument('--file-mib', type=int, default=512)
+    p.add_argument('--parallel', type=int, default=128)
+    p.add_argument('--wait-for-start', action='store_true')
     args = p.parse_args()
-    if not 1 <= args.cycles <= 20:
-        p.error('--cycles must be 1–20')
-    if not 1 <= args.attempts <= 6 or (args.expect == 'allow' and args.attempts != 1):
-        p.error('--attempts must be 1–6 for deny, 1 for allow')
-    print(f'Compute Host {args.host}   ->   {args.server}:2049', flush=True)
-    print('Tenant route   CHECKING', flush=True)
-    route = json.loads(subprocess.check_output(['ip', '-j', 'route', 'get', args.server], text=True))[0]
-    source = route.get('prefsrc') or route.get('src')
-    if not source or ipaddress.ip_address(source) not in ipaddress.ip_network(args.cidr) or not route.get('gateway'):
-        raise RuntimeError('Storage route does not traverse the tenant DPU')
-    if args.source and source != args.source:
-        raise RuntimeError('Storage source IP differs from the scenario traffic filter')
-    links = json.loads(subprocess.check_output(['ip', '-j', 'link'], text=True))
-    if {link['ifname'] for link in links} != {'lo', route['dev']}:
-        raise RuntimeError('Unexpected compute interface; check the tenant data path')
-    subprocess.run(['ping', '-I', source, '-c', '2', '-W', '2', route['gateway']],
-                   check=True, capture_output=True, timeout=8)
-    print(f"Source {source}   DPU gateway {route['gateway']}", flush=True)
-    print('DPU gateway   REACHABLE', flush=True)
-    for attempt in range(args.attempts):
-        if args.expect == 'deny':
-            print(f'NFS TCP attempt {attempt + 1}/{args.attempts}   CONNECTING', flush=True)
-        try:
-            with socket.create_connection((args.server, 2049), timeout=6, source_address=(source, 0)):
-                pass
-        except OSError as error:
-            if args.expect != 'deny' or not (isinstance(error, TimeoutError) or error.errno in
-                    (errno.ETIMEDOUT, errno.EHOSTUNREACH, errno.ENETUNREACH)):
-                raise RuntimeError('NFS TCP failed without proving isolation') from error
-            print(f'NFS TCP attempt {attempt + 1}/{args.attempts}   BLOCKED', flush=True)
-        else:
-            if args.expect == 'deny':
-                raise RuntimeError('Isolation failed: storage TCP is reachable')
-            print('NFS TCP       CONNECTED', flush=True)
-        if attempt + 1 < args.attempts:
-            time.sleep(2)
+    if not 1 <= args.seconds <= 60 or not 1 <= args.readers <= 4 or not 1 <= args.parallel <= 128 or not 16 <= args.file_mib <= 1024:
+        p.error('Use 1–60 seconds, 1–4 readers, 1–128 connections, and a 16–1024 MiB file')
+    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, interrupted)
+    source, gateway = validate_route(args)
     mount = Path(tempfile.mkdtemp(prefix='vmctl-viz-demo-', dir='/mnt'))
+    target = None
     try:
-        timed_out = False
-        try:
-            result = subprocess.run(['mount', '-t', 'nfs4', '-o',
-                'vers=4.2,proto=tcp,soft,timeo=5,retrans=1,retry=0,nosuid,nodev',
-                args.server + ':/srv/nfs/vpc', str(mount)], capture_output=True, text=True, timeout=15)
-        except subprocess.TimeoutExpired:
-            if args.expect != 'deny':
-                raise
-            timed_out = True
-        mounted = subprocess.run(['mountpoint', '-q', str(mount)]).returncode == 0
-        if args.expect == 'deny':
-            if mounted:
+        if args.expect == 'allow':
+            mount_export(args.server, mount)
+            target = mount / 'qualification' / ('viz-' + uuid.uuid4().hex)
+            create_file(target, args.file_mib)
+        if args.wait_for_start:
+            await_start()
+        print(f'Compute Host {args.host}   ->   {args.server}:2049', flush=True)
+        print(f'Source {source}   DPU gateway {gateway}   REACHABLE', flush=True)
+        if args.expect == 'allow':
+            print('NFS mount     READY', flush=True)
+            read_stream(target, args.seconds, args.readers, args.file_mib)
+        else:
+            connection_burst(args.server, source, args.seconds, args.parallel)
+            try:
+                mount_export(args.server, mount)
+            except subprocess.TimeoutExpired:
+                pass
+            except subprocess.CalledProcessError as error:
+                text = error.stderr.decode(errors='replace').lower()
+                if not any(message in text for message in ['timed out', 'no route to host', 'network is unreachable']):
+                    raise RuntimeError('NFS mount failed for a reason other than network isolation') from error
+            else:
                 raise RuntimeError('Isolation failed: NFS mount succeeded')
-            if not timed_out and not any(message in result.stderr.lower() for message in
-                    ['timed out', 'no route to host', 'network is unreachable']):
-                raise RuntimeError('NFS mount failed for a reason other than network isolation')
+            if mounted(mount):
+                raise RuntimeError('Isolation failed: NFS mount succeeded')
             print('NFS mount     BLOCKED', flush=True)
-            print('Cross-VPC isolation   PASS', flush=True)
-            return
-        if not mounted or result.returncode:
-            raise RuntimeError('NFS mount failed')
-        print('NFS mount     READY', flush=True)
-        # Run data IO as the tenant UID. The root-squashed export has an existing
-        # qualification directory; only this run's unique file is touched.
-        target = mount / 'qualification' / ('viz-' + uuid.uuid4().hex)
-        child = '''import hashlib,os,sys,time
-os.setgroups([]);os.setgid(1000);os.setuid(1000)
-p=sys.argv[1];data=b"NICo + Netris: VPC-isolated NFS\\n"*131072
-try:
- expected=hashlib.sha256(data).hexdigest()
- for n in range(int(sys.argv[2])):
-  with open(p,'xb' if n==0 else 'wb') as f:f.write(data);f.flush();os.fsync(f.fileno())
-  with open(p,'rb') as f:actual=hashlib.sha256(f.read()).hexdigest()
-  if actual!=expected:raise RuntimeError('NFS readback mismatch')
-  time.sleep(1)
- print('Write + fsync + read   PASS',flush=True)
- print('SHA-256   '+expected[:24],flush=True)
-finally:
- if os.path.exists(p):os.unlink(p)
-'''
-        subprocess.run(['python3', '-c', child, str(target), str(args.cycles)], check=True, timeout=45)
     finally:
-        probe = subprocess.run(['mountpoint', '-q', str(mount)])
-        if probe.returncode == 0:
-            subprocess.run(['umount', str(mount)], check=True, timeout=20)
-        elif probe.returncode != 32:
-            raise RuntimeError('Cannot determine demo mount state')
-        mount.rmdir()
-    # A scenario must wait for these lines and the command's successful exit
-    # before advancing. IO children have exited and the temporary mount is gone.
+        cleanup(mount, target)
     print('Demo I/O      STOPPED', flush=True)
     print('Demo mount    REMOVED', flush=True)
+    if args.expect == 'deny':
+        print('Cross-VPC isolation   PASS', flush=True)
 
 
 if __name__ == '__main__':

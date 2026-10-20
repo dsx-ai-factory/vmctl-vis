@@ -62,7 +62,7 @@ try:
         def export(name, focused=False):
             click(690 if focused else 590, 90)
             with page.expect_download() as download:
-                click(75, 187)
+                click(75, 149)
             result = download.value
             assert result.failure() is None
             result.save_as(OUT / name)

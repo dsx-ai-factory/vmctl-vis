@@ -69,6 +69,27 @@ fn vni_filter_accepts_single_list_or_csv_and_rejects_invalid_selections() {
     }
 }
 #[test]
+fn slides_accept_text_or_images_and_reject_ambiguous_content() {
+    for steps in [
+        "  - slide: {title: Intro, body: \"First line\\n\\nNext paragraph\"}",
+        "  - slide: {title: Intro}",
+        "  - slide: {image: 'slides/my intro.png'}",
+    ] {
+        assert!(config(steps).is_ok(), "{steps}");
+    }
+    for steps in [
+        "  - slide: {}",
+        "  - slide: {title: ''}",
+        "  - slide: {title: Intro, image: intro.png}",
+        "  - slide: {image: intro.png, body: text}",
+        "  - slide: {image: ''}",
+        "  - slide: {title: Intro, typo: text}",
+        "  - slide: {title: Intro, body: \"bad\\u0000text\"}",
+    ] {
+        assert!(config(steps).is_err(), "accepted {steps}");
+    }
+}
+#[test]
 fn pointers_edit_values_without_creating_missing_parent_paths() {
     let mut value = json!({"nics":[{"network":"a"}], "env":{}});
     set_property(&mut value, "/nics/0/network", json!("b")).unwrap();

@@ -1,5 +1,6 @@
 //! Desktop startup, bounded frame delivery, and FFmpeg encoding.
 mod annotations;
+mod slides;
 mod x11;
 use super::{
     Artifacts, Runner,
@@ -86,6 +87,20 @@ impl Launch {
             directory.join("source.yaml"),
             fs::read(document.source.as_ref().unwrap())?,
         )?;
+        for (index, step) in config.steps.iter_mut().enumerate() {
+            if let Action::Slide(slide) = &mut step.action {
+                slide.prepared_image = Some(
+                    slides::prepare(
+                        slide,
+                        base,
+                        &directory,
+                        config.presentation.viewport,
+                        index + 1,
+                    )
+                    .with_context(|| format!("cannot prepare slide at step {}", index + 1))?,
+                );
+            }
+        }
         for (i, script) in scripts {
             fs::write(
                 directory.join("scripts").join(format!("step-{i}.txt")),
@@ -481,6 +496,23 @@ impl Artifacts for NativeArtifacts {
             start: self.elapsed,
             title: chapter.title.clone(),
             subtitle: chapter.subtitle.clone(),
+            image: None,
+        };
+        self.event(&json!({"event":"video_annotation", "annotation":annotation}))?;
+        self.annotations.push(annotation);
+        Ok(())
+    }
+    fn slide(&mut self, slide: &super::config::Slide) -> Result<()> {
+        let annotation = Annotation {
+            start: self.elapsed,
+            title: slide.title.clone().unwrap_or_default(),
+            subtitle: String::new(),
+            image: Some(
+                slide
+                    .prepared_image
+                    .clone()
+                    .context("slide image was not prepared")?,
+            ),
         };
         self.event(&json!({"event":"video_annotation", "annotation":annotation}))?;
         self.annotations.push(annotation);

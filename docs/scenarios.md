@@ -9,7 +9,7 @@ cargo run --release -- --scenario examples/scenarios/editor.yaml
 
 The [fabric isolation example](../examples/scenarios/fabric/README.md) preserves
 a complete remote-lab demo with controller checks, two NFS traffic tests,
-VNI-colored traffic, timed chapters, and a headless recording launcher.
+VNI-colored traffic, context slides, timed chapters, and a headless recording launcher.
 
 Install FFmpeg with the `libx264` encoder and `drawtext` filter on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set
@@ -192,6 +192,7 @@ the declaration's `name`.
 | Action | Value |
 | --- | --- |
 | `recording.start` | `{}`; begins capture after scenario preparation when `recording.auto_start: false` |
+| `slide` | `{title: Storage isolation, body: "Two VPCs share the fabric."}` or `{image: slides/intro.png}`; full-screen video slide |
 | `chapter` | `{title: "Same-VPC access", subtitle: "Host 1 → storage-2 · VNI 3"}`; video annotation until the next chapter |
 | `view.deselect` | `{}`; clears resource selection and its traffic highlighting |
 | `view.focus` | `{resource: {kind: vm, name: client}}` |
@@ -243,7 +244,7 @@ also matches response traffic in the reverse direction.
 these into a reserved band above the app in the final MP4; the app UI and raw
 screenshots contain no annotation. Text and timing come entirely from scenario
 steps, using recording wall time even across manual pauses. The cue remains
-until the next chapter. Set a PASS chapter only after its assertions succeed.
+until the next chapter or slide. Set a PASS chapter only after its assertions succeed.
 
 The run retains `annotations.json`, literal text files, and `annotations.ffmpeg`
 so the compositor is reviewable. Text is read literally, without shell or FFmpeg
@@ -251,6 +252,54 @@ expression expansion. Composition preserves the requested video dimensions and
 scales the app to fit below the band. Runs without chapter actions do not add a
 band. Headless recordings still downsample to their configured output FPS. With recording disabled, cues are retained as
 artifacts without changing screenshots.
+
+### Full-screen slides
+
+Insert a `slide` anywhere in the sequence, followed by a `hold` for reading time.
+The slide fills the final video until the next `slide` or `chapter`. A `chapter`
+returns to the app with its caption. Slides do not execute commands or pause
+already-running guest workloads; place them before starting a workload when the
+audience should see the whole test.
+
+```yaml
+- slide:
+    title: Storage access across two VPCs
+    body: |
+      Host 1 and Storage 2 share VNI 3. Host 2 uses VNI 8.
+
+      NICo assigns compute. fabric attaches storage.
+      Each VPC uses the same VNI in both controllers.
+
+      Same VPC: reads succeed.
+      Different VPC: connections are blocked.
+- hold: 15s
+- chapter: {title: "Test 1 · Same VPC"}
+
+# A prepared PNG can be used as a slide too.
+- slide: {image: slides/results.png}
+- hold: 6s
+- chapter: {title: Results}
+```
+
+Text slides wrap automatically and preserve paragraph breaks. Titles may contain
+up to 120 characters and bodies up to 2,000; text that cannot fit at a readable
+size fails during startup. Text is literal, with no Markdown or expression
+expansion. Image slides take a static PNG up to 16 MiB and 16 megapixels, resolved
+relative to the scenario file. Images fit the video without cropping or stretching.
+Use either `title` with an optional `body`, or `image`.
+
+For a slide on the very first video frame, set `recording.auto_start: false`,
+place the `slide` immediately before `recording.start`, and put its `hold` after
+the start step. With test pacing, holds are skipped as usual. Manual pauses extend
+the slide's video time.
+
+The run retains prepared PNGs under `slides/`, including text-slide previews,
+and records cue times in `annotations.json`. Like chapters, slides appear only
+in the composed video; the live app and raw screenshots stay unchanged. PNGs are
+prepared even when recording is disabled.
+
+### Property and traffic assertions
+
 Property paths are JSON pointers relative to the selected resource. Fields can
 be added to an existing object, but missing parent containers are not invented.
 Typed document validation and undo history are retained. Edits stay in the draft;
@@ -358,6 +407,7 @@ that expectation cursor.
   scenario.yaml      # supplied config
   source.yaml        # initial manifest
   scripts/           # resolved command/script text, indexed by step
+  slides/            # prepared text and image slides, indexed by step
   encoder.log
 ```
 

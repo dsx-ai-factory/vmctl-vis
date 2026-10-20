@@ -192,6 +192,8 @@ pub enum Action {
     StartRecording(Empty),
     #[serde(rename = "chapter")]
     Chapter(Chapter),
+    #[serde(rename = "slide")]
+    Slide(Slide),
     #[serde(rename = "view.focus")]
     Focus(Resource),
     #[serde(rename = "view.deselect")]
@@ -246,6 +248,7 @@ impl Action {
         match self {
             Self::StartRecording(_) => "recording.start",
             Self::Chapter(_) => "chapter",
+            Self::Slide(_) => "slide",
             Self::Focus(_) => "view.focus",
             Self::Deselect(_) => "view.deselect",
             Self::Fit(_) => "view.fit",
@@ -282,6 +285,16 @@ pub struct Chapter {
     pub title: String,
     #[serde(default)]
     pub subtitle: String,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slide {
+    pub title: Option<String>,
+    #[serde(default)]
+    pub body: String,
+    pub image: Option<String>,
+    #[serde(skip)]
+    pub(crate) prepared_image: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -538,6 +551,31 @@ impl Config {
                             && v.subtitle.chars().count() <= 240,
                         "chapter requires a title up to 120 characters and subtitle up to 240 characters"
                     );
+                    None
+                }
+                Action::Slide(v) => {
+                    ensure!(
+                        v.title.is_some() != v.image.is_some(),
+                        "slide requires either title and optional body, or image"
+                    );
+                    if let Some(title) = &v.title {
+                        ensure!(
+                            !title.trim().is_empty()
+                                && title.chars().count() <= 120
+                                && v.body.chars().count() <= 2000
+                                && !title
+                                    .chars()
+                                    .chain(v.body.chars())
+                                    .any(|c| { c.is_control() && c != '\n' && c != '\t' }),
+                            "slide requires a title up to 120 characters and body up to 2000 characters, without control characters"
+                        );
+                    }
+                    if let Some(image) = &v.image {
+                        ensure!(
+                            !image.trim().is_empty() && v.body.is_empty(),
+                            "image slides require a PNG path and no body"
+                        );
+                    }
                     None
                 }
                 Action::OpenTerminal(v) => {

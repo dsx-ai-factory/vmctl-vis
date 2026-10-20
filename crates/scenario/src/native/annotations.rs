@@ -16,6 +16,8 @@ pub(super) struct Annotation {
     pub start: f64,
     pub title: String,
     pub subtitle: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -32,19 +34,35 @@ pub(super) fn composite(
     let title_size = (height / 36).max(22);
     let subtitle_size = (height / 52).max(16);
     // Reserve a band above the app rather than obscuring its controls or proof.
-    let mut filters = if annotations.is_empty() {
-        vec!["null".into()]
+    let has_chapters = annotations.iter().any(|cue| cue.image.is_none());
+    let mut filters = if !has_chapters {
+        vec!["[0:v]null[scene0]".into()]
     } else {
         vec![format!(
-            "scale={width}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:{band}:color=0x141A21",
+            "[0:v]scale={width}:{}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:{band}:color=0x141A21[scene0]",
             height - band
         )]
     };
+    let mut inputs = Vec::new();
     fs::create_dir(directory.join("annotations"))?;
     for (index, annotation) in annotations.iter().enumerate() {
         let end = annotations
             .get(index + 1)
             .map_or(duration, |next| next.start);
+        let enable = format!("gte(t,{:.6})*lt(t,{end:.6})", annotation.start);
+        let next = index + 1;
+        if let Some(image) = &annotation.image {
+            inputs.push(image);
+            filters.push(format!(
+                "[{}:v]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x101820,format=rgb24[slide{index}]",
+                inputs.len()
+            ));
+            filters.push(format!(
+                "[scene{index}][slide{index}]overlay=eof_action=repeat:enable='{enable}'[scene{next}]"
+            ));
+            continue;
+        }
+        let mut text_filters = Vec::new();
         for (name, text, font_size, y) in [
             ("title", &annotation.title, title_size, band / 6),
             (
@@ -61,31 +79,43 @@ pub(super) fn composite(
             fs::write(directory.join(&file), text)?;
             // Paths are generated ASCII names. The user text never enters a
             // filter expression, shell, or drawtext expansion.
-            filters.push(format!(
-                "drawtext=font=DejaVu Sans:textfile={file}:expansion=none:fontsize={font_size}:fontcolor=white:x={}:y={y}:enable='gte(t,{:.6})*lt(t,{end:.6})'",
-                width / 50, annotation.start
+            text_filters.push(format!(
+                "drawtext=font=DejaVu Sans:textfile={file}:expansion=none:fontsize={font_size}:fontcolor=white:x={}:y={y}:enable='{enable}'",
+                width / 50
             ));
         }
+        filters.push(format!(
+            "[scene{index}]{}[scene{next}]",
+            text_filters.join(",")
+        ));
     }
-    fs::write(directory.join("annotations.ffmpeg"), filters.join(",\n"))?;
+    filters.push(format!("[scene{}]null[out]", annotations.len()));
+    fs::write(directory.join("annotations.ffmpeg"), filters.join(";\n"))?;
     let ffmpeg = if ffmpeg.components().count() > 1 {
         ffmpeg.canonicalize()?
     } else {
         ffmpeg.into()
     };
-    let child = Command::new(ffmpeg)
-        .current_dir(directory)
+    let mut command = Command::new(ffmpeg);
+    command.current_dir(directory).args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-n",
+        "-i",
+        "video.mp4",
+    ]);
+    for image in inputs {
+        command.args(["-i", image]);
+    }
+    let child = command
         .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-n",
-            "-i",
-            "video.mp4",
             "-an",
-            "-filter_script:v",
+            "-filter_complex_script",
             "annotations.ffmpeg",
+            "-map",
+            "[out]",
             "-c:v",
             "libx264",
             "-preset",

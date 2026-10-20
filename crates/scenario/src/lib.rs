@@ -9,7 +9,7 @@ mod script;
 mod tests;
 
 use anyhow::{Result, bail, ensure};
-use config::{Action, Chapter, Config, NetworkColor, Pacing, Panel, Selector, Step};
+use config::{Action, Chapter, Config, NetworkColor, Pacing, Panel, Selector, Slide, Step};
 use playback::{Mode, Playback};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -31,6 +31,9 @@ pub(crate) trait Artifacts {
         Ok(true)
     }
     fn annotate(&mut self, _chapter: &Chapter) -> Result<()> {
+        Ok(())
+    }
+    fn slide(&mut self, _slide: &Slide) -> Result<()> {
         Ok(())
     }
     fn finish(&mut self, report: Value) -> Result<()>;
@@ -489,6 +492,11 @@ impl Runner {
             Action::Chapter(v) => {
                 if first {
                     self.artifacts.annotate(v)?;
+                }
+            }
+            Action::Slide(v) => {
+                if first {
+                    self.artifacts.slide(v)?;
                 }
             }
             Action::Deselect(_) => {

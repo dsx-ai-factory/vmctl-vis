@@ -17,7 +17,7 @@ fn quote(text: &str) -> String {
         .collect::<Vec<_>>()
         .join("\\\n")
 }
-pub(super) fn command(script: &str, interpreter: &[String], marker: &str) -> String {
+pub(super) fn command(script: &str, interpreter: &[String], marker: &str, clear: bool) -> String {
     let arguments = interpreter
         .iter()
         .map(|s| quote(s))
@@ -25,8 +25,15 @@ pub(super) fn command(script: &str, interpreter: &[String], marker: &str) -> Str
         .join(" ");
     // The child interpreter isolates `exit`, `exec`, and shell options. The raw
     // framing bytes cannot match the echo of their escaped printf spelling.
+    // Erase the protocol line from the screen, retaining it in the byte stream.
+    // Start a fresh line so commands without a trailing newline stay visible.
+    let clear = if clear {
+        "printf '\\033[2J\\033[H'; "
+    } else {
+        ""
+    };
     format!(
-        "( {arguments} {} ); printf '\\036{marker}:%d\\037\\n' \"$?\"\r",
+        "{clear}( {arguments} {} ); printf '\\n\\036{marker}:%d\\037\\r\\033[2K' \"$?\"\r",
         quote(script)
     )
 }

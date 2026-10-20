@@ -575,6 +575,10 @@ impl eframe::App for App {
         self.graph
             .vni_colors
             .observe(self.live.network.observed_vnis());
+        if self.live.network.take_filter_change() {
+            // Old flow afterglow must not survive a change of test/endpoints.
+            self.graph.clear_traffic();
+        }
         self.graph.traffic = self.live.network.traffic(ui.ctx());
         self.toolbar(ui, &mut t, &live_state);
         if self.driver.is_some() || !self.status.is_empty() || !t.diagnostics.is_empty() {

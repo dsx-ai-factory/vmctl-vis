@@ -40,6 +40,9 @@ fn yes() -> bool {
 fn fps() -> u32 {
     30
 }
+fn capture_fps() -> u32 {
+    60
+}
 fn viewport() -> [u32; 2] {
     [1500, 960]
 }
@@ -71,10 +74,14 @@ pub struct Config {
 #[serde(default, deny_unknown_fields)]
 pub struct Defaults {
     pub timeout: Seconds,
+    pub terminal_clear: bool,
 }
 impl Default for Defaults {
     fn default() -> Self {
-        Self { timeout: timeout() }
+        Self {
+            timeout: timeout(),
+            terminal_clear: false,
+        }
     }
 }
 
@@ -96,6 +103,9 @@ pub enum Theme {
 #[serde(default, deny_unknown_fields)]
 pub struct Presentation {
     pub viewport: [u32; 2],
+    pub fullscreen: bool,
+    pub bottom_height: f32,
+    pub scale: f32,
     pub theme: Theme,
     pub pacing: Pacing,
     pub start_paused: bool,
@@ -104,6 +114,9 @@ impl Default for Presentation {
     fn default() -> Self {
         Self {
             viewport: viewport(),
+            fullscreen: true,
+            bottom_height: 0.42,
+            scale: 1.0,
             theme: Theme::default(),
             pacing: Pacing::default(),
             start_paused: false,
@@ -114,14 +127,18 @@ impl Default for Presentation {
 #[serde(default, deny_unknown_fields)]
 pub struct Recording {
     pub enabled: bool,
+    pub auto_start: bool,
     pub fps: u32,
+    pub capture_fps: u32,
     pub output: String,
 }
 impl Default for Recording {
     fn default() -> Self {
         Self {
             enabled: yes(),
+            auto_start: true,
             fps: fps(),
+            capture_fps: capture_fps(),
             output: output(),
         }
     }
@@ -171,12 +188,24 @@ impl<'de> Deserialize<'de> for Step {
 
 #[derive(Clone, Debug, Deserialize)]
 pub enum Action {
+    #[serde(rename = "recording.start")]
+    StartRecording(Empty),
+    #[serde(rename = "chapter")]
+    Chapter(Chapter),
     #[serde(rename = "view.focus")]
     Focus(Resource),
+    #[serde(rename = "view.deselect")]
+    Deselect(Empty),
     #[serde(rename = "view.fit")]
-    Fit(Empty),
+    Fit(Fit),
     #[serde(rename = "panel.open")]
     Panel(Panel),
+    #[serde(rename = "panel.close")]
+    ClosePanel(Panel),
+    #[serde(rename = "panel.maximize")]
+    MaximizePanel(Panel),
+    #[serde(rename = "panel.restore")]
+    RestorePanel(Empty),
     #[serde(rename = "property.set")]
     SetProperty(PropertySet),
     #[serde(rename = "property.expect")]
@@ -205,6 +234,8 @@ pub enum Action {
     ShowNetwork(NetworkShow),
     #[serde(rename = "network.expect")]
     ExpectNetwork(NetworkExpect),
+    #[serde(rename = "network.snapshot")]
+    SnapshotNetwork(NetworkSnapshot),
     #[serde(rename = "hold")]
     Hold(Seconds),
     #[serde(rename = "screenshot")]
@@ -213,9 +244,15 @@ pub enum Action {
 impl Action {
     pub fn name(&self) -> &'static str {
         match self {
+            Self::StartRecording(_) => "recording.start",
+            Self::Chapter(_) => "chapter",
             Self::Focus(_) => "view.focus",
+            Self::Deselect(_) => "view.deselect",
             Self::Fit(_) => "view.fit",
             Self::Panel(_) => "panel.open",
+            Self::ClosePanel(_) => "panel.close",
+            Self::MaximizePanel(_) => "panel.maximize",
+            Self::RestorePanel(_) => "panel.restore",
             Self::SetProperty(_) => "property.set",
             Self::ExpectProperty(_) => "property.expect",
             Self::Wait(_) => "wait",
@@ -230,6 +267,7 @@ impl Action {
             Self::StopCapture(_) => "network.capture.stop",
             Self::ShowNetwork(_) => "network.show",
             Self::ExpectNetwork(_) => "network.expect",
+            Self::SnapshotNetwork(_) => "network.snapshot",
             Self::Hold(_) => "hold",
             Self::Screenshot(_) => "screenshot",
         }
@@ -240,8 +278,21 @@ impl Action {
 pub struct Empty {}
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Chapter {
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: String,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Resource {
     pub resource: Selector,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fit {
+    #[serde(default)]
+    pub resources: Vec<Selector>,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -314,6 +365,7 @@ pub struct TerminalOpen {
 #[serde(deny_unknown_fields)]
 pub struct TerminalRun {
     pub terminal: String,
+    pub clear: Option<bool>,
     pub command: Option<String>,
     pub script: Option<String>,
     pub file: Option<String>,
@@ -366,13 +418,21 @@ pub struct CaptureStart {
 pub struct NetworkFilter {
     pub network: String,
     pub protocol: String,
-    pub vni: Option<u32>,
+    pub vni: vmctl_viz_vis::automation::VniFilter,
     pub search: String,
+    pub include_related: bool,
+}
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkColor {
+    Network,
+    Vni,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkShow {
     pub capture: String,
+    pub color_by: Option<NetworkColor>,
     #[serde(default)]
     pub filter: NetworkFilter,
 }
@@ -382,11 +442,18 @@ pub struct NetworkExpect {
     pub capture: String,
     pub network: Option<String>,
     pub protocol: Option<String>,
+    pub source_ip: Option<String>,
     pub destination_ip: Option<String>,
     pub destination_port: Option<u16>,
     pub vni: Option<u32>,
     #[serde(default = "packets")]
     pub min_packets: u64,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkSnapshot {
+    pub capture: String,
+    pub name: String,
 }
 
 impl Config {
@@ -417,7 +484,30 @@ impl Config {
             (1..=60).contains(&self.recording.fps),
             "recording fps must be 1–60"
         );
+        ensure!(
+            (1..=120).contains(&self.recording.capture_fps)
+                && self.recording.capture_fps >= self.recording.fps,
+            "capture_fps must be between recording fps and 120"
+        );
+        let starts = self
+            .steps
+            .iter()
+            .filter(|step| matches!(step.action, Action::StartRecording(_)))
+            .count();
+        ensure!(starts <= 1, "recording.start may appear only once");
+        ensure!(
+            self.recording.auto_start || !self.recording.enabled || starts == 1,
+            "recording.auto_start: false requires a recording.start step"
+        );
         let [w, h] = self.presentation.viewport;
+        ensure!(
+            (0.75..=2.0).contains(&self.presentation.scale),
+            "scale must be between 0.75 and 2.0"
+        );
+        ensure!(
+            (0.15..=0.75).contains(&self.presentation.bottom_height),
+            "bottom_height must be between 0.15 and 0.75"
+        );
         ensure!(
             (1050..=3840).contains(&w) && (700..=2160).contains(&h) && w % 2 == 0 && h % 2 == 0,
             "viewport must have even dimensions between 1050×700 and 3840×2160"
@@ -439,6 +529,15 @@ impl Config {
                 index + 1
             );
             let terminal = match &step.action {
+                Action::Chapter(v) => {
+                    ensure!(
+                        !v.title.trim().is_empty()
+                            && v.title.chars().count() <= 120
+                            && v.subtitle.chars().count() <= 240,
+                        "chapter requires a title up to 120 characters and subtitle up to 240 characters"
+                    );
+                    None
+                }
                 Action::OpenTerminal(v) => {
                     ensure!(
                         matches!(v.resource.kind, Kind::Vm),
@@ -521,6 +620,18 @@ impl Config {
                         v.capture
                     );
                     ensure!(v.min_packets > 0, "min_packets must be positive");
+                    None
+                }
+                Action::SnapshotNetwork(v) => {
+                    ensure!(
+                        capture == Some(&v.capture),
+                        "unknown capture: {}",
+                        v.capture
+                    );
+                    ensure!(
+                        !v.name.trim().is_empty(),
+                        "network.snapshot requires a name"
+                    );
                     None
                 }
                 Action::Screenshot(name) => {

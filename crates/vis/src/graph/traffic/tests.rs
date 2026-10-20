@@ -363,6 +363,25 @@ fn bus_filter_preserves_capture_and_never_leaves_hidden_network_afterglows() {
 }
 
 #[test]
+fn changed_filter_clears_previous_test_afterglow() {
+    let t = topology();
+    let ctx = egui::Context::default();
+    let mut graph = Graph {
+        traffic: vec![rate(1000., Some(3))],
+        ..Default::default()
+    };
+    frame(&ctx, &mut graph, &t, 0.);
+    frame(&ctx, &mut graph, &t, 2.);
+    assert!(!graph.traffic_lines.is_empty());
+    graph.clear_traffic();
+    graph.traffic = vec![rate(100., Some(8))];
+    frame(&ctx, &mut graph, &t, 2.1);
+    assert!(graph.traffic_lines.keys().all(|key| key.vni == Some(8)));
+    frame(&ctx, &mut graph, &t, 3.);
+    assert!(graph.traffic_lines.values().any(|line| line.opacity > 0.));
+}
+
+#[test]
 fn switching_network_modes_replaces_old_routes_but_preserves_capture_rates() {
     let t = topology();
     let ctx = egui::Context::default();

@@ -36,18 +36,43 @@ pub fn run(
         .as_ref()
         .map_or([1500., 960.], |a| a.viewport.map(|v| v as f32));
     let automated = automation.is_some();
+    let fullscreen = automation.as_ref().is_some_and(|a| a.fullscreen);
     // eframe reads saved window settings even when persist_window is false.
     // Drivers must neither inherit nor overwrite the user's normal workspace.
     let isolated_storage = automated.then(tempfile::tempdir).transpose()?;
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(format!("vmctl -- {}", doc.name()))
         .with_inner_size(size)
-        .with_resizable(!automated)
+        .with_fullscreen(fullscreen)
+        // X11 pins non-resizable windows to their initial size, even fullscreen.
+        .with_resizable(!automated || fullscreen)
         .with_min_inner_size([1050.0, 700.0]);
-    if automated {
+    if automated && !fullscreen {
         viewport = viewport.with_min_inner_size(size).with_max_inner_size(size);
     }
+    let mut wgpu_options = eframe::WgpuConfiguration::default();
+    if automated && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some() {
+        wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
+        wgpu_options.surface.desired_maximum_frame_latency = Some(2);
+        // Discrete-GPU presentation into Xvfb can copy through a slow driver
+        // path. Mesa's CPU adapter presents directly into the private display.
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
+            setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| {
+                adapters
+                    .iter()
+                    .filter(|adapter| {
+                        surface.is_none_or(|surface| adapter.is_surface_supported(surface))
+                    })
+                    .min_by_key(|adapter| {
+                        adapter.get_info().device_type != eframe::wgpu::DeviceType::Cpu
+                    })
+                    .cloned()
+                    .ok_or_else(|| "No renderer supports the private display".into())
+            }));
+        }
+    }
     let options = eframe::NativeOptions {
+        wgpu_options,
         renderer: eframe::Renderer::Wgpu,
         persist_window: !automated,
         persistence_path: isolated_storage
@@ -66,13 +91,16 @@ pub fn run(
             {
                 eprintln!("Profiling renderer: {:?}", state.adapter.get_info());
             }
+            if automated && let Some(state) = &cc.wgpu_render_state {
+                eprintln!("Scenario renderer: {}", state.adapter.get_info().name);
+            }
             let mut app = App::new(cc, doc);
             if let Some(automation) = automation {
                 app.theme = automation.theme;
                 cc.egui_ctx.set_theme(app.theme);
-                cc.egui_ctx.set_pixels_per_point(1.);
+                cc.egui_ctx.set_pixels_per_point(automation.scale);
                 app.graph = Graph::default();
-                app.workspace = workspace::Workspace::default();
+                app.workspace = workspace::Workspace::scenario(automation.bottom_height);
                 app.driver = Some(automation.driver);
             }
             app.vm_bin = vm_bin;

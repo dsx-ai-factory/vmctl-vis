@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Desktop scenarios with real PTYs, fixture traffic, video decoding, and failures.
 
-Requires a desktop display, FFmpeg, and `cargo build --workspace`. No VMs change.
+Requires FFmpeg and `cargo build --workspace`; use --xvfb for headless runs. No VMs change.
 """
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -22,6 +23,7 @@ def main():
     parser.add_argument("--bin", type=Path, default=ROOT / "target/debug/vmctl-viz")
     parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-viz-server")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/scenario-check")
+    parser.add_argument("--xvfb", type=Path, help="Run every scenario on a private Xvfb display")
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -43,6 +45,7 @@ def main():
         wrapper.chmod(0o755)
         source = fixture / "vm.yaml"
         source.write_text("version: '0.6'\nname: lab\nnetworks:\n  lan: {}\n  fabric: {}\nvms:\n  app:\n    image: fixture/app:latest\n    cpus: 2\n    memory_mib: 2048\n    nics:\n      - network: lan\n      - network: fabric\n  worker:\n    image: fixture/app:latest\n    nics:\n      - network: lan\n")
+        (fixture / "related-traffic").touch()
         original = source.read_bytes()
         (fixture / "manifest").write_text(str(source))
         (fixture / "state").write_text("running")
@@ -62,16 +65,21 @@ def main():
             assert line.startswith("Launcher: "), line
             origin, token = line.removeprefix("Launcher: ").split("/#token=")
 
-            def run(name, steps, *, success=True, video=True, stop=False, ffmpeg=None):
-                config = {"version": 1, "name": name, "source": "vm.yaml",
-                          "presentation": {"viewport": [1280, 800], "pacing": "demo" if video else "test"},
-                          "recording": {"enabled": video, "output": str(args.out / name), "fps": 30},
-                          "defaults": {"timeout": "15s"}, "steps": steps}
+            def run(name, steps, *, success=True, video=True, stop=False, ffmpeg=None,
+                    source_file="vm.yaml", backend_source=None, fullscreen=False, manual=False):
+                config = {"version": 1, "name": name, "source": source_file,
+                          "presentation": {"viewport": [1280, 800], "fullscreen": fullscreen, "pacing": "demo" if video else "test"},
+                          "recording": {"enabled": video, "auto_start": not manual, "output": str(args.out / name), "fps": 30},
+                          "defaults": {"timeout": "15s", "terminal_clear": True}, "steps": steps}
                 path = fixture / f"{name}.yaml"
                 path.write_text(json.dumps(config, indent=2))
                 command = [str(args.bin), "--scenario", str(path), "--backend", origin, "--backend-token", token]
+                if args.xvfb:
+                    command.extend(["--scenario-headless", "--scenario-xvfb", str(args.xvfb.resolve())])
                 if ffmpeg:
                     command.extend(["--scenario-ffmpeg", str(ffmpeg)])
+                if backend_source:
+                    command.extend(["--scenario-backend-source", str(backend_source)])
                 output = args.out / name
                 previous = set(output.glob("*"))
                 process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment)
@@ -92,6 +100,10 @@ def main():
                     process.wait()
                     raise
                 (args.out / f"{name}.log").write_text(stdout + stderr)
+                if args.xvfb:
+                    displays = re.findall(r"Headless display: :(\d+)", stdout)
+                    assert len(displays) == 1, (name, stdout, stderr)
+                    assert not Path('/tmp/.X11-unix/X' + displays[0]).exists(), 'virtual display leaked'
                 runs = set(output.glob("*")) - previous
                 assert len(runs) == 1, (name, runs, stderr)
                 result_dir = runs.pop()
@@ -99,19 +111,29 @@ def main():
                 assert (process.returncode == 0) == success, (name, process.returncode, result, stderr)
                 assert result["status"] == ("passed" if success else "failed"), result
                 assert result["name"] == name, result
+                assert result["presentation"]["headless"] == bool(args.xvfb), result
                 if stop:
                     assert "Stopped" in result["error"], result
                     assert len(result["steps"]) == 1 and result["steps"][0]["status"] == "failed", result
                 if not ffmpeg or not video:
                     checkpoint = result_dir / "screenshots" / ("final.png" if success else "failure.png")
                     png = checkpoint.read_bytes()
-                    assert png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (1280, 800), checkpoint
+                    assert png[:8] == b"\x89PNG\r\n\x1a\n", checkpoint
+                    dimensions = struct.unpack(">II", png[16:24])
+                    if fullscreen:
+                        presentation = result["presentation"]
+                        assert presentation["fullscreen"] is True, presentation
+                        assert dimensions == tuple(round(value * presentation["pixels_per_point"]) for value in presentation["window_points"]), (dimensions, presentation)
+                        if presentation["monitor_points"]:
+                            assert all(abs(a - b) <= 2 for a, b in zip(presentation["window_points"], presentation["monitor_points"])), presentation
+                    else:
+                        assert dimensions == (1280, 800), checkpoint
                 if video and not ffmpeg:
                     info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_frames:format=duration", "-of", "json", str(result_dir / "video.mp4")]))
                     assert info["streams"][0]["width"] == 1280 and info["streams"][0]["height"] == 800, info
                     assert int(info["streams"][0]["nb_frames"]) > 1, info
                     subprocess.run(["ffmpeg", "-v", "error", "-i", str(result_dir / "video.mp4"), "-f", "null", "-"], check=True, timeout=30)
-                    assert abs(float(info["format"]["duration"]) - result["duration_seconds"]) < 1., (info, result)
+                    assert abs(float(info["format"]["duration"]) - result["recording"].get("duration_seconds", result["duration_seconds"])) < 1., (info, result)
                 assert source.read_bytes() == original, "scenario overwrote the source manifest"
                 print(f"{name}: {result['status']} → {result_dir}", flush=True)
                 return result_dir, result
@@ -138,23 +160,79 @@ def main():
                 {"network.capture.start": {"as": "traffic"}},
                 {"view.fit": {}},
                 {"terminal.run": {"terminal": "shell", "script": "for n in 1 2 3 4 5; do printf 'traffic %s\\n' \"$n\"; sleep .4; done\nprintf 'traffic-complete\\n'", "wait": False}},
-                {"network.show": {"capture": "traffic", "filter": {"network": "lan"}}},
+                {"network.show": {"capture": "traffic", "color_by": "vni", "filter": {"vni": "5001,5002", "include_related": True}}},
                 {"network.expect": {"capture": "traffic", "destination_ip": "10.0.0.2", "destination_port": 80, "min_packets": 1}},
+                {"network.snapshot": {"capture": "traffic", "name": "observed-traffic"}},
+                {"view.deselect": {}},
+                {"chapter": {"title": "VNI traffic", "subtitle": "5001,5002 · Related traffic"}},
+                {"panel.maximize": "network"},
+                {"screenshot": "network-full.png"},
+                {"panel.restore": {}},
                 {"terminal.wait": "shell"},
                 {"hold": "1s"},
                 {"screenshot": "traffic.png"},
                 {"network.capture.stop": "traffic"},
+                {"panel.close": "properties"},
+                {"view.fit": {"resources": [{"kind": "vm", "name": "app"}, {"kind": "vm", "name": "worker"}]}},
                 {"panel.open": "terminal"},
                 {"screenshot": "terminal.png"},
             ])
-            assert len(result["steps"]) == 28, result
+            assert len(result["steps"]) == 36, result
+            snapshots = [e for e in map(json.loads, (directory / "events.jsonl").read_text().splitlines())
+                         if e["event"] == "network_snapshot"]
+            assert len(snapshots) == 1 and snapshots[0]["name"] == "observed-traffic", snapshots
+            assert snapshots[0]["snapshot"]["flows"], snapshots
+            cues = json.loads((directory / "annotations.json").read_text())
+            assert len(cues) == 1 and cues[0]["title"] == "VNI traffic", cues
+            assert result["recording"]["annotations"] == 1, result
+            if args.xvfb:
+                assert result["recording"]["capture"] == "private_display", result
+                assert result["recording"]["actual_capture_fps"] >= 54, result
+                assert result["recording"]["rendered_fps"] >= 30, result
+            assert (directory / "annotations/0-title.txt").read_text() == "VNI traffic"
+            # The top video band is empty before its cue and contains text after
+            # it. The raw screenshot keeps the full-size app, without that band.
+            def band_text_pixels(at):
+                pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(at),
+                    "-i", str(directory / "video.mp4"), "-frames:v", "1", "-vf", "crop=1280:72:0:0",
+                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                return sum(min(pixels[i:i+3]) > 170 for i in range(0, len(pixels), 3))
+            assert band_text_pixels(cues[0]["start"] - .5) < 10
+            assert band_text_pixels(cues[0]["start"] + .5) > 100
             assert (directory / "scripts/step-9.txt").read_text().startswith("print("), "script file was not retained"
+            run("fullscreen", [{"view.focus": {"resource": {"kind": "vm", "name": "app"}}}, {"hold": "1s"}], fullscreen=True)
+            prepared_dir, prepared = run("prepared", [
+                {"hold": "2s"},
+                {"chapter": {"title": "Ready", "subtitle": "Literal %{n} · 100% · 'quotes'"}},
+                {"recording.start": {}},
+                {"hold": "1s"},
+            ], manual=True)
+            assert prepared["recording"]["capture_start_seconds"] >= 2, prepared
+            assert prepared["duration_seconds"] - prepared["recording"]["duration_seconds"] >= 1.5
+            cues = json.loads((prepared_dir / "annotations.json").read_text())
+            assert cues[0]["start"] == 0, cues
+            _, missing = run("missing-node", [{"view.fit": {"resources": [{"kind": "vm", "name": "missing"}]}}], success=False, video=False)
+            assert "graph node not found" in missing["error"]
+            (fixture / "local-copy.yaml").write_bytes(original)
+            wait_running = {"timeout": "2s", "wait": {"resource": {"kind": "vm", "name": "app"}, "state": "running"}}
+            run("unbound-source", [wait_running], source_file="local-copy.yaml", success=False, video=False)
+            directory, result = run("remote-source", [wait_running, open_shell,
+                {"terminal.run": {"terminal": "shell", "file": "script.py", "interpreter": ["python3", "-c"]}}],
+                source_file="local-copy.yaml", backend_source=source, video=False)
+            assert (directory / "source.yaml").read_bytes() == original
+            assert result["source"] == str(source)
             _, result = run("command-failure", [open_shell, {"terminal.run": {"terminal": "shell", "command": "exit 9"}}], success=False)
             assert "expected exit 0, got 9" in result["error"], result
             _, result = run("command-timeout", [open_shell, {"timeout": "300ms", "terminal.run": {"terminal": "shell", "command": "sleep 30"}}], success=False, video=False)
             assert "Timed out" in result["error"], result
             run("without-ffmpeg", [{"view.fit": {}}], video=False, ffmpeg=fixture / "missing-ffmpeg")
             run("cancelled", [{"hold": "30s"}], success=False, stop=True)
+            if args.xvfb:
+                missing_display = subprocess.run([str(args.bin), '--scenario', str(fixture / 'fullscreen.yaml'),
+                    '--scenario-headless', '--scenario-xvfb', str(fixture / 'missing-Xvfb')],
+                    capture_output=True, text=True, timeout=10)
+                assert missing_display.returncode != 0
+                assert 'Cannot start Xvfb' in missing_display.stderr
             bad_encoder = fixture / "bad-ffmpeg"
             bad_encoder.write_text("#!/bin/sh\n[ \"$1\" = -version ] && exit 0\nexit 1\n")
             bad_encoder.chmod(0o755)

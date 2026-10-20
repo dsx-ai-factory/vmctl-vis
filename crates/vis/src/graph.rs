@@ -51,6 +51,8 @@ pub struct Graph {
     focused: Option<String>,
     overview_camera: Option<(f32, Vec2)>,
     reveal: Option<String>,
+    framing: Option<Vec<String>>,
+    framed_viewport: Option<Rect>,
     pub selected: Option<String>,
     pub fit: bool,
     zoom: f32,
@@ -79,6 +81,8 @@ impl Default for Graph {
             focused: None,
             overview_camera: None,
             reveal: None,
+            framing: None,
+            framed_viewport: None,
             selected: None,
             fit: true,
             zoom: 1.0,
@@ -88,6 +92,11 @@ impl Default for Graph {
 }
 
 impl Graph {
+    pub(super) fn clear_traffic(&mut self) {
+        self.traffic_lines.clear();
+        self.traffic_time = None;
+    }
+
     pub fn restore(storage: Option<&dyn eframe::Storage>) -> Self {
         let mut graph = Self::default();
         if storage
@@ -289,6 +298,7 @@ impl Graph {
     }
 
     pub fn reveal_selection(&mut self, t: &Topology) {
+        self.framing = None;
         if let (Some(network), Some(selected)) = (&self.focused, &self.selected)
             && network != selected
             && !layout::members(t, network).contains(selected.as_str())
@@ -296,6 +306,18 @@ impl Graph {
             self.overview();
         }
         self.reveal = self.selected.clone();
+    }
+
+    /// Frame an explicit set in the overview without changing its layout.
+    /// Retain framing across dock changes until the user moves the camera.
+    pub fn frame_nodes(&mut self, nodes: Vec<String>) {
+        if self.focused.is_some() {
+            self.overview();
+        }
+        self.reveal = None;
+        self.fit = false;
+        self.framing = Some(nodes);
+        self.framed_viewport = None;
     }
 
     pub fn controls(
@@ -446,11 +468,11 @@ impl Graph {
         self.show_canvas(ui, t, nic_counts, filter, true)
     }
 
-    fn frame_bounds(&mut self, viewport: Rect, bounds: Rect) {
+    fn frame_bounds(&mut self, viewport: Rect, bounds: Rect, max_zoom: f32) {
         if bounds.is_finite() {
             self.zoom = (viewport.width() / bounds.width())
                 .min(viewport.height() / bounds.height())
-                .clamp(0.08, 1.4);
+                .clamp(0.001, max_zoom);
             self.pan = -bounds.center().to_vec2() * self.zoom;
         }
     }
@@ -488,16 +510,34 @@ impl Graph {
             return false;
         }
         if self.fit {
-            self.frame_bounds(rect, scene.bounds().expand(80.0));
+            if self.framed_viewport.is_some() {
+                self.framing = None;
+            }
+            self.frame_bounds(rect, scene.bounds().expand(80.0), 1.4);
             self.fit = false;
         }
         if let Some(id) = self.reveal.take()
             && let Some(bounds) = scene.rect(&id)
         {
-            self.frame_bounds(rect, bounds.expand(60.0));
+            self.frame_bounds(rect, bounds.expand(60.0), 1.4);
+        }
+        if let Some(nodes) = &self.framing
+            && self.framed_viewport != Some(rect)
+        {
+            let bounds = if nodes.is_empty() {
+                scene.bounds()
+            } else {
+                nodes
+                    .iter()
+                    .filter_map(|id| scene.rect(id))
+                    .fold(Rect::NOTHING, |bounds, node| bounds.union(node))
+            };
+            self.frame_bounds(rect, bounds.expand(60.0), 2.0);
+            self.framed_viewport = Some(rect);
         }
         let mut selection_clicked = response.clicked();
         if response.dragged() {
+            self.framing = None;
             self.pan += ui.input(|i| i.pointer.delta());
         }
         if response.clicked() {
@@ -506,6 +546,7 @@ impl Graph {
         if response.contains_pointer() {
             let delta = ui.input(|i| i.smooth_scroll_delta.y);
             if delta != 0.0 {
+                self.framing = None;
                 let old = self.zoom;
                 self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.08, 30.0);
                 let offset =

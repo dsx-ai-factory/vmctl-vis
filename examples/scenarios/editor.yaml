@@ -19,5 +19,6 @@ steps:
       equals: 8192
   - hold: 2s
   - screenshot: properties.png
+  - panel.close: properties
   - view.fit: {}
   - hold: 1s

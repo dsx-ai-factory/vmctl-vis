@@ -107,6 +107,15 @@ The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable
 copy of resource state.
 
+The topology's **Hide nodes** popover filters node and resource names with a
+case-sensitive regular expression (`bmc`, `^bmc$`, or `bmc|ipmi`; `(?i)bmc`
+ignores case). Matching nodes, incident connections, and orphaned derived nodes
+are removed from the view and diagram exports. Invalid expressions retain the
+last valid filter while being edited. Clearing the expression preserves manual
+visibility choices. Selecting or explicitly showing a resource reveals it until
+the expression changes. Filters follow new or renamed resources and reset when
+another document opens; they never modify YAML or undo history.
+
 ```text
 YAML -> strict StackConfig -> Document (transactions, undo/redo)
                                   |             |

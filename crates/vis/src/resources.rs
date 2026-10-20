@@ -4,7 +4,7 @@ use crate::{
     theme::{Palette, tint},
 };
 use eframe::egui::{self, RichText, vec2};
-use vmctl_viz_core::{ResourceId, ResourceKind};
+use vmctl_viz_core::{ResourceId, ResourceKind, Topology};
 
 const ROW_HEIGHT: f32 = 24.0;
 
@@ -15,16 +15,16 @@ enum Control {
 }
 
 impl Control {
-    fn visible(self, graph: &Graph, id: &ResourceId) -> bool {
+    fn visible(self, graph: &Graph, id: &ResourceId, t: &Topology) -> bool {
         match self {
-            Self::Node => graph.is_visible(id),
+            Self::Node => graph.resource_visible(id, t),
             Self::Links => graph.links_visible(id),
         }
     }
 
-    fn set_visible(self, graph: &mut Graph, id: &ResourceId, visible: bool) {
+    fn set_visible(self, graph: &mut Graph, id: &ResourceId, visible: bool, t: &Topology) {
         match self {
-            Self::Node => graph.set_visible(id, visible),
+            Self::Node => graph.set_resource_visible(id, visible, t),
             Self::Links => graph.set_links_visible(id, visible),
         }
     }
@@ -38,10 +38,14 @@ fn visibility_controls(
     items: &[&ResourceId],
     target: &str,
     graph: &mut Graph,
+    t: &Topology,
 ) {
     ui.spacing_mut().item_spacing.x = 4.0;
     for control in [Control::Links, Control::Node] {
-        let count = items.iter().filter(|id| control.visible(graph, id)).count();
+        let count = items
+            .iter()
+            .filter(|id| control.visible(graph, id, t))
+            .count();
         let all = count == items.len();
         let mixed = count > 0 && !all;
         let action = if all { "Hide" } else { "Show" };
@@ -63,7 +67,7 @@ fn visibility_controls(
         });
         if response.clicked() {
             for id in items {
-                control.set_visible(graph, id, !all);
+                control.set_visible(graph, id, !all, t);
             }
         }
         if ui.is_rect_visible(rect) {
@@ -110,6 +114,7 @@ pub(crate) fn show(
     selected: Option<&ResourceId>,
     reveal: &mut Option<ResourceId>,
     graph: &mut Graph,
+    t: &Topology,
 ) -> Option<ResourceId> {
     profiling::scope!("editor.resources");
     let mut selection = None;
@@ -162,6 +167,7 @@ pub(crate) fn show(
                                         &items,
                                         &format!("all {}", kind.collection()),
                                         graph,
+                                        t,
                                     );
                                     if ui
                                         .add_sized(
@@ -223,6 +229,7 @@ pub(crate) fn show(
                                             &[id],
                                             &id.name,
                                             graph,
+                                            t,
                                         );
                                         if let Some(live) = graph.live.get(id) {
                                             let difference = live.difference();
@@ -240,7 +247,7 @@ pub(crate) fn show(
                                             }
                                         }
                                         let text = RichText::new(&id.name).color(
-                                            if graph.is_visible(id) {
+                                            if graph.resource_visible(id, t) {
                                                 colors.text
                                             } else {
                                                 colors.muted
@@ -341,6 +348,28 @@ mod tests {
 
         fn frame(&mut self, events: Vec<Event>) {
             self.time += 0.1;
+            let topology = Topology {
+                name: "resources".into(),
+                version: "0.6".into(),
+                source: String::new(),
+                nodes: self
+                    .resources
+                    .iter()
+                    .map(|id| vmctl_viz_core::Node {
+                        id: format!("{}:{}", id.kind.collection(), id.name),
+                        name: id.name.clone(),
+                        kind: if id.kind == ResourceKind::Vm {
+                            vmctl_viz_core::NodeKind::Machine
+                        } else {
+                            vmctl_viz_core::NodeKind::Network
+                        },
+                        resources: vec![id.clone()],
+                        fields: Vec::new(),
+                    })
+                    .collect(),
+                edges: Vec::new(),
+                diagnostics: Vec::new(),
+            };
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 500.0))),
                 time: Some(self.time),
@@ -358,6 +387,7 @@ mod tests {
                             self.selected.as_ref(),
                             &mut self.reveal,
                             &mut self.graph,
+                            &topology,
                         ) {
                             self.selected = Some(id);
                         }

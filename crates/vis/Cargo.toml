@@ -11,6 +11,7 @@ profile = ["profiling/profile-with-tracing", "dep:tracing-subscriber", "dep:trac
 [dependencies]
 anyhow.workspace = true
 profiling.workspace = true
+regex = "1.11"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
 ehttp = { version = "0.7", features = ["json"] }
 resvg = { version = "0.47", default-features = false, features = ["text"] }

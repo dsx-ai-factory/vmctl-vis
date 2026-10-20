@@ -1,6 +1,7 @@
 mod buses;
 pub mod export;
 mod layout;
+mod name_filter;
 mod paint;
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,7 @@ pub struct Graph {
     traffic_time: Option<f64>,
     pub(super) live: BTreeMap<ResourceId, crate::live::LiveResource>,
     hidden: BTreeSet<ResourceId>,
+    name_filter: name_filter::NameFilter,
     hidden_links: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
     rack_memberships: Vec<BTreeSet<String>>,
@@ -73,6 +75,7 @@ impl Default for Graph {
             traffic_time: None,
             live: BTreeMap::new(),
             hidden: BTreeSet::new(),
+            name_filter: Default::default(),
             hidden_links: BTreeSet::new(),
             positions: BTreeMap::new(),
             rack_memberships: Vec::new(),
@@ -129,22 +132,28 @@ impl Graph {
     }
 
     pub fn is_visible(&self, id: &ResourceId) -> bool {
-        !self.hidden.contains(id)
+        !self.hidden.contains(id) && !self.name_filter.hides_resource(id)
     }
 
     pub fn set_visible(&mut self, id: &ResourceId, visible: bool) {
-        let changed = if visible {
+        let mut changed = if visible {
             self.hidden.remove(id)
         } else {
             self.hidden.insert(id.clone())
         };
+        changed |= self.name_filter.set_visible(id, visible);
         if changed {
-            // Visibility changes reflow both views, including manually placed cards.
-            self.positions.clear();
-            self.focus_positions.clear();
-            self.overview_camera = None;
-            self.fit = true;
+            self.reflow_visibility();
         }
+    }
+
+    fn reflow_visibility(&mut self) {
+        // Visibility changes reflow both views, including manually placed cards.
+        self.positions.clear();
+        self.focus_positions.clear();
+        self.overview_camera = None;
+        self.clear_traffic();
+        self.fit = true;
     }
 
     pub fn remap_resource(&mut self, old: &ResourceId, new: &ResourceId) {
@@ -154,6 +163,7 @@ impl Graph {
         if self.hidden_links.remove(old) {
             self.hidden_links.insert(new.clone());
         }
+        self.name_filter.remap_resource(old, new);
     }
 
     pub fn links_visible(&self, id: &ResourceId) -> bool {
@@ -171,7 +181,7 @@ impl Graph {
     pub fn visible_topology(&self, t: &Topology) -> Topology {
         profiling::scope!("graph.visible_topology");
         let mut visible = t.clone();
-        if self.hidden.is_empty() {
+        if self.hidden.is_empty() && !self.name_filter.active() {
             return visible;
         }
         // Derived nodes follow their remaining connections. In particular, a host
@@ -183,9 +193,10 @@ impl Graph {
                     NodeKind::Interface | NodeKind::Egress | NodeKind::Missing
                 )
         };
-        visible
-            .nodes
-            .retain(|n| derived(n) || n.resources.iter().any(|id| self.is_visible(id)));
+        visible.nodes.retain(|n| {
+            !self.name_filter.hides_node(n)
+                && (derived(n) || n.resources.iter().any(|id| self.is_visible(id)))
+        });
         let ids: BTreeSet<_> = visible.nodes.iter().map(|n| n.id.as_str()).collect();
         visible
             .edges
@@ -257,7 +268,7 @@ impl Graph {
 
     pub fn select_resource(&mut self, id: Option<&ResourceId>, t: &Topology) {
         if let Some(id) = id {
-            self.set_visible(id, true);
+            self.set_resource_visible(id, true, t);
         }
         let visible = self.visible_topology(t);
         self.selected = id

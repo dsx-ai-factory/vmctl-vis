@@ -155,8 +155,13 @@ def main():
                 {"terminal.run": {"terminal": "shell", "command": "test \"$DEMO_PERSIST\" = persistent"}},
                 {"terminal.run": {"terminal": "shell", "command": "printf 'READ_READY\\n'; read answer; test \"$answer\" = yes", "wait": False}},
                 {"terminal.expect": {"terminal": "shell", "contains": "READ_READY"}},
-                {"terminal.send": {"terminal": "shell", "text": "yes\r"}},
+                {"view.fit": {}},
+                {"panel.maximize": "topology"},
+                {"screenshot": "input-before.png"},
+                {"terminal.send": {"terminal": "shell", "text": "yes\r", "focus": False}},
                 {"terminal.wait": "shell"},
+                {"screenshot": "input-after.png"},
+                {"panel.restore": {}},
                 {"network.capture.start": {"as": "traffic"}},
                 {"view.fit": {}},
                 {"terminal.run": {"terminal": "shell", "script": "for n in 1 2 3 4 5; do printf 'traffic %s\\n' \"$n\"; sleep .4; done\nprintf 'traffic-complete\\n'", "wait": False}},
@@ -177,7 +182,12 @@ def main():
                 {"panel.open": "terminal"},
                 {"screenshot": "terminal.png"},
             ])
-            assert len(result["steps"]) == 36, result
+            assert len(result["steps"]) == 41, result
+            def graph_pixels(name):
+                return subprocess.check_output(["ffmpeg", "-v", "error", "-i",
+                    str(directory / "screenshots" / name), "-vf", "crop=1280:700:0:0",
+                    "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            assert graph_pixels("input-before.png") == graph_pixels("input-after.png"), "terminal.send changed the graph view"
             snapshots = [e for e in map(json.loads, (directory / "events.jsonl").read_text().splitlines())
                          if e["event"] == "network_snapshot"]
             assert len(snapshots) == 1 and snapshots[0]["name"] == "observed-traffic", snapshots

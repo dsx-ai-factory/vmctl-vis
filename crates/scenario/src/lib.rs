@@ -634,7 +634,9 @@ impl Runner {
                 if first {
                     let id = self.terminal(&v.terminal)?.id;
                     let cursor = host.terminal_cursor(id)?;
-                    host.terminal_focus(id)?;
+                    if v.focus {
+                        host.terminal_focus(id)?;
+                    }
                     host.terminal_send(id, v.text.as_bytes())?;
                     self.terminals.get_mut(&v.terminal).unwrap().cursor = cursor;
                 }

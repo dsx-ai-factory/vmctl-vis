@@ -8,7 +8,7 @@ cargo run --release -- --scenario examples/scenarios/editor.yaml
 ```
 
 The [fabric isolation example](../examples/scenarios/fabric/README.md) preserves
-a complete remote-lab demo with controller checks, three NFS access tests,
+a complete remote-lab demo with controller checks, two NFS traffic tests,
 VNI-colored traffic, timed chapters, and a headless recording launcher.
 
 Install FFmpeg with the `libx264` encoder and `drawtext` filter on the desktop host. An alternate binary
@@ -330,7 +330,10 @@ another, or `terminal.close` to end a long-running process explicitly:
 
 For interactive programs, combine `wait: false`, `terminal.expect`,
 `terminal.send`, and `terminal.key`. Keys are `enter`, `tab`, `escape`, `ctrl_c`,
-`ctrl_d`, `up`, `down`, `left`, and `right`. `terminal.send` does not append Enter;
+`ctrl_d`, `up`, `down`, `left`, and `right`. `terminal.send.focus: false` sends
+input without opening or focusing Terminal, preserving the current graph view.
+The default is `true`; an empty `text` can focus a terminal without sending input.
+`terminal.send` does not append Enter;
 include `\r` or send an `enter` key. Raw input can also set persistent interactive
 shell state, for example `text: "export DEMO=1\r"`. A later child interpreter
 inherits exported values. An unfinished tracked command at the end fails the

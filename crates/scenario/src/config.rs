@@ -381,6 +381,8 @@ pub struct TerminalRun {
 pub struct TerminalSend {
     pub terminal: String,
     pub text: String,
+    #[serde(default = "yes")]
+    pub focus: bool,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

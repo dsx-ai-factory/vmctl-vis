@@ -48,6 +48,7 @@ impl Scene {
         }
         scene.route_local_nics(t);
         scene.route_bus_nics(t);
+        scene.route_devices(t);
         scene
     }
 
@@ -287,7 +288,7 @@ impl Scene {
 /// Route around an occupied grid only when the normal cable fan is blocked.
 /// Coordinates come from obstacle boundaries, keeping the search independent
 /// of pixel resolution, zoom, and the distance between resources.
-fn orthogonal_route(start: Pos2, end: Pos2, obstacles: &[Rect]) -> Option<Vec<Pos2>> {
+pub(super) fn orthogonal_route(start: Pos2, end: Pos2, obstacles: &[Rect]) -> Option<Vec<Pos2>> {
     use std::{cmp::Reverse, collections::BinaryHeap};
     let mut xs = vec![start.x, end.x];
     let mut ys = vec![start.y, end.y];

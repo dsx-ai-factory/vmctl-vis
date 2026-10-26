@@ -14,12 +14,14 @@ impl Scene {
         offsets: &BTreeMap<String, f32>,
         show_network: impl Fn(&str) -> bool,
     ) -> Self {
+        profiling::scope!("layout.buses");
+        let members = layout::network_members(t);
         let mut scene = Self::overview_cards(t, nic_counts, positions);
         scene.presidents.clear();
         scene
             .cards
             .retain(|id, _| !is_network(t.node(id).unwrap().kind));
-        scene.place_local_networks(t, &show_network);
+        scene.place_local_networks(&members, &show_network);
         let bounds = scene.bounds();
         let bounds = if bounds.is_finite() {
             bounds
@@ -33,7 +35,7 @@ impl Scene {
         networks.sort_by_key(|(_, index)| **index);
         for (id, _) in networks {
             if scene.network_owners.contains_key(id)
-                || (!show_network(id) && layout::members(t, id).len() < 2)
+                || (!show_network(id) && members.get(id.as_str()).map_or(0, BTreeSet::len) < 2)
             {
                 continue;
             }
@@ -47,16 +49,25 @@ impl Scene {
         scene.route_local_nics(t);
         scene.route_bus_nics(t);
         scene.route_devices(t);
+        scene.cache_attachment_paths(t);
+        scene.index_related(t);
         scene
     }
 
-    fn place_local_networks(&mut self, t: &Topology, show_network: &impl Fn(&str) -> bool) {
+    fn place_local_networks(
+        &mut self,
+        members: &BTreeMap<&str, BTreeSet<&str>>,
+        show_network: &impl Fn(&str) -> bool,
+    ) {
+        profiling::scope!("layout.place_local_networks");
         let mut local = BTreeMap::<String, Vec<String>>::new();
         for id in self.network_indices.keys() {
             if !show_network(id) {
                 continue;
             }
-            let members = layout::members(t, id);
+            let Some(members) = members.get(id.as_str()) else {
+                continue;
+            };
             if members.len() == 1 {
                 let owner = *members.first().unwrap();
                 self.network_owners.insert(id.clone(), owner.into());
@@ -83,6 +94,12 @@ impl Scene {
             .copied()
             .chain(self.groups.iter().map(|g| g.bounds))
             .collect();
+        let center_x = occupied
+            .iter()
+            .copied()
+            .fold(Rect::NOTHING, Rect::union)
+            .center()
+            .x;
         for (owner, networks) in local {
             let vm = self.cards[&owner];
             let anchor = self
@@ -118,13 +135,10 @@ impl Scene {
                 }
                 block
             };
-            let right = candidate(true);
-            let left = candidate(false);
-            let block = if right.left() - vm.right() <= vm.left() - left.right() {
-                right
-            } else {
-                left
-            };
+            // Keep the block on the outward side while its owner moves. A
+            // nearest-free-side comparison can suddenly flip across the rack
+            // when dragging changes the width of an adjacent grid gutter.
+            let block = candidate(anchor.center().x >= center_x);
             for (index, network) in networks.into_iter().enumerate() {
                 let min = block.min
                     + vec2(
@@ -139,6 +153,7 @@ impl Scene {
     }
 
     fn route_bus_nics(&mut self, t: &Topology) {
+        profiling::scope!("layout.route_bus_nics");
         let mut cables: Vec<_> = t
             .edges
             .iter()
@@ -150,57 +165,79 @@ impl Scene {
                 .then(a.to.cmp(&b.to))
                 .then(a.id.cmp(&b.id))
         });
+        let mut ports = BTreeMap::<&str, Vec<&str>>::new();
+        for edge in &cables {
+            ports.entry(&edge.from).or_default().push(&edge.id);
+        }
+        let ports: BTreeMap<_, _> = ports
+            .into_values()
+            .flat_map(|ports| {
+                let count = ports.len();
+                ports
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(slot, id)| (id, (slot, count)))
+            })
+            .collect();
+        let mut columns = BTreeMap::<u32, BTreeMap<&str, (usize, usize)>>::new();
         for edge in &cables {
             let (Some(card), Some(bus)) = (self.cards.get(&edge.from), self.bands.get(&edge.to))
             else {
                 continue;
             };
-            let ports: Vec<_> = cables.iter().filter(|e| e.from == edge.from).collect();
-            let slot = ports.iter().position(|e| e.id == edge.id).unwrap();
-            let spacing = 14.0_f32.min((card.width() - 32.0) / ports.len() as f32);
+            let (slot, port_count) = ports[edge.id.as_str()];
+            let spacing = 14.0_f32.min((card.width() - 32.0) / port_count as f32);
             let start = pos2(
-                card.center().x + (slot as f32 - (ports.len() - 1) as f32 / 2.0) * spacing,
+                card.center().x + (slot as f32 - (port_count - 1) as f32 / 2.0) * spacing,
                 card.bottom(),
             );
             // Give every cable in a column a separate gutter track, including
             // repeated NICs and machines stacked above one another.
-            let column: Vec<_> = cables
-                .iter()
-                .filter(|e| {
-                    self.cards
-                        .get(&e.from)
-                        .is_some_and(|r| (r.center().x - card.center().x).abs() < 1.0)
-                })
-                .collect();
-            let lane = (column.iter().position(|e| e.id == edge.id).unwrap() + 1) as f32
-                / (column.len() + 1) as f32;
+            let column = columns.entry(card.center().x.to_bits()).or_insert_with(|| {
+                let column: Vec<_> = cables
+                    .iter()
+                    .filter(|e| {
+                        self.cards
+                            .get(&e.from)
+                            .is_some_and(|r| (r.center().x - card.center().x).abs() < 1.0)
+                    })
+                    .collect();
+                let count = column.len();
+                column
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, edge)| (edge.id.as_str(), (index, count)))
+                    .collect()
+            });
+            let (lane_index, lane_count) = column[edge.id.as_str()];
+            let lane = (lane_index + 1) as f32 / (lane_count + 1) as f32;
             let gutter = 10.0 + lane * 28.0;
-            let y = start.y + 10.0 + (1.0 - (slot + 1) as f32 / (ports.len() + 1) as f32) * 16.0;
+            let y = start.y + 10.0 + (1.0 - (slot + 1) as f32 / (port_count + 1) as f32) * 16.0;
             let clear = |a: Pos2, b: Pos2| {
                 let segment = Rect::from_two_pos(a, b).expand(1.0);
                 self.cards
                     .iter()
                     .all(|(id, r)| id == &edge.from || !r.intersects(segment))
             };
-            let mut channels = vec![card.right() + gutter];
-            // Off-grid upstream cards or manual drags may block the usual
-            // gutter. Try nearby clear columns without moving any resources.
-            channels.extend(
-                self.cards
-                    .values()
-                    .flat_map(|r| [r.right() + gutter, r.left() - gutter]),
-            );
-            channels.sort_by(|a, b| {
-                (a - start.x)
-                    .abs()
-                    .total_cmp(&(b - start.x).abs())
-                    .then(a.total_cmp(b))
-            });
-            channels.dedup();
             let end_y = bus.center().y;
             let x = if clear(start, pos2(start.x, end_y)) {
                 start.x
             } else {
+                // Off-grid upstream cards or manual drags may block the usual
+                // gutter. Search alternatives only when the direct route is blocked.
+                let mut channels = vec![card.right() + gutter];
+                channels.extend(
+                    self.cards
+                        .values()
+                        .flat_map(|r| [r.right() + gutter, r.left() - gutter]),
+                );
+                channels.sort_by(|a, b| {
+                    (a - start.x)
+                        .abs()
+                        .total_cmp(&(b - start.x).abs())
+                        .then(a.total_cmp(b))
+                });
+                channels.dedup();
                 channels
                     .into_iter()
                     .find(|x| {
@@ -220,6 +257,7 @@ impl Scene {
     }
 
     fn route_local_nics(&mut self, t: &Topology) {
+        profiling::scope!("layout.route_local_nics");
         let obstacles: Vec<_> = self.cards.values().map(|r| r.expand(6.0)).collect();
         let mut edges: Vec<_> = t
             .edges
@@ -290,6 +328,7 @@ impl Scene {
 /// Coordinates come from obstacle boundaries, keeping the search independent
 /// of pixel resolution, zoom, and the distance between resources.
 pub(super) fn orthogonal_route(start: Pos2, end: Pos2, obstacles: &[Rect]) -> Option<Vec<Pos2>> {
+    profiling::scope!("layout.orthogonal_route");
     use std::{cmp::Reverse, collections::BinaryHeap};
     let mut xs = vec![start.x, end.x];
     let mut ys = vec![start.y, end.y];

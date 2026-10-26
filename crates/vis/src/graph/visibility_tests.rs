@@ -13,7 +13,7 @@ fn name_regex_removes_matches_and_orphans_and_reflows_both_layouts() {
         for position in graph.positions.values_mut() {
             *position += vec2(4000.0, 2000.0);
         }
-        graph.set_name_filter("^gateway$|^worker-".into());
+        graph.hide_names("^gateway$|^worker-".into());
         let visible = graph.visible_topology(&t);
         visible.validate().unwrap();
         assert!(visible.node("vm:gateway").is_none());
@@ -27,7 +27,7 @@ fn name_regex_removes_matches_and_orphans_and_reflows_both_layouts() {
         expected.set_network_layout(mode);
         expected.sync(&visible, &t.nic_counts());
         assert_eq!(graph.positions, expected.positions);
-        graph.set_name_filter(String::new());
+        graph.hide_names(String::new());
         let restored = graph.visible_topology(&t);
         assert_eq!(restored.nodes.len(), t.nodes.len());
         assert_eq!(restored.edges.len(), t.edges.len());
@@ -41,15 +41,15 @@ fn name_regex_invalid_edits_preserve_last_valid_filter_and_manual_hiding() {
     let t = manifest::topology(&crate::test_support::document());
     let mut graph = Graph::default();
     graph.set_visible(&ResourceId::new(ResourceKind::Vm, "controller"), false);
-    graph.set_name_filter("gateway".into());
-    graph.set_name_filter("[".into());
+    graph.hide_names("gateway".into());
+    graph.hide_names("[".into());
     assert!(graph.visible_topology(&t).node("vm:gateway").is_none());
-    graph.set_name_filter(String::new());
+    graph.hide_names(String::new());
     let visible = graph.visible_topology(&t);
     assert!(visible.node("vm:gateway").is_some());
     assert!(visible.node("vm:controller").is_none());
 
-    graph.set_name_filter(".*".into());
+    graph.hide_names(".*".into());
     let empty = graph.visible_topology(&t);
     empty.validate().unwrap();
     assert!(empty.nodes.is_empty());
@@ -64,19 +64,19 @@ fn name_regex_matches_names_including_derived_nodes_and_new_resources() {
     let original = manifest::topology(&doc);
     let mut graph = Graph::default();
     // Resource IDs and fields are not part of a name match.
-    graph.set_name_filter("^vm:|VM declaration".into());
+    graph.hide_names("^vm:|VM declaration".into());
     assert_eq!(
         graph.visible_topology(&original).nodes.len(),
         original.nodes.len()
     );
-    graph.set_name_filter("GATEWAY".into());
+    graph.hide_names("GATEWAY".into());
     assert!(
         graph
             .visible_topology(&original)
             .node("vm:gateway")
             .is_some()
     );
-    graph.set_name_filter("(?i)GATEWAY".into());
+    graph.hide_names("(?i)GATEWAY".into());
     assert!(
         graph
             .visible_topology(&original)
@@ -86,17 +86,17 @@ fn name_regex_matches_names_including_derived_nodes_and_new_resources() {
 
     let id = doc.create(ResourceKind::Vm).unwrap();
     let renamed = doc.rename(&id, "new-bmc").unwrap();
-    graph.set_name_filter("bmc".into());
+    graph.hide_names("bmc".into());
     let t = manifest::topology(&doc);
     assert!(graph.visible_topology(&t).node("vm:new-bmc").is_none());
-    assert!(!graph.is_visible(&renamed));
+    assert!(!graph.resource_visible(&renamed, &t));
 
     let derived = original
         .nodes
         .iter()
         .find(|node| node.kind == NodeKind::Egress)
         .unwrap();
-    graph.set_name_filter(format!("^{}$", regex::escape(&derived.name)));
+    graph.hide_names(format!("^{}$", regex::escape(&derived.name)));
     let visible = graph.visible_topology(&original);
     visible.validate().unwrap();
     assert!(visible.node(&derived.id).is_none());
@@ -108,17 +108,17 @@ fn name_regex_preserves_explicit_reveal_until_filter_changes_and_exits_hidden_fo
     let t = manifest::topology(&crate::test_support::document());
     let mut graph = Graph::default();
     let resource = ResourceId::new(ResourceKind::Vm, "controller");
-    graph.set_name_filter("controller".into());
-    assert!(!graph.is_visible(&resource));
+    graph.hide_names("controller".into());
+    assert!(!graph.resource_visible(&resource, &t));
     graph.select_resource(Some(&resource), &t);
     assert_eq!(graph.selected.as_deref(), Some("vm:controller"));
-    assert!(graph.is_visible(&resource));
+    assert!(graph.resource_visible(&resource, &t));
     graph.set_visible(&resource, false);
     assert!(graph.visible_topology(&t).node("vm:controller").is_none());
-    graph.set_visible(&resource, true);
+    graph.set_resource_visible(&resource, true, &t);
     assert!(graph.visible_topology(&t).node("vm:controller").is_some());
-    graph.set_name_filter("^controller$".into());
-    assert!(!graph.is_visible(&resource));
+    graph.hide_names("^controller$".into());
+    assert!(!graph.resource_visible(&resource, &t));
     let visible = graph.visible_topology(&t);
     graph.sync(&visible, &t.nic_counts());
     graph.positions.get_mut("vm:gateway").unwrap().x += 200.0;
@@ -128,7 +128,7 @@ fn name_regex_preserves_explicit_reveal_until_filter_changes_and_exits_hidden_fo
     assert_eq!(graph.positions, positions);
     assert!(!graph.fit);
     graph.focus("network:admin", &t);
-    graph.set_name_filter("^admin$".into());
+    graph.hide_names("^admin$".into());
     let visible = graph.visible_topology(&t);
     graph.sync(&visible, &t.nic_counts());
     assert!(graph.focused.is_none());
@@ -155,16 +155,16 @@ vms:
     let t = manifest::topology(&doc);
     let alias = ResourceId::new(ResourceKind::Network, "management");
     let mut graph = Graph::default();
-    graph.set_name_filter("^bmc$".into());
+    graph.hide_names("^bmc$".into());
     let visible = graph.visible_topology(&t);
     visible.validate().unwrap();
     assert!(visible.node("network:bmc").is_none());
     assert!(visible.node("interface:eth0").is_some());
     assert!(!graph.resource_visible(&alias, &t));
-    graph.set_visible(&alias, true);
+    graph.set_resource_visible(&alias, true, &t);
     assert!(graph.resource_visible(&alias, &t));
     assert!(graph.visible_topology(&t).node("network:bmc").is_some());
-    graph.set_name_filter("^eth0$".into());
+    graph.hide_names("^eth0$".into());
     assert!(graph.resource_visible(&alias, &t));
     assert!(graph.visible_topology(&t).node("interface:eth0").is_none());
 }

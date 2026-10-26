@@ -11,7 +11,7 @@ import configuration as config
 from build import validate
 
 
-NETWORKS = json.loads((Path(__file__).parent.parent / 'netris/networks.json').read_text())
+NETWORKS = json.loads((Path(__file__).parent / 'networks.json').read_text())
 POLICY = """vrf Vrf_2
  vni 3
 exit-vrf
@@ -94,7 +94,8 @@ class ConfigurationTests(unittest.TestCase):
                                                             name=n['name'], vni=n['vni'])
             rows['/api/v2/server-cluster/' + str(n['cluster'])] = {
                 'id': n['cluster'], 'state': 'active', 'vpc': {'id': n['netrisVpc']},
-                'servers': [{'id': n['cluster'] + 10, 'name': n['storageName'], 'shared': False}]}
+                'servers': [{'id': index + n['cluster'] * 10, 'name': name, 'shared': False}
+                            for index, name in enumerate(n['storageNames'])]}
         return rows
 
     def test_netris_checks_storage_vni_and_membership(self):
@@ -111,19 +112,35 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_empty_second_cluster_matches_the_coworker_workflow(self):
         networks = copy.deepcopy(NETWORKS)
-        networks[1].pop('storageName')
+        networks[1]['storageNames'] = []
         rows = self.netris_inventory()
         rows['/api/v2/server-cluster/' + str(networks[1]['cluster'])].pop('servers')
         config.netris_configuration(rows.__getitem__, networks)
 
-    def storage(self, export):
-        address = json.dumps([{'mtu': 9000, 'addr_info': [{'local': NETWORKS[0]['storageAddress']}]}])
+    def test_builder_rejects_a_reachable_negative_target(self):
+        networks = copy.deepcopy(NETWORKS)
+        networks[0]['storageNames'].remove(networks[1]['storageName'])
+        networks[1]['storageNames'].append(networks[1]['storageName'])
+        with self.assertRaisesRegex(ValueError, 'Storage 1 must belong'):
+            validate(networks)
+
+    def test_netris_rejects_storage_in_the_wrong_cluster(self):
+        rows = self.netris_inventory()
+        first = rows['/api/v2/server-cluster/1']
+        second = rows['/api/v2/server-cluster/2']
+        second['servers'].append(first['servers'].pop())
+        with self.assertRaisesRegex(RuntimeError, 'storage membership'):
+            config.netris_configuration(rows.__getitem__, NETWORKS)
+
+    def storage(self, export, storage=1):
+        address = json.dumps([{'mtu': 9000, 'addr_info': [{'local': NETWORKS[storage - 1]['storageAddress']}]}])
         with patch.object(config, 'command', side_effect=[address, export]):
-            config.storage_configuration(NETWORKS)
+            config.storage_configuration(NETWORKS, storage)
 
     def test_nfs_permissions_must_not_explain_denial(self):
-        for client in ('<world>', '*', '10.123.0.0/24'):
-            self.storage(f'/srv/nfs/vpc\n\t{client}(sync,rw,root_squash)\n')
+        for storage in (1, 2):
+            for client in ('<world>', '*', '10.123.0.0/24'):
+                self.storage(f'/srv/nfs/vpc\n\t{client}(sync,rw,root_squash)\n', storage)
         for export in (
                 '/srv/nfs/vpc 10.123.0.8/29(rw,root_squash)\n',
                 '/srv/nfs/vpc <world>(ro,root_squash)\n',

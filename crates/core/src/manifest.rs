@@ -3,7 +3,7 @@
 use crate::{
     Document, Edge, EdgeKind, Field, Node, NodeKind, ResourceId, ResourceKind, Topology, schema::*,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 fn node(
     id: String,
@@ -338,8 +338,11 @@ pub fn topology(doc: &Document) -> Topology {
         node.fields
             .push(Field::new("Managed NICs", nic_counts[&node.id].to_string()));
     }
+    // Missing targets become visible draft resources. Index once instead of
+    // scanning every declared node for every edge on each projection.
+    let mut node_ids: HashSet<_> = t.nodes.iter().map(|n| n.id.clone()).collect();
     for e in &t.edges {
-        if !t.nodes.iter().any(|n| n.id == e.to) {
+        if node_ids.insert(e.to.clone()) {
             t.diagnostics
                 .push(format!("{} references missing {}", e.from, e.to));
             t.nodes.push(node(

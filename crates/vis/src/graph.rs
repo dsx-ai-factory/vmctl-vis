@@ -5,6 +5,9 @@ mod layout;
 pub use focus_set::OtherNodes;
 mod name_filter;
 mod paint;
+mod performance;
+#[cfg(test)]
+mod performance_tests;
 #[cfg(test)]
 mod tests;
 mod traffic;
@@ -17,7 +20,10 @@ use eframe::egui::{
 };
 use layout::{Scene, is_network};
 use std::collections::{BTreeMap, BTreeSet};
+use std::{cell::RefCell, sync::Arc};
 use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
+
+const MIN_ZOOM: f32 = 0.001;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 enum NetworkLayout {
@@ -35,7 +41,11 @@ pub(super) enum TrafficColorMode {
 
 #[derive(Clone)]
 pub struct Graph {
+    visible_cache: RefCell<Option<performance::VisibleCache>>,
+    sync_cache: Option<Arc<performance::SyncCache>>,
+    scene_cache: RefCell<Option<performance::SceneCache>>,
     network_layout: NetworkLayout,
+    group_columns: usize,
     pub(super) traffic_color_mode: TrafficColorMode,
     pub(super) vni_colors: crate::network::VniColors,
     show_all_networks: bool,
@@ -46,7 +56,6 @@ pub struct Graph {
     traffic_time: Option<f64>,
     pub(super) live: BTreeMap<ResourceId, crate::live::LiveResource>,
     hidden: BTreeSet<ResourceId>,
-    name_filter: name_filter::NameFilter,
     hidden_links: BTreeSet<ResourceId>,
     positions: BTreeMap<String, Pos2>,
     rack_memberships: Vec<BTreeSet<String>>,
@@ -68,7 +77,11 @@ pub struct Graph {
 impl Default for Graph {
     fn default() -> Self {
         Self {
+            visible_cache: Default::default(),
+            sync_cache: None,
+            scene_cache: Default::default(),
             network_layout: NetworkLayout::default(),
+            group_columns: 3,
             traffic_color_mode: TrafficColorMode::default(),
             vni_colors: Default::default(),
             show_all_networks: false,
@@ -79,7 +92,6 @@ impl Default for Graph {
             traffic_time: None,
             live: BTreeMap::new(),
             hidden: BTreeSet::new(),
-            name_filter: Default::default(),
             hidden_links: BTreeSet::new(),
             positions: BTreeMap::new(),
             rack_memberships: Vec::new(),
@@ -115,6 +127,12 @@ impl Graph {
         {
             graph.traffic_color_mode = TrafficColorMode::Vni;
         }
+        if let Some(columns) = storage
+            .and_then(|s| s.get_string("group_columns"))
+            .and_then(|value| value.parse::<usize>().ok())
+        {
+            graph.group_columns = columns.clamp(1, 12);
+        }
         graph
     }
 
@@ -127,27 +145,28 @@ impl Graph {
             }
             .into(),
         );
+        storage.set_string("group_columns", self.group_columns.to_string());
     }
 
     pub fn clear_document(&mut self) {
         *self = Self {
             traffic_color_mode: self.traffic_color_mode,
+            group_columns: self.group_columns,
             vni_colors: std::mem::take(&mut self.vni_colors),
             ..Self::default()
         };
     }
 
     pub fn is_visible(&self, id: &ResourceId) -> bool {
-        !self.hidden.contains(id) && !self.name_filter.hides_resource(id)
+        !self.hidden.contains(id)
     }
 
     pub fn set_visible(&mut self, id: &ResourceId, visible: bool) {
-        let mut changed = if visible {
+        let changed = if visible {
             self.hidden.remove(id)
         } else {
             self.hidden.insert(id.clone())
         };
-        changed |= self.name_filter.set_visible(id, visible);
         if changed {
             self.reflow_visibility();
         }
@@ -169,7 +188,6 @@ impl Graph {
         if self.hidden_links.remove(old) {
             self.hidden_links.insert(new.clone());
         }
-        self.name_filter.remap_resource(old, new);
     }
 
     pub fn links_visible(&self, id: &ResourceId) -> bool {
@@ -187,7 +205,7 @@ impl Graph {
     pub fn visible_topology(&self, t: &Topology) -> Topology {
         profiling::scope!("graph.visible_topology");
         let mut visible = t.clone();
-        if self.hidden.is_empty() && !self.name_filter.active() && !self.focus_set.isolating() {
+        if self.hidden.is_empty() && !self.focus_set.isolating() {
             return visible;
         }
         // Derived nodes follow their remaining connections. In particular, a host
@@ -200,8 +218,7 @@ impl Graph {
                 )
         };
         visible.nodes.retain(|n| {
-            !self.focus_set.hides(&n.id)
-                && !self.name_filter.hides_node(n)
+            !self.focus_set.hides(n)
                 && (derived(n) || n.resources.iter().any(|id| self.is_visible(id)))
         });
         let ids: BTreeSet<_> = visible.nodes.iter().map(|n| n.id.as_str()).collect();
@@ -214,7 +231,9 @@ impl Graph {
             .flat_map(|e| [e.from.as_str(), e.to.as_str()])
             .collect();
         visible.nodes.retain(|n| {
-            !derived(n) || connected.contains(n.id.as_str()) || self.focus_set.contains(&n.id)
+            !derived(n)
+                || connected.contains(n.id.as_str())
+                || (!self.focus_set.inverse && self.focus_set.contains(n))
         });
         visible
     }
@@ -381,6 +400,10 @@ impl Graph {
                 ui.selectable_value(&mut layout, NetworkLayout::Buses, "Network buses");
             });
         self.set_network_layout(layout);
+        ui.label("Group columns");
+        let mut group_columns = self.group_columns;
+        ui.add(egui::DragValue::new(&mut group_columns).range(1..=12));
+        self.set_group_columns(group_columns);
         if layout == NetworkLayout::Buses && self.focused.is_none() {
             let mut show_all = self.show_all_networks;
             ui.checkbox(&mut show_all, "Show all networks");
@@ -398,6 +421,14 @@ impl Graph {
         }
     }
 
+    fn set_group_columns(&mut self, columns: usize) {
+        let columns = columns.clamp(1, 12);
+        if self.group_columns != columns {
+            self.group_columns = columns;
+            self.reflow_visibility();
+        }
+    }
+
     fn set_network_layout(&mut self, layout: NetworkLayout) {
         if self.network_layout != layout {
             self.network_layout = layout;
@@ -411,6 +442,23 @@ impl Graph {
 
     fn sync(&mut self, t: &Topology, nic_counts: &BTreeMap<String, usize>) {
         profiling::scope!("graph.sync");
+        // Selection is public and does not affect layout. Prune it even when
+        // the layout snapshot is unchanged.
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|id| t.node(id).is_none())
+        {
+            self.selected = None;
+        }
+        if self
+            .sync_cache
+            .as_ref()
+            .is_some_and(|cache| cache.matches(self, t, nic_counts))
+        {
+            return;
+        }
+        profiling::scope!("graph.sync.rebuild");
         self.bus_offsets
             .retain(|id, _| t.node(id).is_some_and(|n| is_network(n.kind)));
         let memberships: Vec<_> = layout::rack_memberships(t)
@@ -424,7 +472,7 @@ impl Graph {
             self.rack_memberships = memberships;
             self.upstream_nodes = upstream;
         }
-        layout::sync_overview(t, nic_counts, &mut self.positions);
+        layout::sync_overview(t, nic_counts, &mut self.positions, self.group_columns);
         if self
             .focused
             .as_ref()
@@ -436,29 +484,38 @@ impl Graph {
         if let Some(id) = &self.focused {
             layout::sync_focus(t, nic_counts, id, &mut self.focus_positions);
         }
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|id| t.node(id).is_none())
-        {
-            self.selected = None;
-        }
+        self.sync_cache = Some(Arc::new(performance::SyncCache::new(self, t, nic_counts)));
     }
 
-    fn scene(&self, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Scene {
+    fn scene(&self, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Arc<Scene> {
         profiling::scope!("graph.scene");
-        if let Some(id) = &self.focused {
+        if let Some(cache) = self.scene_cache.borrow().as_ref()
+            && cache.matches(self, t, nic_counts)
+        {
+            return Arc::clone(&cache.scene);
+        }
+        profiling::scope!("graph.scene.rebuild");
+        let scene = if let Some(id) = &self.focused {
             Scene::focused(t, id, &self.focus_positions)
         } else {
             match self.network_layout {
                 NetworkLayout::Compact => Scene::overview(t, nic_counts, &self.positions),
                 NetworkLayout::Buses => {
                     Scene::buses(t, nic_counts, &self.positions, &self.bus_offsets, |id| {
-                        self.show_all_networks || self.focus_set.contains(id)
+                        self.show_all_networks
+                            || (!self.focus_set.inverse && self.focus_set.contains_id(id, t))
                     })
                 }
             }
-        }
+        };
+        let scene = Arc::new(scene);
+        *self.scene_cache.borrow_mut() = Some(performance::SceneCache::new(
+            self,
+            t,
+            nic_counts,
+            Arc::clone(&scene),
+        ));
+        scene
     }
 
     fn move_network(&mut self, id: &str, delta: Vec2) {
@@ -489,7 +546,7 @@ impl Graph {
         if bounds.is_finite() {
             self.zoom = (viewport.width() / bounds.width())
                 .min(viewport.height() / bounds.height())
-                .clamp(0.001, max_zoom);
+                .clamp(MIN_ZOOM, max_zoom);
             self.pan = -bounds.center().to_vec2() * self.zoom;
         }
     }
@@ -521,6 +578,11 @@ impl Graph {
         let colors = Palette::of(ui);
         self.sync(t, nic_counts);
         let scene = self.scene(t, nic_counts);
+        let (lookups, edge_visibility) = {
+            let cache = self.scene_cache.borrow();
+            let cache = cache.as_ref().unwrap();
+            (Arc::clone(cache.lookups()), cache.edge_visibility(self))
+        };
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = response.rect;
         if !rect.is_positive() {
@@ -565,7 +627,7 @@ impl Graph {
             if delta != 0.0 {
                 self.framing = None;
                 let old = self.zoom;
-                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(0.08, 30.0);
+                self.zoom = (self.zoom * (delta * 0.002).exp()).clamp(MIN_ZOOM, 30.0);
                 let offset =
                     ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center()) - rect.center();
                 self.pan = offset - (offset - self.pan) * (self.zoom / old);
@@ -580,57 +642,65 @@ impl Graph {
         }
         let filter = filter.to_lowercase();
         let additive = ui.input(|i| i.modifiers.command || i.modifiers.ctrl || i.modifiers.shift);
+        let dragged = ui.ctx().dragged_id();
         let mut focus_request = None;
-        for group in &scene.groups {
-            let r = view.rect(group.bounds);
-            let header = Rect::from_min_size(r.min, vec2(r.width(), 26.0 * view.zoom));
-            let hit = ui.interact(
-                header.intersect(rect),
-                ui.id().with((&group.label, "rack-group")),
-                Sense::click_and_drag(),
-            );
-            if hit.dragged() {
-                self.move_rack_group(group, &scene, ui.input(|i| i.pointer.delta()) / view.zoom);
+        {
+            profiling::scope!("graph.paint.groups");
+            for group in &scene.groups {
+                let r = view.rect(group.bounds);
+                let header = Rect::from_min_size(r.min, vec2(r.width(), 26.0 * view.zoom));
+                let id = ui.id().with((&group.label, "rack-group"));
+                if !painter.clip_rect().intersects(r) && dragged != Some(id) {
+                    continue;
+                }
+                let hit = ui.interact(header.intersect(rect), id, Sense::click_and_drag());
+                if hit.dragged() {
+                    self.move_rack_group(
+                        group,
+                        &scene,
+                        ui.input(|i| i.pointer.delta()) / view.zoom,
+                    );
+                }
+                if !painter.clip_rect().intersects(r) {
+                    continue;
+                }
+                let active = group.members.iter().any(|id| self.node_active(id, t));
+                let painter = dimmed_painter(&painter, self.focus_set.active() && !active);
+                let stroke = if active {
+                    colors.accent
+                } else {
+                    colors.muted.gamma_multiply(0.5)
+                };
+                painter.rect(
+                    r,
+                    8.0,
+                    tint(colors.canvas, colors.muted, 0.035),
+                    Stroke::new(if active { 1.5 } else { 1.0 }, stroke),
+                    StrokeKind::Inside,
+                );
+                view.text(
+                    &painter,
+                    header.shrink(2.0 * view.zoom),
+                    header.left_center() + vec2(12.0 * view.zoom, 0.0),
+                    Align2::LEFT_CENTER,
+                    ellipsize(
+                        &group.label,
+                        header.width() - 110.0 * view.zoom,
+                        14.0 * view.zoom,
+                    ),
+                    FontId::proportional((14.0 * view.zoom).max(9.0)),
+                    colors.text,
+                );
+                view.text(
+                    &painter,
+                    header,
+                    header.right_center() - vec2(12.0 * view.zoom, 0.0),
+                    Align2::RIGHT_CENTER,
+                    format!("{} resources", group.members.len()),
+                    FontId::proportional((10.0 * view.zoom).max(7.0)),
+                    colors.muted,
+                );
             }
-            if !painter.clip_rect().intersects(r) {
-                continue;
-            }
-            let active = group.members.iter().any(|id| self.node_active(id));
-            let painter = dimmed_painter(&painter, self.focus_set.active() && !active);
-            let stroke = if active {
-                colors.accent
-            } else {
-                colors.muted.gamma_multiply(0.5)
-            };
-            painter.rect(
-                r,
-                8.0,
-                tint(colors.canvas, colors.muted, 0.035),
-                Stroke::new(if active { 1.5 } else { 1.0 }, stroke),
-                StrokeKind::Inside,
-            );
-            view.text(
-                &painter,
-                header.shrink(2.0 * view.zoom),
-                header.left_center() + vec2(12.0 * view.zoom, 0.0),
-                Align2::LEFT_CENTER,
-                ellipsize(
-                    &group.label,
-                    header.width() - 110.0 * view.zoom,
-                    14.0 * view.zoom,
-                ),
-                FontId::proportional((14.0 * view.zoom).max(9.0)),
-                colors.text,
-            );
-            view.text(
-                &painter,
-                header,
-                header.right_center() - vec2(12.0 * view.zoom, 0.0),
-                Align2::RIGHT_CENTER,
-                format!("{} resources", group.members.len()),
-                FontId::proportional((10.0 * view.zoom).max(7.0)),
-                colors.muted,
-            );
         }
         for (label, bounds) in &scene.tier_labels {
             let r = view.rect(*bounds);
@@ -644,312 +714,337 @@ impl Graph {
                 colors.muted,
             );
         }
-        for (id, bounds) in &scene.bands {
-            let node = t.node(id).unwrap();
-            let r = view.rect(*bounds);
-            let focused = self.focused.as_deref() == Some(id);
-            let header = network_header(r, focused, view.zoom);
-            let mut hit = ui.interact(
-                (if focused { header } else { r }).intersect(rect),
-                ui.id().with((id, "header")),
-                Sense::click_and_drag(),
-            );
-            for (i, edge) in borders(r).into_iter().enumerate() {
-                hit = hit.union(ui.interact(
-                    edge.intersect(rect),
-                    ui.id().with((id, "border", i)),
+        {
+            profiling::scope!("graph.paint.networks");
+            for (id, bounds) in &scene.bands {
+                let node = lookups.node(t, id).unwrap();
+                let r = view.rect(*bounds);
+                let header_id = ui.id().with((id, "header"));
+                let border_ids = [0usize, 1, 2, 3].map(|i| ui.id().with((id, "border", i)));
+                if !painter.clip_rect().intersects(r)
+                    && !dragged.is_some_and(|id| id == header_id || border_ids.contains(&id))
+                {
+                    continue;
+                }
+                let focused = self.focused.as_deref() == Some(id);
+                let header = network_header(r, focused, view.zoom);
+                let mut hit = ui.interact(
+                    (if focused { header } else { r }).intersect(rect),
+                    header_id,
                     Sense::click_and_drag(),
-                ));
-            }
-            if hit.clicked() || hit.drag_started() {
-                selection_clicked = true;
-                self.click_node(id, additive);
-            }
-            if hit.double_clicked() {
-                focus_request = Some(id.clone());
-            }
-            if hit.dragged() {
-                self.move_network(id, ui.input(|i| i.pointer.delta()) / view.zoom);
-            }
-            if !painter.clip_rect().intersects(r) {
-                continue;
-            }
-            let active = self.node_active(id);
-            let related = self.node_related(t, &scene, id);
-            let dim = !matches_filter(node, &filter)
-                && !layout::members(t, id)
-                    .iter()
-                    .any(|m| t.node(m).is_some_and(|n| matches_filter(n, &filter)));
-            let painter = dimmed_painter(
-                &painter,
-                (dim && !active) || (self.highlighting() && !active && !related),
-            );
-            let accent = scene.network_color(colors, id);
-            painter.rect_filled(
-                r,
-                6.0,
-                tint(colors.canvas, accent, if active { 0.07 } else { 0.025 }),
-            );
-            painter.rect_filled(
-                header,
-                5.0,
-                tint(colors.canvas, accent, if active { 0.10 } else { 0.05 }),
-            );
-            // Outline after both fills so the label panel cannot cover the
-            // bus's left, top, and bottom borders.
-            painter.rect_stroke(
-                r,
-                6.0,
-                Stroke::new(
-                    if active { 2.0 } else { 1.0 },
-                    accent.gamma_multiply(if active || related { 1.0 } else { 0.7 }),
-                ),
-                StrokeKind::Inside,
-            );
-            if node.kind == NodeKind::ExternalNetwork {
+                );
+                for (i, edge) in borders(r).into_iter().enumerate() {
+                    hit = hit.union(ui.interact(
+                        edge.intersect(rect),
+                        border_ids[i],
+                        Sense::click_and_drag(),
+                    ));
+                }
+                if hit.clicked() || hit.drag_started() {
+                    selection_clicked = true;
+                    self.click_node(id, additive, t);
+                }
+                if hit.double_clicked() {
+                    focus_request = Some(id.clone());
+                }
+                if hit.dragged() {
+                    self.move_network(id, ui.input(|i| i.pointer.delta()) / view.zoom);
+                }
+                if !painter.clip_rect().intersects(r) {
+                    continue;
+                }
+                let active = self.node_active(id, t);
+                let related = self.node_related(t, &scene, id);
+                let members = lookups.network_members.get(id);
+                let dim = !matches_filter(node, &filter)
+                    && !members.into_iter().flatten().any(|m| {
+                        lookups
+                            .node(t, m)
+                            .is_some_and(|n| matches_filter(n, &filter))
+                    });
+                let painter = dimmed_painter(
+                    &painter,
+                    (dim && !active) || (self.highlighting() && !active && !related),
+                );
+                let accent = scene.network_color(colors, id);
+                painter.rect_filled(
+                    r,
+                    6.0,
+                    tint(colors.canvas, accent, if active { 0.07 } else { 0.025 }),
+                );
+                painter.rect_filled(
+                    header,
+                    5.0,
+                    tint(colors.canvas, accent, if active { 0.10 } else { 0.05 }),
+                );
+                // Outline after both fills so the label panel cannot cover the
+                // bus's left, top, and bottom borders.
                 painter.rect_stroke(
-                    r.shrink(4.0),
-                    4.0,
-                    Stroke::new(1.0, accent.gamma_multiply(0.6)),
+                    r,
+                    6.0,
+                    Stroke::new(
+                        if active { 2.0 } else { 1.0 },
+                        accent.gamma_multiply(if active || related { 1.0 } else { 0.7 }),
+                    ),
                     StrokeKind::Inside,
                 );
-            }
-            let show_details = header.height() >= 28.0;
-            view.text(
-                &painter,
-                header.shrink(4.0),
-                if show_details {
-                    header.left_top() + vec2(12.0, 10.0) * view.zoom
-                } else {
-                    header.left_center() + vec2(12.0, 0.0) * view.zoom
-                },
-                if show_details {
-                    Align2::LEFT_TOP
-                } else {
-                    Align2::LEFT_CENTER
-                },
-                ellipsize(
-                    t.short_name(&node.name),
-                    header.width() - 24.0 * view.zoom,
-                    (14.0 * view.zoom).max(10.0),
-                ),
-                FontId::proportional((14.0 * view.zoom).max(10.0)),
-                accent,
-            );
-            let count = layout::members(t, id).len();
-            let nics = t
-                .edges
-                .iter()
-                .filter(|e| e.kind == EdgeKind::Nic && &e.to == id)
-                .count();
-            let label = format!(
-                "{} · {count} VMs · {nics} NICs",
                 if node.kind == NodeKind::ExternalNetwork {
-                    "EXT L2"
-                } else {
-                    "L2"
+                    painter.rect_stroke(
+                        r.shrink(4.0),
+                        4.0,
+                        Stroke::new(1.0, accent.gamma_multiply(0.6)),
+                        StrokeKind::Inside,
+                    );
                 }
-            );
-            let live = node
-                .resources
-                .iter()
-                .find_map(|id| self.live.get(id))
-                .filter(|live| !live.not_deployed);
-            let label = live
-                .map(|live| format!("{} · {count} VMs", live.label()))
-                .unwrap_or(label);
-            if show_details {
+                let show_details = header.height() >= 28.0;
                 view.text(
                     &painter,
                     header.shrink(4.0),
-                    header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
-                    Align2::LEFT_BOTTOM,
-                    label,
-                    FontId::monospace((9.0 * view.zoom).max(7.0)),
-                    live.map(|live| live.color(colors)).unwrap_or(colors.muted),
+                    if show_details {
+                        header.left_top() + vec2(12.0, 10.0) * view.zoom
+                    } else {
+                        header.left_center() + vec2(12.0, 0.0) * view.zoom
+                    },
+                    if show_details {
+                        Align2::LEFT_TOP
+                    } else {
+                        Align2::LEFT_CENTER
+                    },
+                    ellipsize(
+                        t.short_name(&node.name),
+                        header.width() - 24.0 * view.zoom,
+                        (14.0 * view.zoom).max(10.0),
+                    ),
+                    FontId::proportional((14.0 * view.zoom).max(10.0)),
+                    accent,
                 );
-            }
-            if !focused && self.node_links_visible(node) {
-                painter.line_segment(
-                    [
-                        view.point(pos2(
-                            bounds.left() + layout::HEADER_WIDTH + 12.0,
-                            bounds.center().y,
-                        )),
-                        view.point(pos2(bounds.right() - 14.0, bounds.center().y)),
-                    ],
-                    Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.6)),
+                let count = members.map_or(0, BTreeSet::len);
+                let nics = lookups.network_nics.get(id).copied().unwrap_or(0);
+                let label = format!(
+                    "{} · {count} VMs · {nics} NICs",
+                    if node.kind == NodeKind::ExternalNetwork {
+                        "EXT L2"
+                    } else {
+                        "L2"
+                    }
                 );
-            } else if focused && scene.cards.is_empty() {
-                painter.text(
-                    r.center() + vec2(0.0, 20.0),
-                    Align2::CENTER_CENTER,
-                    "No VMs attached to this network",
-                    FontId::proportional(15.0),
-                    colors.muted,
-                );
+                let live = node
+                    .resources
+                    .iter()
+                    .find_map(|id| self.live.get(id))
+                    .filter(|live| !live.not_deployed);
+                let label = live
+                    .map(|live| format!("{} · {count} VMs", live.label()))
+                    .unwrap_or(label);
+                if show_details {
+                    view.text(
+                        &painter,
+                        header.shrink(4.0),
+                        header.left_bottom() + vec2(12.0, -10.0) * view.zoom,
+                        Align2::LEFT_BOTTOM,
+                        label,
+                        FontId::monospace((9.0 * view.zoom).max(7.0)),
+                        live.map(|live| live.color(colors)).unwrap_or(colors.muted),
+                    );
+                }
+                if !focused && self.node_links_visible(node) {
+                    painter.line_segment(
+                        [
+                            view.point(pos2(
+                                bounds.left() + layout::HEADER_WIDTH + 12.0,
+                                bounds.center().y,
+                            )),
+                            view.point(pos2(bounds.right() - 14.0, bounds.center().y)),
+                        ],
+                        Stroke::new(if active { 2.0 } else { 1.0 }, accent.gamma_multiply(0.6)),
+                    );
+                } else if focused && scene.cards.is_empty() {
+                    painter.text(
+                        r.center() + vec2(0.0, 20.0),
+                        Align2::CENTER_CENTER,
+                        "No VMs attached to this network",
+                        FontId::proportional(15.0),
+                        colors.muted,
+                    );
+                }
             }
         }
-        if let Some((network, focus)) = self.draw_edges(ui, &painter, t, &scene, view) {
+        if let Some((network, focus)) =
+            self.draw_edges(ui, &painter, t, &scene, &edge_visibility, view)
+        {
             selection_clicked = true;
-            self.click_node(&network, additive);
+            self.click_node(&network, additive, t);
             if focus {
                 focus_request = Some(network);
             }
         }
         self.draw_traffic(ui, &painter, t, &scene, view);
-        for (id, bounds) in &scene.cards {
-            let n = t.node(id).unwrap();
-            let r = view.rect(*bounds);
-            let hit = ui.interact(r.intersect(rect), ui.id().with(id), Sense::click_and_drag());
-            if hit.clicked() || hit.drag_started() {
-                selection_clicked = true;
-                self.click_node(id, additive);
-            }
-            if hit.double_clicked() && is_network(n.kind) {
-                focus_request = Some(id.clone());
-            }
-            if hit.dragged() {
-                let delta = ui.input(|i| i.pointer.delta()) / view.zoom;
-                let target = scene.network_owners.get(id).unwrap_or(id);
-                if let Some(group) = scene
-                    .groups
-                    .iter()
-                    .find(|group| group.members.contains(target))
+        {
+            profiling::scope!("graph.paint.cards");
+            for (id, bounds) in &scene.cards {
+                let n = lookups.node(t, id).unwrap();
+                let r = view.rect(*bounds);
+                let interaction_id = ui.id().with(id);
+                if !painter.clip_rect().intersects(r.expand(6.0)) && dragged != Some(interaction_id)
                 {
-                    self.move_rack_group(group, &scene, delta);
-                } else {
-                    let positions = if self.focused.is_some() {
-                        &mut self.focus_positions
+                    continue;
+                }
+                let hit = ui.interact(r.intersect(rect), interaction_id, Sense::click_and_drag());
+                if hit.clicked() || hit.drag_started() {
+                    selection_clicked = true;
+                    self.click_node(id, additive, t);
+                }
+                if hit.double_clicked() && is_network(n.kind) {
+                    focus_request = Some(id.clone());
+                }
+                if hit.dragged() {
+                    let delta = ui.input(|i| i.pointer.delta()) / view.zoom;
+                    let target = scene.network_owners.get(id).unwrap_or(id);
+                    if let Some(group) = scene
+                        .groups
+                        .iter()
+                        .find(|group| group.members.contains(target))
+                    {
+                        self.move_rack_group(group, &scene, delta);
                     } else {
-                        &mut self.positions
-                    };
-                    if let Some(position) = positions.get_mut(target) {
-                        *position += delta;
+                        let positions = if self.focused.is_some() {
+                            &mut self.focus_positions
+                        } else {
+                            &mut self.positions
+                        };
+                        if let Some(position) = positions.get_mut(target) {
+                            *position += delta;
+                        }
                     }
                 }
-            }
-            if !painter.clip_rect().intersects(r.expand(6.0)) {
-                continue;
-            }
-            let active = self.node_active(id);
-            let related = self.node_related(t, &scene, id);
-            let dim = !matches_filter(n, &filter);
-            let painter = dimmed_painter(
-                &painter,
-                (dim && !active) || (self.highlighting() && !active && !related),
-            );
-            let accent = if is_network(n.kind) {
-                scene.network_color(colors, id)
-            } else {
-                colors.node(n.kind)
-            };
-            if related {
-                painter.rect_stroke(
-                    r.expand(4.0),
-                    7.0,
-                    Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
-                    StrokeKind::Outside,
+                if !painter.clip_rect().intersects(r.expand(6.0)) {
+                    continue;
+                }
+                let active = self.node_active(id, t);
+                let related = self.node_related(t, &scene, id);
+                let dim = !matches_filter(n, &filter);
+                let painter = dimmed_painter(
+                    &painter,
+                    (dim && !active) || (self.highlighting() && !active && !related),
+                );
+                let accent = if is_network(n.kind) {
+                    scene.network_color(colors, id)
+                } else {
+                    colors.node(n.kind)
+                };
+                if related {
+                    painter.rect_stroke(
+                        r.expand(4.0),
+                        7.0,
+                        Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
+                        StrokeKind::Outside,
+                    );
+                }
+                paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
+                let font = (15.0 * view.zoom).max(9.0);
+                view.text(
+                    &painter,
+                    r,
+                    r.center() + vec2(0.0, 4.0) * view.zoom,
+                    Align2::CENTER_CENTER,
+                    ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
+                    FontId::proportional(font),
+                    colors.text,
+                );
+                let live = if matches!(
+                    n.kind,
+                    NodeKind::Machine
+                        | NodeKind::Device
+                        | NodeKind::Volume
+                        | NodeKind::Network
+                        | NodeKind::ExternalNetwork
+                        | NodeKind::Image
+                ) {
+                    n.resources
+                        .iter()
+                        .find_map(|id| self.live.get(id))
+                        .filter(|live| !live.not_deployed)
+                } else {
+                    None
+                };
+                let subtitle = live
+                    .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.label()))
+                    .unwrap_or_else(|| paint::short_kind(n.kind).into());
+                view.text(
+                    &painter,
+                    r,
+                    r.center()
+                        + vec2(
+                            0.0,
+                            if n.kind == NodeKind::Volume {
+                                20.0
+                            } else {
+                                27.0
+                            },
+                        ) * view.zoom,
+                    Align2::CENTER_CENTER,
+                    subtitle,
+                    FontId::monospace((9.0 * view.zoom).max(6.0)),
+                    live.map(|live| live.color(colors)).unwrap_or(accent),
                 );
             }
-            paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
-            let font = (15.0 * view.zoom).max(9.0);
-            view.text(
-                &painter,
-                r,
-                r.center() + vec2(0.0, 4.0) * view.zoom,
-                Align2::CENTER_CENTER,
-                ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
-                FontId::proportional(font),
-                colors.text,
-            );
-            let live = if matches!(
-                n.kind,
-                NodeKind::Machine
-                    | NodeKind::Device
-                    | NodeKind::Volume
-                    | NodeKind::Network
-                    | NodeKind::ExternalNetwork
-                    | NodeKind::Image
-            ) {
-                n.resources
-                    .iter()
-                    .find_map(|id| self.live.get(id))
-                    .filter(|live| !live.not_deployed)
-            } else {
-                None
-            };
-            let subtitle = live
-                .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.label()))
-                .unwrap_or_else(|| paint::short_kind(n.kind).into());
-            view.text(
-                &painter,
-                r,
-                r.center()
-                    + vec2(
-                        0.0,
-                        if n.kind == NodeKind::Volume {
-                            20.0
-                        } else {
-                            27.0
-                        },
-                    ) * view.zoom,
-                Align2::CENTER_CENTER,
-                subtitle,
-                FontId::monospace((9.0 * view.zoom).max(6.0)),
-                live.map(|live| live.color(colors)).unwrap_or(accent),
-            );
         }
-        for port in &scene.ports {
-            let e = t.edges.iter().find(|e| e.id == port.edge).unwrap();
-            if !self.edge_visible(e, t) {
-                continue;
+        {
+            profiling::scope!("graph.paint.ports");
+            for port in &scene.ports {
+                let r = view.rect(port.rect);
+                if !painter.clip_rect().intersects(r) {
+                    continue;
+                }
+                let e = lookups.edge(t, &port.edge).unwrap();
+                if !self.edge_visible(e, t) {
+                    continue;
+                }
+                let n = lookups.node(t, &port.network).unwrap();
+                let c = scene.network_color(colors, &port.network);
+                let local = self.focused.as_ref() == Some(&port.network);
+                let hit = ui.interact(
+                    r.intersect(rect),
+                    ui.id().with((&port.edge, "port")),
+                    Sense::click(),
+                );
+                if hit.clicked() {
+                    selection_clicked = true;
+                    self.click_node(&port.network, additive, t);
+                }
+                if hit.double_clicked() {
+                    focus_request = Some(port.network.clone());
+                }
+                if !painter.clip_rect().intersects(r) {
+                    continue;
+                }
+                let active = self.edge_active(&scene, e, t);
+                let painter = dimmed_painter(&painter, self.highlighting() && !active);
+                painter.rect(
+                    r,
+                    3.0,
+                    tint(colors.canvas, c, if active { 0.09 } else { 0.035 }),
+                    Stroke::new(1.0, c.gamma_multiply(if active { 1.0 } else { 0.65 })),
+                    StrokeKind::Inside,
+                );
+                let label = format!(
+                    "{} {} {}",
+                    e.label,
+                    if local { "·" } else { "→" },
+                    t.short_name(&n.name)
+                );
+                let font = (10.0 * view.zoom).max(8.0);
+                view.text(
+                    &painter,
+                    r,
+                    r.left_center() + vec2(7.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    ellipsize(&label, r.width() - 14.0, font),
+                    FontId::monospace(font),
+                    c,
+                );
+                hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
             }
-            let n = t.node(&port.network).unwrap();
-            let r = view.rect(port.rect);
-            let c = scene.network_color(colors, &port.network);
-            let local = self.focused.as_ref() == Some(&port.network);
-            let hit = ui.interact(
-                r.intersect(rect),
-                ui.id().with((&port.edge, "port")),
-                Sense::click(),
-            );
-            if hit.clicked() {
-                selection_clicked = true;
-                self.click_node(&port.network, additive);
-            }
-            if hit.double_clicked() {
-                focus_request = Some(port.network.clone());
-            }
-            if !painter.clip_rect().intersects(r) {
-                continue;
-            }
-            let active = self.edge_active(&scene, e);
-            let painter = dimmed_painter(&painter, self.highlighting() && !active);
-            painter.rect(
-                r,
-                3.0,
-                tint(colors.canvas, c, if active { 0.09 } else { 0.035 }),
-                Stroke::new(1.0, c.gamma_multiply(if active { 1.0 } else { 0.65 })),
-                StrokeKind::Inside,
-            );
-            let label = format!(
-                "{} {} {}",
-                e.label,
-                if local { "·" } else { "→" },
-                t.short_name(&n.name)
-            );
-            let font = (10.0 * view.zoom).max(8.0);
-            view.text(
-                &painter,
-                r,
-                r.left_center() + vec2(7.0, 0.0),
-                Align2::LEFT_CENTER,
-                ellipsize(&label, r.width() - 14.0, font),
-                FontId::monospace(font),
-                c,
-            );
-            hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
         }
         if t.nodes.is_empty() {
             painter.text(
@@ -977,15 +1072,16 @@ impl Graph {
 
     fn edge_visible(&self, edge: &Edge, t: &Topology) -> bool {
         (self.show_dependencies || edge.kind != EdgeKind::Dependency)
-            && [&edge.from, &edge.to]
-                .iter()
-                .all(|id| t.node(id).is_some_and(|node| self.node_links_visible(node)))
+            && [&edge.from, &edge.to].iter().all(|id| {
+                self.indexed_node(t, id)
+                    .is_some_and(|node| self.node_links_visible(node))
+            })
     }
 
     fn scene_edge_visible(&self, edge: &Edge, t: &Topology, scene: &Scene) -> bool {
         self.edge_visible(edge, t)
             && [&edge.from, &edge.to].iter().all(|id| {
-                t.node(scene.endpoint(id))
+                self.indexed_node(t, scene.endpoint(id))
                     .is_some_and(|node| self.node_links_visible(node))
             })
     }
@@ -996,6 +1092,7 @@ impl Graph {
         p: &egui::Painter,
         t: &Topology,
         scene: &Scene,
+        edge_visibility: &[bool],
         view: View,
     ) -> Option<(String, bool)> {
         profiling::scope!("graph.edges");
@@ -1003,69 +1100,84 @@ impl Graph {
             return None;
         }
         let colors = Palette::of(ui);
-        for e in t
-            .edges
-            .iter()
-            .filter(|e| e.kind != EdgeKind::Nic && self.scene_edge_visible(e, t, scene))
         {
-            let Some(path) = scene.attachment_path(t, e) else {
-                continue;
-            };
-            let points: Vec<_> = path.into_iter().map(|q| view.point(q)).collect();
-            let active = self.edge_active(scene, e);
-            let p = dimmed_painter(p, self.highlighting() && !active);
-            let network = [&e.from, &e.to]
-                .into_iter()
-                .find(|id| t.node(id).is_some_and(|n| is_network(n.kind)));
-            let accent = if let Some(network) = network {
-                scene.network_color(colors, network)
-            } else if e.kind.is_relationship() {
-                colors.purple
-            } else {
-                colors.muted
-            };
-            let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
-            p.add(egui::Shape::line(
-                paint::rounded_cable(&points, 6.0 * view.zoom),
-                Stroke::new(if active { 1.7 } else { 1.0 }, c),
-            ));
-            if e.kind.is_relationship() {
-                let end = points[points.len() - 1];
-                let d = (end - points[points.len() - 2]).normalized();
-                let n = vec2(-d.y, d.x);
-                p.add(egui::Shape::convex_polygon(
-                    vec![end, end - d * 8.0 + n * 4.0, end - d * 8.0 - n * 4.0],
-                    c,
-                    Stroke::NONE,
+            profiling::scope!("graph.edges.attachments");
+            for (e, _) in t
+                .edges
+                .iter()
+                .zip(edge_visibility)
+                .filter(|(e, visible)| e.kind != EdgeKind::Nic && **visible)
+            {
+                let Some(path) = scene.attachment_points(e) else {
+                    continue;
+                };
+                let active = self.edge_active(scene, e, t);
+                if !active && !view.path_intersects(path, p.clip_rect(), 12.0) {
+                    continue;
+                }
+                let points: Vec<_> = path.iter().map(|q| view.point(*q)).collect();
+                let p = dimmed_painter(p, self.highlighting() && !active);
+                let network = [&e.from, &e.to]
+                    .into_iter()
+                    .find(|id| self.indexed_node(t, id).is_some_and(|n| is_network(n.kind)));
+                let accent = if let Some(network) = network {
+                    scene.network_color(colors, network)
+                } else if e.kind.is_relationship() {
+                    colors.purple
+                } else {
+                    colors.muted
+                };
+                let c = accent.gamma_multiply(if active { 1.0 } else { 0.65 });
+                p.add(egui::Shape::line(
+                    paint::rounded_cable(&points, 6.0 * view.zoom),
+                    Stroke::new(if active { 1.7 } else { 1.0 }, c),
                 ));
-            }
-            if active {
-                let longest = points
-                    .windows(2)
-                    .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
-                    .unwrap();
-                edge_label(ui, &p, e, t, longest[0].lerp(longest[1], 0.5), accent);
+                if e.kind.is_relationship() {
+                    let end = points[points.len() - 1];
+                    let d = (end - points[points.len() - 2]).normalized();
+                    let n = vec2(-d.y, d.x);
+                    p.add(egui::Shape::convex_polygon(
+                        vec![end, end - d * 8.0 + n * 4.0, end - d * 8.0 - n * 4.0],
+                        c,
+                        Stroke::NONE,
+                    ));
+                }
+                if active {
+                    let longest = points
+                        .windows(2)
+                        .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
+                        .unwrap();
+                    edge_label(ui, &p, e, t, longest[0].lerp(longest[1], 0.5), accent);
+                }
             }
         }
+        profiling::scope!("graph.edges.nics");
         // Draw active NICs last so their routes remain legible at crossings.
         let mut nics: Vec<_> = t
             .edges
             .iter()
-            .filter(|e| e.kind == EdgeKind::Nic && self.scene_edge_visible(e, t, scene))
+            .zip(edge_visibility)
+            .filter(|(e, visible)| e.kind == EdgeKind::Nic && **visible)
+            .map(|(edge, _)| edge)
             .collect();
-        let active = |e: &vmctl_viz_core::Edge| self.edge_active(scene, e);
+        let active = |e: &vmctl_viz_core::Edge| self.edge_active(scene, e, t);
         let pointer = ui
             .input(|i| i.pointer.hover_pos())
             .filter(|point| p.clip_rect().contains(*point));
         let mut hovered: Option<(f32, &Edge, egui::Response)> = None;
         let mut selection = None;
-        nics.sort_by_key(|e| active(e));
+        if self.highlighting() {
+            nics.sort_by_cached_key(|e| active(e));
+        }
         for e in nics {
             let Some(points) = scene.nic_path(e) else {
                 continue;
             };
-            let points: Vec<_> = points.iter().map(|q| view.point(*q)).collect();
             let active = active(e);
+            if !active && !view.path_intersects(points, p.clip_rect(), 6.0) {
+                continue;
+            }
+            let points: Vec<_> = points.iter().map(|q| view.point(*q)).collect();
             let p = dimmed_painter(p, self.highlighting() && !active);
             let accent = scene.network_color(colors, &e.to);
             let c = accent.gamma_multiply(if active { 1.0 } else { 0.85 });
@@ -1087,14 +1199,16 @@ impl Graph {
                 if active { 4.5 } else { 3.2 },
                 accent.gamma_multiply(if active { 1.0 } else { 0.7 }),
             );
-            // Register every segment each frame: egui resolves clicks against
-            // the previous frame, so creating a hit area only on hover loses
-            // clicks that move onto a cable and press in the same frame.
+            // Register every visible segment each frame: egui resolves clicks
+            // against the previous frame, so creating hit areas only on hover
+            // loses clicks that move onto a cable and press in the same frame.
             for (index, pair) in points.windows(2).enumerate() {
+                let bounds = Rect::from_two_pos(pair[0], pair[1]).expand(6.0);
+                if !bounds.intersects(p.clip_rect()) {
+                    continue;
+                }
                 let hit = ui.interact(
-                    Rect::from_two_pos(pair[0], pair[1])
-                        .expand(6.0)
-                        .intersect(p.clip_rect()),
+                    bounds.intersect(p.clip_rect()),
                     ui.id().with((&e.id, "cable", index)),
                     Sense::click(),
                 );
@@ -1129,6 +1243,16 @@ struct View {
     center: Pos2,
 }
 impl View {
+    fn path_intersects(self, path: &[Pos2], clip: Rect, margin: f32) -> bool {
+        // Include rounded corners as well as stroke/click widths. Checking
+        // individual segments avoids retaining routes that merely surround the
+        // viewport with their bounding box.
+        let clip = clip.expand(margin + 6.0 * self.zoom);
+        path.windows(2).any(|pair| {
+            clip.intersects(Rect::from_two_pos(self.point(pair[0]), self.point(pair[1])))
+        })
+    }
+
     fn point(self, p: Pos2) -> Pos2 {
         self.center + p.to_vec2() * self.zoom
     }
@@ -1152,7 +1276,10 @@ impl View {
         color: Color32,
     ) {
         let clip = clip.intersect(painter.clip_rect());
-        if !clip.is_positive() {
+        // Subpixel labels cannot convey text, but each distinct scissor still
+        // splits a GPU batch. Skip them before formatting or rasterizing glyphs.
+        let min_label_size = 2.0 / painter.pixels_per_point();
+        if !clip.is_positive() || clip.width() < min_label_size || clip.height() < min_label_size {
             return;
         }
         let size = font.size;

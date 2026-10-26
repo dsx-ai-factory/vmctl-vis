@@ -18,6 +18,7 @@ pub fn demo() -> anyhow::Result<Document> {
     ))
 }
 pub fn document_yaml(config: &schema::StackConfig) -> anyhow::Result<String> {
+    profiling::scope!("document.serialize_yaml");
     Ok(serde_yaml_ng::to_string(config)?)
 }
 

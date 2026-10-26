@@ -51,7 +51,8 @@ pub enum TrafficColor {
 
 pub trait Controls {
     fn focus(&mut self, resource: &ResourceId) -> Result<()>;
-    fn select(&mut self, resources: &[ResourceId], others: OtherNodes) -> Result<()>;
+    fn select(&mut self, resources: &[ResourceId], others: OtherNodes, inverse: bool)
+    -> Result<()>;
     fn deselect(&mut self);
     fn fit(&mut self, resources: &[ResourceId]) -> Result<()>;
     fn panel(&mut self, panel: Panel);
@@ -100,6 +101,8 @@ pub trait Driver {
 pub struct Options {
     pub viewport: [u32; 2],
     pub fullscreen: bool,
+    /// Allow window resizing; drivers that encode fixed-size frames disable this.
+    pub resizable: bool,
     pub bottom_height: f32,
     pub scale: f32,
     pub theme: egui::Theme,
@@ -116,10 +119,18 @@ impl Controls for AppControls<'_> {
         self.app.graph.clear_focus_set();
         self.app.select(None, &manifest::topology(&self.app.doc));
     }
-    fn select(&mut self, resources: &[ResourceId], others: OtherNodes) -> Result<()> {
-        self.app
-            .graph
-            .select_resources(resources, others, &manifest::topology(&self.app.doc))?;
+    fn select(
+        &mut self,
+        resources: &[ResourceId],
+        others: OtherNodes,
+        inverse: bool,
+    ) -> Result<()> {
+        self.app.graph.select_resources(
+            resources,
+            others,
+            inverse,
+            &manifest::topology(&self.app.doc),
+        )?;
         self.app.selected = None;
         self.app.workspace.open(workspace::Panel::Topology);
         Ok(())
@@ -153,7 +164,7 @@ impl Controls for AppControls<'_> {
             })
             .collect::<Result<Vec<_>>>()?;
         for id in resources {
-            self.app.graph.set_visible(id, true);
+            self.app.graph.set_resource_visible(id, true, &topology);
         }
         self.app.graph.frame_nodes(nodes);
         self.app.workspace.open(workspace::Panel::Topology);

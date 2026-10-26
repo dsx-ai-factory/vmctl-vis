@@ -5,6 +5,10 @@ use tokio::io::AsyncWriteExt;
 
 pub(super) fn command(config: &Config, target: &Target) -> Command {
     let owner = target.attachment.as_ref().unwrap();
+    let selector = target.peer_capture.as_ref().map_or_else(
+        || owner.mac.clone(),
+        |peer| serde_json::to_string(peer).expect("serializable capture selector"),
+    );
     let mut command = Command::new(&config.vm_bin);
     command
         .args([
@@ -17,7 +21,7 @@ pub(super) fn command(config: &Config, target: &Target) -> Command {
             "-u",
             "-c",
             include_str!("guest_capture.py"),
-            &owner.mac,
+            &selector,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

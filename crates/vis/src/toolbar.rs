@@ -2,7 +2,12 @@
 use super::*;
 
 impl App {
-    pub(super) fn toolbar(&mut self, ui: &mut egui::Ui, t: &mut Topology, state: &live::State) {
+    pub(super) fn toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &mut Arc<Topology>,
+        state: &live::State,
+    ) {
         let colors = Palette::of(ui);
         egui::Panel::top("header")
             .exact_size(40.0)
@@ -95,7 +100,7 @@ impl App {
         });
     }
 
-    fn edit_menu(&mut self, ui: &mut egui::Ui, t: &mut Topology) {
+    fn edit_menu(&mut self, ui: &mut egui::Ui, t: &mut Arc<Topology>) {
         ui.menu_button("Edit", |ui| {
             ui.set_min_width(180.0);
             for (label, key, enabled) in [
@@ -114,7 +119,7 @@ impl App {
                     } else {
                         self.doc.redo();
                     }
-                    *t = manifest::topology(&self.doc);
+                    *t = Arc::new(manifest::topology(&self.doc));
                     ui.close();
                 }
             }

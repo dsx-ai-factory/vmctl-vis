@@ -99,6 +99,8 @@ fn run(args: Args) -> Result<()> {
         #[cfg(not(target_os = "linux"))]
         anyhow::bail!("Headless scenario recording requires Linux and Xvfb");
     }
+    #[cfg(feature = "profile")]
+    let _profile = vmctl_viz_vis::start_performance_capture()?;
     if args.schema {
         serde_json::to_writer_pretty(std::io::stdout().lock(), &schema::json_schema())?;
         println!();

@@ -78,6 +78,7 @@ pub struct Document {
 }
 impl Document {
     pub fn new(config: StackConfig, base: PathBuf) -> Self {
+        profiling::scope!("document.new");
         Self {
             baseline: config.clone(),
             config,
@@ -89,6 +90,7 @@ impl Document {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(file: &Path) -> Result<Self> {
+        profiling::scope!("document.load");
         let source = std::fs::canonicalize(file)
             .with_context(|| format!("cannot open {}", file.display()))?;
         let config = from_yaml(&std::fs::read_to_string(&source)?)
@@ -103,6 +105,7 @@ impl Document {
     /// Import a browser file without filesystem access or path resolution.
     /// The filename supplies a display name only; relative paths stay untouched.
     pub fn from_upload(filename: &str, bytes: &[u8]) -> Result<Self> {
+        profiling::scope!("document.from_upload");
         ensure!(
             bytes.len() <= 16 * 1024 * 1024,
             "YAML files must be 16 MiB or smaller"

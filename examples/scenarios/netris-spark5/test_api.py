@@ -4,6 +4,7 @@ import copy
 import http.cookiejar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,10 @@ import unittest
 from unittest.mock import patch
 
 import api
+import configure
 
 HERE = Path(__file__).parent
-NETWORKS = json.loads((HERE.parent / 'netris/networks.json').read_text())
+NETWORKS = json.loads((HERE / 'networks.json').read_text())
 SECRET = 'test-token-must-not-appear-in-transcript'
 
 
@@ -31,7 +33,8 @@ def inventory():
                              prefix=n['cidr'], status='Ready'))
         netris_vpcs.append(dict(id=n['netrisVpc'], name=n['name'], vni=n['vni']))
         clusters.append(dict(id=n['cluster'], name=n['name'], vpc={'id': n['netrisVpc']},
-                             state='active', servers=[{'name': n['storageName'], 'shared': False}]))
+                             state='active', servers=[{'name': name, 'shared': False}
+                                                      for name in n['storageNames']]))
     return {
         '/nico/vpc?pageSize=100': vpcs,
         '/nico/instance?pageSize=100': instances,
@@ -49,9 +52,15 @@ class ApiCommandTests(unittest.TestCase):
         self.requests = []
         self.http_error = False
         self.cookie_auth = False
+        self.writes = []
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_PATCH(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                owner.writes.append((self.path, body))
+                self.do_GET()
+
             def do_GET(self):
                 owner.requests.append(self.path)
                 authenticated = (self.headers.get('Host') == 'netris.fixture.test'
@@ -117,6 +126,26 @@ class ApiCommandTests(unittest.TestCase):
         self.assertIn('503', result.stderr)
         self.assertIn('API command failed', result.stderr)
         self.assertNotIn('CHECK_PASSED', result.stdout)
+
+    def test_host_configuration_executes_one_real_patch_per_host(self):
+        for n in NETWORKS:
+            path = '/nico/instance/' + n['instance']
+            self.rows[path] = dict(name=n['name'], vpcId=n['nicoVpc'], status='Ready',
+                interfaces=[dict(vpcPrefixId=n['prefix'], ipAddresses=[str(ipaddress.ip_network(n['cidr']).network_address + 1)], status='Ready')])
+            with patch.object(api, 'NICO', f'http://127.0.0.1:{self.server.server_port}/nico'):
+                source = configure.host_command(n)
+            code = ('import api,configure,json,sys; r=api.run_query(sys.argv[1],sys.argv[2]); '
+                    'configure.validate_host(r,json.loads(sys.argv[3]),ready=False)')
+            result = subprocess.run([sys.executable, '-c', code, source, str(self.auth), json.dumps(n)],
+                env=dict(os.environ, PYTHONPATH=str(HERE.resolve())),
+                capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('--request PATCH', result.stderr)
+            self.assertIn(n['prefix'], result.stderr)
+            self.assertNotIn(SECRET, result.stdout + result.stderr)
+            self.assertIn(n['nicoVpc'], result.stdout)
+        self.assertEqual(self.writes, [('/nico/instance/' + n['instance'],
+            {'interfaces': [{'vpcPrefixId': n['prefix'], 'isPhysical': True}]}) for n in NETWORKS])
 
     def test_assertions_check_the_response_actually_displayed(self):
         self.rows['/nico/vpc?pageSize=100'][0]['vni'] = 99

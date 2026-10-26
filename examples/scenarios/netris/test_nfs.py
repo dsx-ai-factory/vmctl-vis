@@ -12,7 +12,7 @@ import nfs
 
 
 class NfsLifecycleTests(unittest.TestCase):
-    def run_probe(self, expect, cleanup_error=False, stream_error=False):
+    def run_probe(self, expect, cleanup_error=False, stream_error=False, mount_error=b'No route to host'):
         events = []
         output = io.StringIO()
         is_mounted = False
@@ -21,8 +21,9 @@ class NfsLifecycleTests(unittest.TestCase):
             nonlocal is_mounted
             events.append(argv[0])
             if argv[0] == 'mount':
+                self.assertIn('softerr', argv[argv.index('-o') + 1].split(','))
                 if expect == 'deny':
-                    raise subprocess.CalledProcessError(1, argv, stderr=b'No route to host')
+                    raise subprocess.CalledProcessError(1, argv, stderr=mount_error)
                 is_mounted = True
             if argv[0] == 'umount':
                 if cleanup_error:
@@ -61,8 +62,8 @@ class NfsLifecycleTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertLess(events.index('readers'), events.index('rm'))
         self.assertLess(events.index('rm'), events.index('umount'))
-        self.assertIn('Demo I/O      STOPPED', output)
-        self.assertIn('Demo mount    REMOVED', output)
+        self.assertIn('Test I/O      STOPPED', output)
+        self.assertIn('Test mount    REMOVED', output)
         _, output, error = self.run_probe('allow', cleanup_error=True)
         self.assertIsInstance(error, subprocess.CalledProcessError)
         self.assertNotIn('STOPPED', output)
@@ -82,13 +83,23 @@ class NfsLifecycleTests(unittest.TestCase):
         self.assertEqual(connect.call_count, 4)
         for error in (ConnectionRefusedError(), None):
             with redirect_stdout(io.StringIO()), patch.object(nfs.socket, 'create_connection', side_effect=error):
-                with self.assertRaisesRegex(RuntimeError, 'did not prove isolation'):
+                with self.assertRaisesRegex(RuntimeError, 'TCP isolation check failed'):
                     nfs.connection_burst('192.0.2.2', '192.0.2.1', 0.05, 4)
 
     def test_mount_cleanup_precedes_isolation_pass(self):
         _, output, error = self.run_probe('deny')
         self.assertIsNone(error)
-        self.assertLess(output.index('Demo mount    REMOVED'), output.index('Cross-VPC isolation   PASS'))
+        self.assertLess(output.index('Test mount    REMOVED'), output.index('Cross-VPC isolation   PASS'))
+
+    def test_mount_timeout_passes_but_generic_io_and_permission_errors_do_not(self):
+        _, output, error = self.run_probe('deny', mount_error=b'mount.nfs4: Connection timed out')
+        self.assertIsNone(error)
+        self.assertIn('Cross-VPC isolation   PASS', output)
+        for message in (b'mount.nfs4: Input/output error', b'mount.nfs4: Permission denied'):
+            with self.subTest(message=message):
+                _, output, error = self.run_probe('deny', mount_error=message)
+                self.assertIsInstance(error, RuntimeError)
+                self.assertNotIn('Cross-VPC isolation   PASS', output)
 
     def test_timed_out_command_is_reaped(self):
         children = []

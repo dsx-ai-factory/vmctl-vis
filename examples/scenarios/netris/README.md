@@ -80,8 +80,8 @@ UID 1000 on the root-squashed export. Each workload has a time limit, owns its
 children, and reaps them before removing its own file and mount. Existing
 workloads and mounts are left running.
 
-The scenario waits for Test 1's successful exit, `Demo I/O STOPPED`, and
-`Demo mount REMOVED` before starting Test 2. It removes only its unique file
+The scenario waits for Test 1's successful exit, `Test I/O STOPPED`, and
+`Test mount REMOVED` before starting Test 2. It removes only its unique file
 and mount. Connection attempts are bounded to 128 concurrent sockets, at most
 two new attempts per worker per second, with one-second connection timeouts.
 `inspect.py` provides read-only process, mount, and socket diagnostics through

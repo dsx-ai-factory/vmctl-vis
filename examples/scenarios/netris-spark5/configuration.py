@@ -115,9 +115,9 @@ def netris_configuration(get, networks):
                 f'VPC {number}: Netris VNI changed')
         require(cluster.get('vpc', {}).get('id') == vpc['id'] and cluster.get('state') == 'active',
                 f'VPC {number}: Server Cluster is not active in the expected VPC')
-        expected = network.get('storageName')
-        require(len(members) == (1 if expected else 0)
-                and {s['name'] for s in members} == ({expected} if expected else set())
+        expected = set(network['storageNames'])
+        require(len(members) == len(expected)
+                and {s['name'] for s in members} == expected
                 and all(s.get('shared') is not True for s in members),
                 f'VPC {number}: storage membership changed')
         all_members.append({s['id'] for s in members})
@@ -171,8 +171,8 @@ def fabric_configuration(networks, rt_asn):
     print('Route-target isolation   PASS', flush=True)
 
 
-def storage_configuration(networks):
-    server = networks[0]['storageAddress']
+def storage_configuration(networks, storage=1):
+    server = networks[storage - 1]['storageAddress']
     addresses = json.loads(command(['ip', '-j', 'address']))
     interfaces = [i for i in addresses
                   if any(a.get('local') == server for a in i.get('addr_info', []))]
@@ -197,7 +197,7 @@ def storage_configuration(networks):
                 except ValueError:
                     pass
         require(allowed, f'NFS export does not allow host {source} with rw,root_squash')
-    print('Storage · NFS export\n')
+    print(networks[storage - 1]['storageLabel'] + ' · NFS export\n')
     print(f'Address    {server}     MTU {interfaces[0]["mtu"]}')
     print('Export     /srv/nfs/vpc')
     print('Clients    ' + ', '.join(client for client, _ in clients))
@@ -210,6 +210,7 @@ def main():
     p.add_argument('mode', choices=['nico', 'netris', 'fabric', 'storage'])
     p.add_argument('--networks', type=json.loads, required=True)
     p.add_argument('--rt-asn', type=int, default=4266030000)
+    p.add_argument('--storage', type=int, choices=(1, 2), default=1)
     args = p.parse_args()
     if args.mode == 'nico':
         nico_configuration(nico_get(), args.networks)
@@ -218,7 +219,7 @@ def main():
     elif args.mode == 'fabric':
         fabric_configuration(args.networks, args.rt_asn)
     else:
-        storage_configuration(args.networks)
+        storage_configuration(args.networks, args.storage)
 
 
 if __name__ == '__main__':

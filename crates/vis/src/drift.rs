@@ -1,7 +1,10 @@
 //! Explain the editor and operation sources without treating inventory as a plan.
 use crate::{Palette, live::LiveResource};
 use eframe::egui::{self, RichText};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use vmctl_viz_api::{JobState, ManifestStatus, Resource, Stack};
 use vmctl_viz_core::{Node, NodeKind, ResourceId, ResourceKind, Topology};
 
@@ -194,13 +197,17 @@ pub(super) fn properties(ui: &mut egui::Ui, live: &LiveResource) {
 
 /// Add inventory-only cards without inventing attachments or editing the YAML.
 pub(super) fn augment_topology(
-    topology: &mut Topology,
+    topology: &mut Arc<Topology>,
     resources: &BTreeMap<ResourceId, LiveResource>,
 ) {
+    profiling::scope!("topology.augment_runtime");
     for (id, live) in resources.iter().filter(|(_, live)| !live.in_draft) {
         if topology.nodes.iter().any(|n| n.resources.contains(id)) {
             continue;
         }
+        // Keep the cached desired projection shared until an actual runtime
+        // addition needs to modify this frame's view.
+        let topology = Arc::make_mut(topology);
         // A referenced external network already has a node; attach its observed
         // identity instead of drawing a second copy of the same network.
         if id.kind == ResourceKind::Network
@@ -428,13 +435,17 @@ mod tests {
         let doc = doc();
         let before = vmctl_viz_core::document_yaml(&doc.config).unwrap();
         let resources = map_resources(&doc, &stack(), true);
-        let mut topology = manifest::topology(&doc);
+        let desired = Arc::new(manifest::topology(&doc));
+        let mut topology = Arc::clone(&desired);
         let edges = topology.edges.len();
+        augment_topology(&mut topology, &BTreeMap::new());
+        assert!(Arc::ptr_eq(&topology, &desired));
         augment_topology(&mut topology, &resources);
         let nodes = topology.nodes.len();
         augment_topology(&mut topology, &resources);
         assert_eq!(topology.nodes.len(), nodes);
         assert_eq!(topology.edges.len(), edges);
+        assert_eq!(*desired, manifest::topology(&doc));
         topology.validate().unwrap();
         let extra = ResourceId::new(ResourceKind::Vm, "extra");
         let mut graph = crate::graph::Graph::default();

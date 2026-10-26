@@ -11,18 +11,50 @@ fn spans_only(meta: &profiling::tracing::Metadata<'_>) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native_capture() -> anyhow::Result<Option<tracing_chrome::FlushGuard>> {
-    let Some(path) = std::env::var_os("VMCTL_VIZ_TRACE") else {
+    let path = std::env::var_os("VMCTL_VIZ_TRACE");
+    #[cfg(feature = "profile-tracy")]
+    let tracy = std::env::var_os("VMCTL_VIZ_TRACY").is_some();
+    #[cfg(not(feature = "profile-tracy"))]
+    let tracy = false;
+    if path.is_none() && !tracy {
         return Ok(None);
+    }
+    let (chrome, guard) = if let Some(path) = path {
+        let (layer, guard) = tracing_chrome::ChromeLayerBuilder::new()
+            .writer(std::fs::File::create(path)?)
+            .include_args(true)
+            .build();
+        (Some(layer.with_filter(filter_fn(spans_only))), Some(guard))
+    } else {
+        (None, None)
     };
-    let file = std::fs::File::create(path)?;
-    let (layer, guard) = tracing_chrome::ChromeLayerBuilder::new()
-        .writer(file)
-        .include_args(true)
-        .build();
-    tracing_subscriber::registry()
-        .with(layer.with_filter(filter_fn(spans_only)))
-        .try_init()?;
-    Ok(Some(guard))
+    let registry = tracing_subscriber::registry().with(chrome);
+    #[cfg(feature = "profile-tracy")]
+    let registry = registry.with(tracy.then(|| {
+        tracing_tracy::TracyLayer::default().with_filter(filter_fn(|meta| {
+            spans_only(meta) || meta.fields().field("tracy.frame_mark").is_some()
+        }))
+    }));
+    registry.try_init()?;
+    #[cfg(feature = "profile-tracy")]
+    if tracy {
+        use tracing_tracy::client::Client;
+        if let Some(client) = Client::running() {
+            client.set_thread_name("vmctl-viz main");
+        }
+        // Optional bounded wait lets a collector attach before parsing/layout.
+        if let Some(ms) = std::env::var("VMCTL_VIZ_TRACY_WAIT_MS")
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_millis(ms.min(60_000));
+            while !Client::is_connected() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+    }
+    Ok(guard)
 }
 
 #[cfg(target_arch = "wasm32")]

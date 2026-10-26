@@ -118,6 +118,39 @@ pub(crate) fn show(
 ) -> Option<ResourceId> {
     profiling::scope!("editor.resources");
     let mut selection = None;
+    let focus_key = ui.id().with("resource_row_focus");
+    let focused = ui.memory(|memory| memory.focused());
+    let focused_row = ui
+        .data(|data| {
+            data.get_temp::<(ResourceId, egui::Id)>(focus_key)
+                .filter(|(_, widget)| Some(*widget) == focused)
+                .map(|(resource, _)| resource)
+        })
+        .or_else(|| {
+            focused.and_then(|widget| {
+                resources
+                    .iter()
+                    .find(|id| {
+                        [Control::Node, Control::Links].iter().any(|control| {
+                            widget == egui::Id::new(("resource_visibility", id)).with(control)
+                        })
+                    })
+                    .cloned()
+            })
+        });
+    // Keep adjacent rows in display order registered for Tab/Shift+Tab even
+    // when scrolling has moved the focused row far outside the viewport.
+    let focus_neighbors = focused_row.as_ref().map_or_else(Vec::new, |focused| {
+        let ordered: Vec<_> = ResourceKind::ALL
+            .into_iter()
+            .flat_map(|kind| resources.iter().filter(move |id| id.kind == kind))
+            .collect();
+        ordered
+            .iter()
+            .position(|id| *id == focused)
+            .map(|index| ordered[index.saturating_sub(1)..(index + 2).min(ordered.len())].to_vec())
+            .unwrap_or_default()
+    });
     let colors = Palette::of(ui);
     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
     egui::ScrollArea::vertical()
@@ -192,7 +225,26 @@ pub(crate) fn show(
                         })
                     });
                 section.show_body_unindented(ui, |ui| {
+                    let last_index = items.len() - 1;
                     for (index, id) in items.into_iter().enumerate() {
+                        // Rows have a fixed height. Reserve offscreen space
+                        // without constructing thousands of invisible widgets.
+                        // A requested row still runs its scroll-to-reveal logic.
+                        let rect = egui::Rect::from_min_size(
+                            ui.next_widget_position(),
+                            vec2(ui.available_width(), ROW_HEIGHT),
+                        );
+                        let overscan = ui.clip_rect().expand2(vec2(0.0, ROW_HEIGHT * 2.0));
+                        if !overscan.intersects(rect)
+                            && reveal.as_ref() != Some(id)
+                            && !focus_neighbors.contains(&id)
+                            // Section headers remain focusable offscreen. Keep
+                            // their entry/exit rows available during traversal.
+                            && !(focused.is_some() && (index == 0 || index == last_index))
+                        {
+                            ui.allocate_space(rect.size());
+                            continue;
+                        }
                         ui.push_id(id, |ui| {
                             let is_selected = selected == Some(id);
                             let fill = if is_selected {
@@ -266,6 +318,14 @@ pub(crate) fn show(
                                             )
                                             .on_hover_text(&id.name);
                                         hovered = response.hovered() || response.has_focus();
+                                        if response.has_focus() {
+                                            ui.data_mut(|data| {
+                                                data.insert_temp(
+                                                    focus_key,
+                                                    (id.clone(), response.id),
+                                                );
+                                            });
+                                        }
                                         if response.clicked() {
                                             selection = Some(id.clone());
                                         }
@@ -659,6 +719,107 @@ mod tests {
             assert!(h.selected.is_none());
             assert!(!h.labels.contains_key("first"));
         }
+    }
+
+    #[test]
+    fn large_list_reveals_skipped_rows_and_keeps_selection_controls_working() {
+        let mut h = Harness::new(700, true);
+        h.settle();
+        let last = h.resources[699].clone();
+        let control_id = egui::Id::new(("resource_visibility", &last)).with(Control::Node);
+        assert!(h.ctx.read_response(control_id).is_none());
+        h.selected = Some(last.clone());
+        h.reveal = Some(last.clone());
+        h.settle();
+        assert!(h.labels.contains_key(&last.name));
+        assert!(h.panel.contains_rect(h.labels[&last.name]));
+        h.click(h.resource_control(&last, Control::Node));
+        assert!(!h.graph.is_visible(&last));
+        assert_eq!(h.selected.as_ref(), Some(&last));
+        h.reveal = Some(h.resources[0].clone());
+        h.settle();
+        assert!(h.labels.contains_key(&h.resources[0].name));
+    }
+
+    #[test]
+    fn scrolling_keeps_a_focused_visibility_control_registered() {
+        let mut h = Harness::new(700, true);
+        h.settle();
+        let first = h.resources[0].clone();
+        let control = egui::Id::new(("resource_visibility", &first)).with(Control::Node);
+        h.ctx.memory_mut(|memory| memory.request_focus(control));
+        h.frame(vec![
+            Event::PointerMoved(pos2(100.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -2000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        h.settle();
+        assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(control));
+        assert!(h.ctx.read_response(control).is_some());
+    }
+
+    #[test]
+    fn tab_traverses_adjacent_resources_when_the_focused_row_is_offscreen() {
+        let mut h = Harness::new(700, true);
+        h.settle();
+        let first = h.resources[0].clone();
+        let second = h.resources[1].clone();
+        let first_node = egui::Id::new(("resource_visibility", &first)).with(Control::Node);
+        let second_links = egui::Id::new(("resource_visibility", &second)).with(Control::Links);
+        h.ctx.memory_mut(|memory| memory.request_focus(first_node));
+        h.frame(vec![
+            Event::PointerMoved(pos2(100.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -2000.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        h.settle();
+        assert!(!h.labels.contains_key(&first.name));
+        let tab = |shift| Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers {
+                shift,
+                ..Default::default()
+            },
+        };
+        h.frame(vec![tab(false)]);
+        let first_label = h.ctx.memory(|memory| memory.focused()).unwrap();
+        assert_ne!(first_label, first_node);
+        h.frame(vec![tab(false)]);
+        assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(second_links));
+        h.frame(vec![tab(true)]);
+        h.frame(vec![]);
+        assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(first_label));
+
+        // Section headers sit between the final VM and the first network.
+        // Traversing those controls must retain both offscreen boundary rows.
+        let last = h.resources[699].clone();
+        let network = h.resources[700].clone();
+        let last_node = egui::Id::new(("resource_visibility", &last)).with(Control::Node);
+        let network_links = egui::Id::new(("resource_visibility", &network)).with(Control::Links);
+        h.ctx.memory_mut(|memory| memory.request_focus(last_node));
+        h.frame(vec![]);
+        h.frame(vec![tab(false)]);
+        let last_label = h.ctx.memory(|memory| memory.focused()).unwrap();
+        for _ in 0..5 {
+            h.frame(vec![tab(false)]);
+        }
+        assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(network_links));
+        for _ in 0..5 {
+            h.frame(vec![tab(true)]);
+            h.frame(vec![]);
+        }
+        assert_eq!(h.ctx.memory(|memory| memory.focused()), Some(last_label));
     }
 
     #[test]

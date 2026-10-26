@@ -64,10 +64,15 @@ def validate_route(args):
     return source, route['gateway']
 
 
-def read_stream(target, seconds, readers, file_mib):
+def read_stream(target, seconds, readers, file_mib, *, chunk_mib=None):
     argv = ['dd', 'if=' + str(target), 'of=/dev/null', 'bs=1M', 'iflag=direct', 'status=none']
-    print(f'dd readers    {readers} parallel · {file_mib} MiB/file · direct I/O', flush=True)
-    print(f'Read stream   RUNNING · {seconds:g}s', flush=True)
+    if chunk_mib is not None:
+        if not 1 <= chunk_mib <= file_mib:
+            raise ValueError('Read chunk must fit inside the file')
+        argv.append('count=' + str(chunk_mib))
+        file_mib = chunk_mib
+    print(f'Readers       {readers} parallel · {file_mib} MiB/read · direct I/O', flush=True)
+    print(f'NFS reads     RUNNING · {seconds:g}s', flush=True)
     children = []
     completed = 0
     started = time.monotonic()
@@ -144,7 +149,7 @@ def connection_burst(server, source, seconds, parallel):
             # an unreachable route fails immediately. No unbounded retry loop.
             stopped.wait(max(0, 0.5 - (time.monotonic() - started)))
 
-    print(f'NFS requests  RUNNING · {parallel} parallel · {seconds:g}s', flush=True)
+    print(f'TCP probes    RUNNING · {parallel} parallel · {seconds:g}s', flush=True)
     executor = ThreadPoolExecutor(max_workers=parallel)
     try:
         pending = {executor.submit(worker) for _ in range(parallel)}
@@ -160,8 +165,10 @@ def connection_burst(server, source, seconds, parallel):
         executor.shutdown(wait=True, cancel_futures=True)
     print(f"Attempts      {counts['attempts']} · blocked {counts['blocked']} · connected {counts['connected']}", flush=True)
     if errors or counts['connected'] or counts['blocked'] != counts['attempts'] or counts['attempts'] < parallel:
-        raise RuntimeError('NFS connection burst did not prove isolation')
-    print('NFS TCP       BLOCKED', flush=True)
+        raise RuntimeError(f"TCP isolation check failed: {counts['connected']} connected, "
+                           f"{counts['blocked']}/{counts['attempts']} blocked, "
+                           f"errors: {', '.join(sorted(set(errors))) or 'none'}")
+    print('TCP 2049      BLOCKED', flush=True)
     return counts
 
 
@@ -173,8 +180,10 @@ def mounted(path):
 
 
 def mount_export(server, mount):
+    # NFS soft maps RPC timeouts to EIO; softerr preserves ETIMEDOUT so the
+    # negative probe can distinguish network timeout from unrelated I/O errors.
     return command(['mount', '-t', 'nfs4', '-o',
-        'vers=4.2,proto=tcp,soft,timeo=5,retrans=1,retry=0,nosuid,nodev',
+        'vers=4.2,proto=tcp,softerr,timeo=5,retrans=1,retry=0,nosuid,nodev',
         server + ':/srv/nfs/vpc', str(mount)], timeout=15)
 
 
@@ -219,7 +228,7 @@ def main():
             create_file(target, args.file_mib)
         if args.wait_for_start:
             await_start()
-        print(f'Compute Host {args.host}   ->   {args.server}:2049', flush=True)
+        print(f'Host {args.host}   ->   {args.server}:2049', flush=True)
         print(f'Source {source}   DPU gateway {gateway}   REACHABLE', flush=True)
         if args.expect == 'allow':
             print('NFS mount     READY', flush=True)
@@ -241,8 +250,8 @@ def main():
             print('NFS mount     BLOCKED', flush=True)
     finally:
         cleanup(mount, target)
-    print('Demo I/O      STOPPED', flush=True)
-    print('Demo mount    REMOVED', flush=True)
+    print('Test I/O      STOPPED', flush=True)
+    print('Test mount    REMOVED', flush=True)
     if args.expect == 'deny':
         print('Cross-VPC isolation   PASS', flush=True)
 

@@ -7,6 +7,7 @@ pub(super) fn target() -> Target {
         namespace: Some(std::process::id()),
         attachment: None,
         guest: false,
+        peer_capture: None,
         members: BTreeMap::from([
             ("02:00:00:00:00:01".into(), Some("app".into())),
             ("02:00:00:00:00:02".into(), Some("worker".into())),
@@ -254,6 +255,59 @@ fn tap_direction_owns_endpoint_even_when_mac_is_missing_or_rewritten() {
     assert!(out.flows[0].destination.vm.is_none());
     assert_eq!(out.flows[1].destination.vm.as_deref(), Some("dpu"));
     assert!(out.flows[1].source.vm.is_none());
+}
+
+#[test]
+fn shared_device_uplink_keeps_internal_peer_capture_and_direction() {
+    let stack = Stack {
+        id: "lab".into(),
+        name: "lab".into(),
+        path: None,
+        discovered: true,
+        manifest_status: ManifestStatus::Current,
+        manifest_error: None,
+        revision: None,
+        state: "running".into(),
+        job: None,
+        resources: vec![],
+    };
+    let device = serde_json::json!({"name":"nic", "port":"host", "source":"lab/mlx",
+        "parameters":{"mac":"02:00:00:00:00:01"},
+        "descriptor":{"ports":{"host":{"pci":{"class_id":512}}}}});
+    let mut dpu = device.clone();
+    dpu["name"] = serde_json::json!("uplink");
+    dpu["pci_address"] = serde_json::json!("0000:03:00.0");
+    let machines = serde_json::json!([
+        {"name":"host", "stack":"lab", "state":"running", "devices":[device]},
+        {"name":"dpu", "stack":"lab", "state":"running", "devices":[dpu],
+         "nics":[{"native_device":"uplink","network_name":"fabric","network_id":"n"}],
+         "runtime":{"nics":[{"network_id":"n","namespace_pid":123,"tap":"tap-dpu"}]}},
+        {"name":"foreign", "stack":"other", "state":"running", "devices":[
+            {"name":"nic","source":"lab/mlx","parameters":{"mac":"02:00:00:00:00:ff"}}]}
+    ]);
+    let ts = targets(
+        &stack,
+        machines.as_array().unwrap(),
+        "ID NAME BRIDGE MTU EXPORT RUNTIME HOST IFACE MAC\n1 fabric br-fabric 1500 - - - -\n",
+    )
+    .unwrap();
+    assert_eq!(ts.len(), 3); // external TAP, host NIC, internal DPU endpoints
+    assert!(ts.iter().any(|t| t.bridge == "tap-dpu" && !t.guest));
+    let internal = ts.iter().find(|t| t.peer_capture.is_some()).unwrap();
+    assert_eq!(
+        internal.peer_capture.as_ref().unwrap().peer_macs,
+        ["02:00:00:00:00:01"]
+    );
+    assert_eq!(
+        internal.peer_capture.as_ref().unwrap().pci_address,
+        "0000:03:00.0"
+    );
+    assert_eq!(internal.network, "lab/mlx");
+    let mut out = Output::new(std::slice::from_ref(internal));
+    out.ingest_observation(0, internal, &frame(), 54, 1000, Some(true));
+    assert_eq!(out.flows[0].destination.vm.as_deref(), Some("dpu"));
+    assert_eq!(out.flows[0].destination.binding.as_deref(), Some("uplink"));
+    assert!(out.flows[0].source.vm.is_none()); // do not duplicate host evidence
 }
 
 #[tokio::test]

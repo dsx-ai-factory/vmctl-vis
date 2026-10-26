@@ -7,6 +7,55 @@ use std::{
     },
 };
 
+struct IdleDriver;
+impl crate::automation::Driver for IdleDriver {
+    fn tick(&mut self, _: &mut dyn crate::automation::Controls, _: &mut egui::Ui) {}
+    fn controls(&mut self, _: &mut egui::Ui) {}
+    fn cancel(&mut self) {}
+    fn finished(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn live_windows_allow_resize_and_maximize_without_losing_recording_constraints() {
+    let normal = window_viewport("normal".into(), None);
+    assert_eq!(normal.resizable, Some(true));
+    assert_eq!(normal.max_inner_size, None);
+    for (fullscreen, resizable, fixed) in [
+        (false, true, false),
+        (false, false, true),
+        (true, false, false),
+        (true, true, false),
+    ] {
+        let options = crate::automation::Options {
+            viewport: [1500, 960],
+            fullscreen,
+            resizable,
+            bottom_height: 0.42,
+            scale: 1.,
+            theme: egui::Theme::Dark,
+            driver: Box::new(IdleDriver),
+        };
+        let viewport = window_viewport("scenario".into(), Some(&options));
+        assert_eq!(viewport.inner_size, Some(egui::vec2(1500., 960.)));
+        assert_eq!(viewport.fullscreen, Some(fullscreen));
+        assert_eq!(viewport.resizable, Some(!fixed));
+        assert_eq!(
+            viewport.max_inner_size,
+            fixed.then_some(egui::vec2(1500., 960.))
+        );
+        assert_eq!(
+            viewport.min_inner_size,
+            Some(if fixed {
+                egui::vec2(1500., 960.)
+            } else {
+                egui::vec2(1050., 700.)
+            })
+        );
+    }
+}
+
 struct Harness {
     ctx: egui::Context,
     app: App,

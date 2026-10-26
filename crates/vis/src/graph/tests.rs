@@ -1135,11 +1135,11 @@ fn modifier_clicks_toggle_focus_members_without_replacing_the_set_on_inspection(
                 modifiers,
             );
         }
-        assert!(graph.node_active("vm:controller"));
-        assert!(graph.node_active("vm:worker-01"));
+        assert!(graph.node_active("vm:controller", &t));
+        assert!(graph.node_active("vm:worker-01", &t));
         h.time += 1.;
         h.click(&mut graph, &t, first);
-        assert!(graph.node_active("vm:worker-01"));
+        assert!(graph.node_active("vm:worker-01", &t));
         assert_eq!(graph.selected.as_deref(), Some("vm:controller"));
     }
 }
@@ -1481,28 +1481,38 @@ fn every_network_has_a_distinct_color_in_both_themes_and_focus() {
 }
 
 #[test]
-fn president_rank_is_a_hard_constraint_and_layout_is_idempotent() {
+fn president_order_is_row_major_and_layout_is_idempotent() {
     let t = demo();
     let mut g = Graph::default();
     g.sync(&t, &t.nic_counts());
     let elected = layout::presidents(&t, &t.nic_counts());
-    let leaders: BTreeSet<_> = elected.values().collect();
+    let mut leaders: Vec<_> = elected
+        .values()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    leaders.sort_by(|a, b| {
+        g.positions[*a]
+            .y
+            .total_cmp(&g.positions[*b].y)
+            .then(g.positions[*a].x.total_cmp(&g.positions[*b].x))
+    });
     let assert_rank = |g: &Graph| {
-        for (id, position) in &g.positions {
-            if leaders.contains(id) {
-                assert_eq!(position.y, 0.0);
-            } else {
-                assert!(position.y >= 0.0);
-            }
-        }
+        assert!(g.positions.values().all(|p| p.y >= 0.0));
+        assert!(leaders.windows(2).all(|pair| {
+            let a = g.positions[pair[0]];
+            let b = g.positions[pair[1]];
+            a.y < b.y || (a.y == b.y && a.x < b.x)
+        }));
     };
     assert_rank(&g);
     let initial = g.positions.clone();
     g.sync(&t, &t.nic_counts());
     assert_eq!(g.positions, initial);
-    // Hubs remain at the rack top; other members may share that row.
-    for (id, position) in &mut g.positions {
-        position.y = if leaders.contains(id) { 800.0 } else { -100.0 };
+    // Changing the leader order requests a reflow; later grid rows retain
+    // their vertical offset instead of forcing every president to y = 0.
+    for (id, other) in leaders.iter().zip(leaders.iter().rev()) {
+        g.positions.insert((*id).clone(), initial[*other]);
     }
     g.sync(&t, &t.nic_counts());
     assert_rank(&g);
@@ -2167,16 +2177,17 @@ fn upstream_tier_uses_group_connectivity_instead_of_names_or_singleton_presidenc
     );
     assert_eq!(
         layout::upstream_nodes(&t, &presidents),
-        BTreeSet::from([tor.clone()])
+        BTreeSet::from([tor.clone(), service.clone()])
     );
     let mut g = Graph::default();
     g.sync(&t, &t.nic_counts());
     let scene = g.scene(&t, &t.nic_counts());
     for group in &scene.groups {
         assert!(scene.cards[&tor].bottom() < group.bounds.top());
+        assert!(scene.cards[&service].bottom() < group.bounds.top());
         assert!(!group.bounds.contains(scene.cards[&service].center()));
     }
-    assert!(scene.cards[&service].top() > scene.cards[&tor].bottom());
+    assert_eq!(scene.cards[&service].top(), scene.cards[&tor].top());
     assert_rack_boxes(&scene);
 }
 

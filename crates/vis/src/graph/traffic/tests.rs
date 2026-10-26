@@ -880,6 +880,7 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
                     ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
                 ],
                 super::super::OtherNodes::Dim,
+                false,
                 &t,
             )
             .unwrap();
@@ -888,8 +889,23 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
         graph.selected = Some("vm:isolated".into());
         assert_eq!(paint(&mut graph, &t, 2.15), 2);
         assert_eq!(graph.traffic_lines.len(), total);
-        graph.clear_focus_set();
+        graph
+            .select_resources(
+                &[ResourceId::new(
+                    vmctl_viz_core::ResourceKind::Network,
+                    "fabric",
+                )],
+                super::super::OtherNodes::Dim,
+                true,
+                &t,
+            )
+            .unwrap();
+        // Inversion excludes every fabric stream, including its current afterglow.
+        assert_eq!(paint(&mut graph, &t, 2.16), other);
+        assert_eq!(graph.traffic_lines.len(), total);
         graph.traffic.clear();
+        assert_eq!(paint(&mut graph, &t, 2.17), other);
+        graph.clear_focus_set();
         graph.selected = Some(member.into());
         assert_eq!(paint(&mut graph, &t, 2.2), 2);
         assert!(
@@ -986,5 +1002,16 @@ vms:
         std::mem::swap(&mut flow.source, &mut flow.destination);
         g.traffic[1].flow.destination.binding = Some("nonexistent".into());
         assert_eq!(g.traffic_targets(&t, &scene).len(), initial);
+        // A packet received internally by the DPU need never reach the fabric.
+        // Render only that measured native binding, without inventing an uplink.
+        g.traffic.truncate(1);
+        g.traffic[0].flow.network = "native/mlx".into();
+        g.traffic[0].flow.vni = None;
+        let targets = g.traffic_targets(&t, &scene);
+        assert_eq!(targets.len(), 1);
+        let key = targets.keys().next().unwrap();
+        assert_eq!(key.edge, "binding:dpu:uplink");
+        assert_eq!(key.direction, Direction::Inbound);
+        assert_eq!(key.vni, None);
     }
 }

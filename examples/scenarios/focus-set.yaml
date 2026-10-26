@@ -1,0 +1,25 @@
+version: 1
+name: focus-set-demo
+source: ../../tests/fixtures/editor.yaml
+recording:
+  enabled: false
+  output: ../../artifacts/scenarios
+steps:
+  - view.select:
+      resources: &path
+        - {kind: vm, name: controller}
+        - {kind: vm, name: worker-01}
+        - {kind: network, name: fabric}
+      others: dim
+  - view.fit: {}
+  - screenshot: focus-dim.png
+  - view.select: {resources: *path, others: hide}
+  - screenshot: focus-hide.png
+  - view.select: {resources: *path, others: dim, inverse: true}
+  - view.fit: {}
+  - screenshot: inverse-dim.png
+  - view.select: {resources: *path, others: hide, inverse: true}
+  - screenshot: inverse-hide.png
+  - view.deselect: {}
+  - view.fit: {}
+  - screenshot: cleared.png

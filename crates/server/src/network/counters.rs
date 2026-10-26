@@ -15,13 +15,7 @@ pub(super) fn targets(stack: &Stack, machines: &[serde_json::Value]) -> Vec<Targ
             let Some(port) = d["port"].as_str() else {
                 continue;
             };
-            if d["descriptor"]["ports"][port]["pci"]["class_id"].as_u64() != Some(512)
-                || m["nics"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|n| n["native_device"] == binding)
-            {
+            if d["descriptor"]["ports"][port]["pci"]["class_id"].as_u64() != Some(512) {
                 continue;
             }
             let (Some(vm), Some(mac), Some(device)) = (
@@ -31,12 +25,59 @@ pub(super) fn targets(stack: &Stack, machines: &[serde_json::Value]) -> Vec<Targ
             ) else {
                 continue;
             };
+            let uplink = m["nics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|n| n["native_device"] == binding);
+            // External TAPs observe only traffic that reaches an uplink. A
+            // shared device can also deliver frames to a guest's native
+            // interfaces (including SFs moved into container namespaces).
+            let peer_capture = if uplink {
+                let Some(pci_address) = d["pci_address"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let peer_macs: std::collections::BTreeSet<_> = machines
+                    .iter()
+                    .filter(|peer| {
+                        peer["stack"] == stack.name
+                            && peer["state"] == "running"
+                            && peer["name"] != m["name"]
+                    })
+                    .flat_map(|peer| {
+                        peer["devices"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter(move |p| {
+                                p["source"] == device
+                                    && !peer["nics"]
+                                        .as_array()
+                                        .into_iter()
+                                        .flatten()
+                                        .any(|n| n["native_device"] == p["name"])
+                            })
+                    })
+                    .filter_map(|p| p["parameters"]["mac"].as_str().filter(|s| !s.is_empty()))
+                    .map(str::to_ascii_lowercase)
+                    .collect();
+                if peer_macs.is_empty() {
+                    continue;
+                }
+                Some(PeerCapture {
+                    pci_address: pci_address.into(),
+                    peer_macs: peer_macs.into_iter().collect(),
+                })
+            } else {
+                None
+            };
             targets.push(Target {
                 network: device.into(),
-                bridge: format!("guest:{vm}/{binding}"),
+                bridge: format!("guest:{vm}/{binding}{}", if uplink { "/peers" } else { "" }),
                 namespace: None,
                 members: BTreeMap::new(),
                 guest: true,
+                peer_capture,
                 attachment: Some(Attachment {
                     vm: vm.into(),
                     binding: Some(binding.into()),

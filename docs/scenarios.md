@@ -117,7 +117,9 @@ captured and duplicated frames separately.
 Scenarios start with Resources and Properties closed. The bottom pane occupies
 42% of the workspace; set `presentation.bottom_height` to a fraction from 0.15
 to 0.75. Property edits open Properties; use `panel.close: properties` afterward.
-`presentation.fullscreen: false` uses `viewport` as a fixed window size.
+`presentation.fullscreen: false` uses `viewport` as the initial window size.
+With `recording.enabled: false`, the window can be resized and maximized.
+Recorded windowed runs keep a fixed size so encoder frame dimensions stay stable.
 Fullscreen uses the display's dimensions. Screenshots retain the actual capture
 size; video is scaled to `viewport`, preserving its aspect ratio with letterboxing.
 `presentation.scale` sets UI pixels per point (default 1.0, range 0.75–2.0);
@@ -200,7 +202,7 @@ the declaration's `name`.
 | `chapter` | `{title: "Same-VPC access", subtitle: "Host 1 → storage-2 · VNI 3"}`; video annotation until the next chapter |
 | `view.deselect` | `{}`; clears resource selection and the focus set |
 | `view.focus` | `{resource: {kind: vm, name: client}}` |
-| `view.select` | `{resources: [{kind: vm, name: client}, {kind: network, name: lan}, {kind: vm, name: server}], others: hide}`; `others` is `dim` (default) or `hide` |
+| `view.select` | `{resources: [{kind: vm, name: client}, {kind: network, name: lan}, {kind: vm, name: server}], others: hide}`; `others` is `dim` (default) or `hide`; optional `inverse: true` focuses the complement |
 | `view.fit` | `{}` for the whole graph, or `{resources: [{kind: vm, name: client}, {kind: vm, name: server}]}` |
 | `panel.open` | `resources`, `properties`, `topology`, `yaml`, `activity`, `terminal`, or `network` |
 | `panel.close` | Same panel names |
@@ -237,17 +239,27 @@ the network and device resources connecting the participating VMs; the view
 does not infer paths or add neighboring resources. Selected nodes and the links
 between them stay emphasized. Only observed traffic on those links is animated.
 `others: dim` preserves the layout and fades other nodes and links;
-`others: hide` removes them and fits the remaining topology. Use `view.fit`
+`others: hide` removes them and fits the remaining topology. Add `inverse: true`
+to focus every node outside the listed resources: `others: dim` dims the listed
+nodes, and `others: hide` hides them. Inversion defaults to `false`, so existing
+scenarios retain their selection behavior. Use `view.fit`
 after selection to retain framing across panel changes. An empty `resources`
 list, `view.deselect`, or `view.focus` clears the set. Missing resources fail
 before changing the view. Capture data and packet assertions remain unfiltered.
 
-The interactive **Focus set** control provides a searchable node checklist,
-**Dim others**, **Hide others**, **Fit set**, and **Clear**. Ctrl/Cmd-click or
-Shift-click toggles nodes in the set, starting with the current selection.
-Ordinary clicks still open a node's Properties without changing the set.
-Manual visibility and name filters continue to apply; clearing the set restores
-the previous visibility filters. Opening a different document clears the set.
+The interactive **Focus set** control combines a searchable node checklist,
+**Name regex**, **Inverse**, **Dim others**, **Hide others**, **Fit set**, and
+**Clear**. Regex matches join checked nodes; the checklist can override matches.
+With **Inverse**, the mode labels become **Dim selected** and **Hide selected**,
+and **Fit set** frames the complement. This replaces the separate **Hide nodes**
+control. Ctrl/Cmd-click or Shift-click toggles nodes in the checklist, starting
+with the current selection. Ordinary clicks still open Properties.
+
+`view.select` replaces the whole focus set, including its regex and inversion.
+Clearing the set restores manually hidden/shown visibility choices; no separate
+name filter remains. Opening a different document clears the set. The
+[focus-set scenario](../examples/scenarios/focus-set.yaml) exercises normal and
+inverse selection with both dimming and hiding, then restores the full graph.
 
 The VNI field accepts a comma-separated list such as `3,8`. Scenario
 `network.show.filter.vni` accepts a number, an array (`[3, 8]`), or a quoted
@@ -340,6 +352,9 @@ each capture and cannot refer to a previous capture session.
 Successful and timed-out packet assertions retain their last observed counter
 deltas, matching flows, baseline timestamp, and eviction count in the step result.
 Evicted rows can reduce the observed packet count; they cannot satisfy an assertion.
+Optional `source_vm` and `destination_vm` match the VM attributed at the capture
+point, not the inner IP's eventual owner. For example, `network: tor-link` with
+`destination_vm: nico-netris-demo-tor2` requires actual receipt at ToR 2.
 Capture readiness
 does not prove that a matching packet arrived; the assertion does. Only one
 stack-wide capture can run at a time. View filters affect display, not assertions

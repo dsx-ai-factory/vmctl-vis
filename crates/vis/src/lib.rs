@@ -12,11 +12,14 @@ mod network;
 mod panels;
 #[cfg(feature = "profile")]
 mod performance;
+#[cfg(all(feature = "profile", not(target_arch = "wasm32")))]
+pub use performance::native_capture as start_performance_capture;
 mod properties;
 mod resources;
 mod terminal;
 mod theme;
 mod toolbar;
+mod topology_cache;
 mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeLifecycle, run};
@@ -26,7 +29,11 @@ use anyhow::Result;
 use eframe::egui::{self, RichText};
 use graph::Graph;
 pub use graph::export;
-use std::{path::PathBuf, sync::mpsc::Receiver, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, mpsc::Receiver},
+    time::Duration,
+};
 use theme::Palette;
 use vmctl_viz_core::{
     Document, ResourceId, ResourceKind, Topology, manifest,
@@ -43,6 +50,7 @@ struct App {
     live: live::EditorLive,
     yaml_export_open: bool,
     doc: Document,
+    topology_cache: topology_cache::TopologyCache,
     host_file: host_file::HostFile,
     theme: egui::Theme,
     graph: Graph,
@@ -107,6 +115,7 @@ impl App {
             yaml_export_open: false,
             host_file: host_file::HostFile::new(&doc),
             doc,
+            topology_cache: Default::default(),
             theme,
             graph: Graph::restore(cc.storage),
             selected: None,
@@ -266,7 +275,7 @@ impl App {
             }
         }
     }
-    fn properties(&mut self, ui: &mut egui::Ui, t: &mut Topology) {
+    fn properties(&mut self, ui: &mut egui::Ui, t: &mut Arc<Topology>) {
         profiling::scope!("editor.properties");
         let colors = Palette::of(ui);
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
@@ -338,7 +347,7 @@ impl App {
                         ) {
                             self.graph.remap(&old.id, &new.id);
                         }
-                        *t = next_topology;
+                        *t = Arc::new(next_topology);
                         self.selected = Some(next);
                         self.status = "Renamed resource".into();
                         self.status_error = false;
@@ -353,7 +362,7 @@ impl App {
                 if deleted {
                     self.selected = None;
                     self.graph.selected = None;
-                    *t = manifest::topology(&self.doc);
+                    *t = Arc::new(manifest::topology(&self.doc));
                     return;
                 }
             }
@@ -377,7 +386,7 @@ impl App {
                 ) {
                     let result = self.doc.replace_resource(&id, value);
                     if result.is_ok() {
-                        *t = manifest::topology(&self.doc);
+                        *t = Arc::new(manifest::topology(&self.doc));
                     }
                     self.report(result, "Edited resource");
                 }
@@ -419,7 +428,7 @@ impl App {
                         config.name = settings.name;
                         config.version = settings.version;
                         self.doc.commit(config);
-                        *t = manifest::topology(&self.doc);
+                        *t = Arc::new(manifest::topology(&self.doc));
                     }
                     Err(e) => self.report(Err(e.into()), ""),
                 }
@@ -564,9 +573,9 @@ impl eframe::App for App {
             }
             self.driver = Some(driver);
         }
-        // One topology per UI pass; edit handlers update this local value when
-        // they commit a change. Camera movement never needs extra projections.
-        let mut t = manifest::topology(&self.doc);
+        // Reproject on document edits; camera movement reuses desired topology.
+        // Edit handlers replace this pass's Arc; runtime observations copy on write.
+        let mut t = self.topology_cache.get(&self.doc);
         let mut live_state = live::State::new(&self.launcher, &self.doc, ui);
         // A current snapshot must not authorize overwriting unseen host edits.
         live_state.host_file_changed = self.host_file.changed;

@@ -164,7 +164,14 @@ try:
         # Edit the stack name, then try replacing the dirty document.
         click(1330, 180)
         page.keyboard.press("Control+a")
-        page.keyboard.type("browser-edited")
+        # Commit each character in a separate UI pass so the undo assertion
+        # below does not depend on Chromium's event batching or renderer speed.
+        for character in "browser-edited":
+            page.keyboard.type(character)
+            page.evaluate(
+                "() => new Promise(resolve => requestAnimationFrame("
+                "() => requestAnimationFrame(resolve)))"
+            )
         page.keyboard.press("Tab")
         drop(
             "controllers.yaml",

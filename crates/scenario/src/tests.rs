@@ -8,10 +8,13 @@ fn config(steps: &str) -> Result<Config> {
 #[test]
 fn view_select_accepts_exact_sets_and_rejects_invalid_modes_and_fields() {
     use vmctl_viz_vis::automation::OtherNodes;
-    for (field, expected) in [
-        ("", OtherNodes::Dim),
-        (", others: dim", OtherNodes::Dim),
-        (", others: hide", OtherNodes::Hide),
+    for (field, expected, inverse) in [
+        ("", OtherNodes::Dim, false),
+        (", others: dim", OtherNodes::Dim, false),
+        (", others: hide", OtherNodes::Hide, false),
+        (", others: hide, inverse: false", OtherNodes::Hide, false),
+        (", others: hide, inverse: true", OtherNodes::Hide, true),
+        (", inverse: true", OtherNodes::Dim, true),
     ] {
         let c = config(&format!("  - view.select: {{resources: [{{kind: vm, name: app}}, {{kind: network, name: lan}}]{field}}}")).unwrap();
         let Action::Select(selection) = &c.steps[0].action else {
@@ -19,6 +22,7 @@ fn view_select_accepts_exact_sets_and_rejects_invalid_modes_and_fields() {
         };
         assert_eq!(selection.resources.len(), 2);
         assert_eq!(selection.others, expected);
+        assert_eq!(selection.inverse, inverse);
         assert_eq!(c.steps[0].action.name(), "view.select");
     }
     assert!(config("  - view.select: {resources: []}").is_ok());
@@ -26,6 +30,7 @@ fn view_select_accepts_exact_sets_and_rejects_invalid_modes_and_fields() {
         "  - view.select: {}",
         "  - view.select: {resources: [], others: hidden}",
         "  - view.select: {resources: [], typo: true}",
+        "  - view.select: {resources: [], inverse: maybe}",
         "  - view.select: {resources: [{kind: typo, name: app}]}",
     ] {
         assert!(config(invalid).is_err(), "accepted {invalid}");
@@ -300,6 +305,11 @@ struct Host {
     value: Value,
     edits: usize,
     ready: bool,
+    selections: Vec<(
+        Vec<vmctl_viz_core::ResourceId>,
+        vmctl_viz_vis::automation::OtherNodes,
+        bool,
+    )>,
 }
 impl Controls for Host {
     fn resource(&self, _: &vmctl_viz_core::ResourceId) -> Option<Value> {
@@ -319,9 +329,11 @@ impl Controls for Host {
     fn deselect(&mut self) {}
     fn select(
         &mut self,
-        _: &[vmctl_viz_core::ResourceId],
-        _: vmctl_viz_vis::automation::OtherNodes,
+        resources: &[vmctl_viz_core::ResourceId],
+        others: vmctl_viz_vis::automation::OtherNodes,
+        inverse: bool,
     ) -> Result<()> {
+        self.selections.push((resources.to_vec(), others, inverse));
         Ok(())
     }
     fn fit(&mut self, _: &[vmctl_viz_core::ResourceId]) -> Result<()> {
@@ -407,6 +419,7 @@ fn runner_applies_once_waits_for_observations_and_reports_timeouts() {
         value: json!({"cpus":1}),
         edits: 0,
         ready: false,
+        selections: Vec::new(),
     };
     frames(&mut runner, &mut host, 30);
     assert_eq!(host.edits, 1);
@@ -435,6 +448,7 @@ fn stop_prevents_new_actions_and_still_finalizes_artifacts() {
         value: json!({"cpus":1}),
         edits: 0,
         ready: true,
+        selections: Vec::new(),
     };
     runner.stop();
     frames(&mut runner, &mut host, 10);
@@ -458,6 +472,7 @@ impl Demo {
                 value: json!({"cpus":1}),
                 edits: 0,
                 ready: false,
+                selections: Vec::new(),
             },
             ctx: egui::Context::default(),
             now: 0.,
@@ -534,6 +549,36 @@ impl Demo {
     }
 }
 const EDITS: &str = "  - id: first\n    property.set: {resource: {kind: vm, name: app}, path: /cpus, value: 2}\n  - id: second\n    property.set: {resource: {kind: vm, name: app}, path: /cpus, value: 3}";
+
+#[test]
+fn runner_passes_inverse_selection_and_defaults_once() {
+    use vmctl_viz_vis::automation::OtherNodes;
+    let mut demo = Demo::new(config("  - view.select: {resources: [{kind: vm, name: app}], others: hide, inverse: true}\n  - view.select: {resources: [{kind: network, name: lan}]}\n  - hold: 1s").unwrap());
+    for _ in 0..12 {
+        demo.tick(0.2);
+    }
+    assert_eq!(
+        demo.host.selections,
+        vec![
+            (
+                vec![vmctl_viz_core::ResourceId::new(
+                    vmctl_viz_core::ResourceKind::Vm,
+                    "app"
+                )],
+                OtherNodes::Hide,
+                true
+            ),
+            (
+                vec![vmctl_viz_core::ResourceId::new(
+                    vmctl_viz_core::ResourceKind::Network,
+                    "lan"
+                )],
+                OtherNodes::Dim,
+                false
+            ),
+        ]
+    );
+}
 
 #[test]
 fn next_runs_one_step_and_keeps_the_last_step_open_for_inspection() {

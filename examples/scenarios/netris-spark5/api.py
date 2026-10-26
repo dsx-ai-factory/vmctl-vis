@@ -130,9 +130,9 @@ def validate_response(mode, response, networks):
             require(row.get('vpcId') == network['netrisVpc'] and row.get('state') == 'active',
                     'Netris cluster is not active in the expected VPC')
             members = row.get('servers')
-            expected = network.get('storageName')
-            require(isinstance(members, list) and len(members) == (1 if expected else 0)
-                    and {s.get('name') for s in members} == ({expected} if expected else set())
+            expected = set(network['storageNames'])
+            require(isinstance(members, list) and len(members) == len(expected)
+                    and {s.get('name') for s in members} == expected
                     and all(s.get('shared') is not True for s in members),
                     'Netris storage membership differs from the verified mapping')
 

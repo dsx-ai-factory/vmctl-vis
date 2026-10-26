@@ -94,11 +94,17 @@ fn ease(current: f32, target: f32, dt: f32) -> f32 {
 impl Graph {
     fn traffic_targets(&self, t: &Topology, scene: &Scene) -> BTreeMap<LinkKey, TrafficLine> {
         profiling::scope!("graph.traffic_targets");
+        if self.traffic.is_empty() {
+            return BTreeMap::new();
+        }
         // Sum flows per NIC, VNI, and direction. Request/response traffic must
         // never merge into a single stream with an invented direction.
         let mut attachments = BTreeMap::new();
         for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
-            let (Some(vm), Some(network)) = (t.node(&edge.from), t.node(&edge.to)) else {
+            let (Some(vm), Some(network)) = (
+                self.indexed_node(t, &edge.from),
+                self.indexed_node(t, &edge.to),
+            ) else {
                 continue;
             };
             if vm.kind != NodeKind::Machine || !is_network(network.kind) {
@@ -111,7 +117,7 @@ impl Graph {
         }
         let mut bindings = BTreeMap::new();
         for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
-            if let Some(vm) = t.node(&edge.from) {
+            if let Some(vm) = self.indexed_node(t, &edge.from) {
                 let prefix = format!(
                     "binding:{}:",
                     edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
@@ -178,7 +184,7 @@ impl Graph {
                                 scene.endpoint(&edge.to),
                             ]
                             .into_iter()
-                            .filter_map(|id| t.node(id))
+                            .filter_map(|id| self.indexed_node(t, id))
                             .flat_map(|n| n.resources.clone())
                             .collect(),
                             focus: self.focused.clone(),
@@ -276,7 +282,7 @@ impl Graph {
             if (self.focus_set.active() || self.selected.is_some())
                 && edge.is_none_or(|edge| {
                     if self.focus_set.active() {
-                        !self.focus_set.edge_active(edge)
+                        !self.focus_set.edge_active(edge, t)
                     } else {
                         !scene.edge_active(edge, self.selected.as_deref())
                     }

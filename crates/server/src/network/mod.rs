@@ -29,6 +29,12 @@ struct Target {
     members: BTreeMap<String, Option<String>>,
     attachment: Option<Attachment>,
     guest: bool,
+    peer_capture: Option<PeerCapture>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+struct PeerCapture {
+    pci_address: String,
+    peer_macs: Vec<String>,
 }
 #[derive(Default)]
 pub(super) struct Captures(Mutex<BTreeMap<String, Capture>>);
@@ -343,6 +349,7 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
             members: BTreeMap::new(),
             attachment: None,
             guest: false,
+            peer_capture: None,
         };
         let mut attachments = Vec::new();
         for m in machines.iter().filter(|m| m["state"] == "running") {
@@ -495,7 +502,9 @@ async fn records(
     {
         let mut output = output.lock().unwrap();
         output.links[index].state = "capturing".into();
-        output.links[index].detail = if target.guest {
+        output.links[index].detail = if target.peer_capture.is_some() {
+            "Native peer unicast packets"
+        } else if target.guest {
             "Guest NIC packets"
         } else {
             "Attachment packets"
@@ -618,7 +627,9 @@ async fn collect(
     if stop.is_cancelled() {
         return;
     }
-    if target.guest {
+    // A device's aggregate counters cannot substitute for its internal peer
+    // interface: that would claim coverage using unrelated uplink traffic.
+    if target.guest && target.peer_capture.is_none() {
         let reason = match result {
             Err(error) => format!("{error:#}"),
             Ok(()) => "guest capture ended".into(),

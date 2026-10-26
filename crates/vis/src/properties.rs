@@ -904,24 +904,28 @@ fn edit(
     changed
 }
 fn reference_options(path: &str, doc: &Document) -> Vec<String> {
+    profiling::scope!("properties.reference_options");
     let kind = if path.ends_with("/network") {
-        Some(ResourceKind::Network)
+        ResourceKind::Network
     } else if path.ends_with("/power_target") || path.contains("/depends_on/") {
-        Some(ResourceKind::Vm)
+        ResourceKind::Vm
     } else if path.ends_with("/source") && path.contains("/devices/") {
-        Some(ResourceKind::Device)
+        ResourceKind::Device
     } else if path.ends_with("/source") && path.contains("/volumes/") {
-        Some(ResourceKind::Volume)
+        ResourceKind::Volume
     } else {
-        None
+        return Vec::new();
     };
-    let mut refs: Vec<_> = doc
-        .resources()
-        .into_iter()
-        .filter(|r| Some(r.kind) == kind)
-        .map(|r| r.name)
-        .collect();
-    if kind == Some(ResourceKind::Network) && !refs.iter().any(|r| r == "default") {
+    // Most strings are not resource references. For reference fields, enumerate
+    // only their collection instead of allocating every resource name per field.
+    let mut refs: Vec<_> = match kind {
+        ResourceKind::Vm => doc.config.vms.keys().cloned().collect(),
+        ResourceKind::Network => doc.config.networks.keys().cloned().collect(),
+        ResourceKind::Device => doc.config.devices.keys().cloned().collect(),
+        ResourceKind::Volume => doc.config.volumes.keys().cloned().collect(),
+        ResourceKind::Image => unreachable!(),
+    };
+    if kind == ResourceKind::Network && !refs.iter().any(|r| r == "default") {
         refs.push("default".into());
     }
     refs

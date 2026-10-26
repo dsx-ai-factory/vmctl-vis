@@ -1,0 +1,98 @@
+version: "0.6"
+name: grid-groups
+devices:
+  board-0: {image: example/board:latest}
+  board-1: {image: example/board:latest}
+  board-2: {image: example/board:latest}
+  board-3: {image: example/board:latest}
+  board-4: {image: example/board:latest}
+  board-5: {image: example/board:latest}
+  board-6: {image: example/board:latest}
+vms:
+  controller:
+    image: example/controller:latest
+    nics: []
+  host-0:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-0, port: host}
+  dpu-0:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-0, port: dpu}
+  host-1:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-1, port: host}
+  dpu-1:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-1, port: dpu}
+  host-2:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-2, port: host}
+  dpu-2:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-2, port: dpu}
+  host-3:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-3, port: host}
+  dpu-3:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-3, port: dpu}
+  host-4:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-4, port: host}
+  dpu-4:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-4, port: dpu}
+  host-5:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-5, port: host}
+  dpu-5:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-5, port: dpu}
+  host-6:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-6, port: host}
+  dpu-6:
+    image: example/machine:latest
+    nics: []
+    depends_on: [controller]
+    devices:
+      board: {source: board-6, port: dpu}

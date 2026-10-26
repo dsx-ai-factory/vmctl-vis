@@ -545,6 +545,7 @@ impl Runner {
                     host.select(
                         &v.resources.iter().map(Selector::id).collect::<Vec<_>>(),
                         v.others,
+                        v.inverse,
                     )?;
                 }
             }

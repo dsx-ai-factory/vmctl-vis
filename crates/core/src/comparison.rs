@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 /// Compare the complete typed model without sending configuration secrets in
 /// inventory responses. Formatting and YAML key order are immaterial.
 pub fn revision(config: &crate::schema::StackConfig) -> String {
+    profiling::scope!("document.revision");
     format!(
         "{:x}",
         Sha256::digest(serde_json::to_vec(config).expect("stack config serializes"))

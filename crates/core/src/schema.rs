@@ -257,8 +257,17 @@ pub fn json_schema() -> serde_json::Value {
 }
 
 pub fn from_yaml(yaml: &str) -> anyhow::Result<StackConfig> {
+    profiling::scope!("document.parse_yaml");
     // Going through a YAML value prevents serde_yaml's permissive scalar-to-string
     // coercions. JSON decoding enforces the wire scalar types at every depth.
-    let value: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml)?;
-    Ok(serde_json::from_value(serde_json::to_value(value)?)?)
+    let value: serde_yaml_ng::Value = {
+        profiling::scope!("document.parse_yaml.value");
+        serde_yaml_ng::from_str(yaml)?
+    };
+    let value = {
+        profiling::scope!("document.parse_yaml.json");
+        serde_json::to_value(value)?
+    };
+    profiling::scope!("document.parse_yaml.typed");
+    Ok(serde_json::from_value(value)?)
 }

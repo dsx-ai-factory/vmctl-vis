@@ -21,6 +21,14 @@ pub(super) fn members<'a>(t: &'a Topology, network: &str) -> BTreeSet<&'a str> {
         .collect()
 }
 
+pub(super) fn network_members(t: &Topology) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut members = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for edge in t.edges.iter().filter(|edge| edge.kind == EdgeKind::Nic) {
+        members.entry(&edge.to).or_default().insert(&edge.from);
+    }
+    members
+}
+
 fn machine_order<'a>(t: &'a Topology, counts: &BTreeMap<String, usize>) -> Vec<&'a Node> {
     let mut machines: Vec<_> = t
         .nodes
@@ -54,39 +62,68 @@ pub(super) fn presidents(
     presidents
 }
 
-/// An upstream node is ungrouped and leads a network into a rack group.
-/// Singleton networks confer no upstream role, regardless of NIC count.
+/// An upstream node leads a network into a rack group or serves dependencies
+/// from multiple racks. Singleton networks alone confer no upstream role.
 pub(super) fn upstream_nodes(
     t: &Topology,
     presidents: &BTreeMap<String, String>,
 ) -> BTreeSet<String> {
-    let grouped: BTreeSet<_> = rack_memberships(t)
+    let memberships: Vec<_> = rack_memberships(t)
         .into_iter()
         .filter(|group| group.len() > 1)
-        .flatten()
         .collect();
-    t.edges
+    let grouped: BTreeSet<_> = memberships.iter().flatten().cloned().collect();
+    let mut upstream: BTreeSet<_> = t
+        .edges
         .iter()
         .filter(|edge| edge.kind == EdgeKind::Nic && grouped.contains(&edge.from))
         .filter_map(|edge| presidents.get(&edge.to))
         .filter(|president| !grouped.contains(*president))
         .cloned()
-        .collect()
+        .collect();
+    let owners: BTreeMap<_, _> = memberships
+        .iter()
+        .enumerate()
+        .flat_map(|(index, members)| members.iter().map(move |id| (id.as_str(), index)))
+        .collect();
+    let machines: BTreeSet<_> = t
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Machine)
+        .map(|node| node.id.as_str())
+        .collect();
+    let mut dependents = BTreeMap::<&str, BTreeSet<usize>>::new();
+    for edge in t
+        .edges
+        .iter()
+        .filter(|edge| edge.kind == EdgeKind::Dependency)
+    {
+        if let Some(&owner) = owners.get(edge.from.as_str())
+            && !grouped.contains(&edge.to)
+            && machines.contains(edge.to.as_str())
+        {
+            dependents.entry(&edge.to).or_default().insert(owner);
+        }
+    }
+    upstream.extend(
+        dependents
+            .into_iter()
+            .filter(|(_, groups)| groups.len() > 1)
+            .map(|(id, _)| id.to_owned()),
+    );
+    upstream
 }
 
 fn constrain_tiers(
     t: &Topology,
-    leaders: &BTreeSet<String>,
     upstream: &BTreeSet<String>,
     positions: &mut BTreeMap<String, Pos2>,
 ) {
-    // Hubs anchor the tops of their racks. Other rack members may sit beside
-    // them; a global VM/resource row would inflate every box unnecessarily.
+    // Shared infrastructure stays above the grid. Rack members retain their
+    // row placement, including vertical movement when dragging a whole group.
     for (id, p) in positions.iter_mut() {
         if upstream.contains(id) {
             p.y = UPSTREAM_Y;
-        } else if leaders.contains(id) {
-            p.y = 0.0;
         } else {
             p.y = p.y.max(0.0);
         }
@@ -106,20 +143,19 @@ fn constrain_tiers(
 // Components use actual topology relations, never names such as "host" or
 // "bmc". Power pairs form the smallest unit; shared devices join these units.
 fn components<'a>(ids: BTreeSet<&'a str>, links: &[(&'a str, &'a str)]) -> Vec<BTreeSet<&'a str>> {
+    profiling::scope!("layout.components");
+    let mut neighbors = BTreeMap::<&str, Vec<&str>>::new();
+    for &(a, b) in links {
+        neighbors.entry(a).or_default().push(b);
+        neighbors.entry(b).or_default().push(a);
+    }
     let mut remaining = ids;
     let mut groups = Vec::new();
     while let Some(first) = remaining.pop_first() {
         let mut group = BTreeSet::from([first]);
         let mut pending = vec![first];
         while let Some(id) = pending.pop() {
-            for &(a, b) in links {
-                let other = if a == id {
-                    b
-                } else if b == id {
-                    a
-                } else {
-                    continue;
-                };
+            for &other in neighbors.get(id).into_iter().flatten() {
                 if remaining.remove(other) {
                     group.insert(other);
                     pending.push(other);
@@ -134,18 +170,19 @@ fn components<'a>(ids: BTreeSet<&'a str>, links: &[(&'a str, &'a str)]) -> Vec<B
 /// Undirected connected components over power targets and device bindings.
 /// Walking both endpoints includes every VM sharing a device, recursively.
 pub(super) fn rack_memberships(t: &Topology) -> Vec<BTreeSet<String>> {
+    profiling::scope!("layout.rack_memberships");
     let links: Vec<_> = t
         .edges
         .iter()
         .filter(|e| matches!(e.kind, EdgeKind::Power | EdgeKind::Device))
         .map(|e| (e.from.as_str(), e.to.as_str()))
         .collect();
+    let linked: BTreeSet<_> = links.iter().flat_map(|&(a, b)| [a, b]).collect();
     let ids = t
         .nodes
         .iter()
         .filter(|n| {
-            matches!(n.kind, NodeKind::Machine | NodeKind::Device)
-                || links.iter().any(|(a, b)| *a == n.id || *b == n.id)
+            matches!(n.kind, NodeKind::Machine | NodeKind::Device) || linked.contains(n.id.as_str())
         })
         .map(|n| n.id.as_str())
         .collect();
@@ -166,6 +203,7 @@ fn resource_groups<'a>(
     counts: &BTreeMap<String, usize>,
     presidents: &'a BTreeMap<String, String>,
 ) -> Vec<ResourceGroup<'a>> {
+    profiling::scope!("layout.resource_groups");
     let machines = machine_order(t, counts);
     let leaders: Vec<_> = machines
         .iter()
@@ -252,6 +290,7 @@ fn group_positions(
     group: &ResourceGroup<'_>,
     leaders: &BTreeSet<String>,
 ) -> BTreeMap<String, Pos2> {
+    profiling::scope!("layout.group_positions");
     let power_links: Vec<_> = t
         .edges
         .iter()
@@ -450,33 +489,56 @@ fn place_near(
     columns: usize,
     reserved: &[Rect],
 ) {
-    let p = (0..=positions.len() * 2 + 1)
-        .flat_map(|r| {
-            (0..columns).map(move |c| pos2(c as f32 * COLUMN, preferred.y + r as f32 * ROW))
-        })
-        .filter(|p| {
-            positions
+    profiling::scope!("layout.place_near");
+    let score = |p: Pos2| (p.x - preferred.x).abs() + (p.y - preferred.y) * 2.0;
+    let compare = |a: Pos2, b: Pos2| {
+        score(a)
+            .total_cmp(&score(b))
+            .then(a.y.total_cmp(&b.y))
+            .then(a.x.total_cmp(&b.x))
+    };
+    let mut xs: Vec<_> = (0..columns).map(|c| c as f32 * COLUMN).collect();
+    xs.sort_by(|a, b| {
+        (a - preferred.x)
+            .abs()
+            .total_cmp(&(b - preferred.x).abs())
+            .then(a.total_cmp(b))
+    });
+    let mut best = None;
+    // Search each row nearest-first. Once its cheapest candidate is worse than
+    // the current result, every later row is worse too. This preserves the
+    // exhaustive search's score and tie-breaks without visiting the distant,
+    // empty rows and columns of a large topology.
+    for row in 0..=positions.len() * 2 + 1 {
+        let y = preferred.y + row as f32 * ROW;
+        if best.is_some_and(|best| score(pos2(xs[0], y)) > score(best)) {
+            break;
+        }
+        for &x in &xs {
+            let p = pos2(x, y);
+            if best.is_some_and(|best| !compare(p, best).is_lt()) {
+                break;
+            }
+            if positions
                 .values()
-                .all(|q| !card(*q).expand(24.0).intersects(card(*p)))
+                .all(|q| !card(*q).expand(24.0).intersects(card(p)))
                 && reserved
                     .iter()
-                    .all(|rect| !rect.expand(12.0).intersects(card(*p)))
-        })
-        .min_by(|a, b| {
-            let score = |p: &Pos2| (p.x - preferred.x).abs() + (p.y - preferred.y) * 2.0;
-            score(a)
-                .total_cmp(&score(b))
-                .then(a.y.total_cmp(&b.y))
-                .then(a.x.total_cmp(&b.x))
-        })
-        .unwrap();
-    positions.insert(id.to_owned(), p);
+                    .all(|rect| !rect.expand(12.0).intersects(card(p)))
+            {
+                best = Some(p);
+                break;
+            }
+        }
+    }
+    positions.insert(id.to_owned(), best.unwrap());
 }
 
 pub(super) fn sync_overview(
     t: &Topology,
     counts: &BTreeMap<String, usize>,
     positions: &mut BTreeMap<String, Pos2>,
+    group_columns: usize,
 ) {
     profiling::scope!("layout.sync_overview");
     let presidents = presidents(t, counts);
@@ -518,63 +580,62 @@ pub(super) fn sync_overview(
         .into_iter()
         .filter(|id| !upstream.contains(*id))
         .collect();
-    if [&top_order, &rack_order].into_iter().any(|order| {
-        order.windows(2).any(|pair| {
-            positions
-                .get(pair[0])
-                .zip(positions.get(pair[1]))
-                .is_some_and(|(a, b)| a.x >= b.x)
+    if [(true, &top_order), (false, &rack_order)]
+        .into_iter()
+        .any(|(top, order)| {
+            order.windows(2).any(|pair| {
+                positions
+                    .get(pair[0])
+                    .zip(positions.get(pair[1]))
+                    .is_some_and(|(a, b)| {
+                        if top {
+                            a.x >= b.x
+                        } else {
+                            a.y > b.y || (a.y == b.y && a.x >= b.x)
+                        }
+                    })
+            })
         })
-    }) {
-        // Preserve left-to-right NIC priority within each tier without pulling
+    {
+        // Preserve row-major NIC priority within each tier without pulling
         // a rack member away from its power/device component.
         positions.clear();
     }
-    constrain_tiers(t, &leaders, &upstream, positions);
+    constrain_tiers(t, &upstream, positions);
     if positions.len() == t.nodes.len() - presidents.len() {
         return;
     }
-    let mut desired = BTreeMap::new();
-    let mut column = 0;
+    let mut blocks = Vec::new();
     for owner in order.iter().copied().map(Some).chain(std::iter::once(None)) {
-        let blocks: Vec<_> = groups
-            .iter()
-            .filter(|g| g.owner == owner && !g.ids.iter().all(|id| upstream.contains(*id)))
-            .map(|g| group_positions(t, counts, g, &leaders))
-            .filter(|p| !p.is_empty())
-            .collect();
-        let width = |block: &BTreeMap<String, Pos2>| {
-            (block.values().map(|p| p.x).fold(0.0, f32::max) / COLUMN).round() as usize + 1
-        };
-        if blocks.is_empty() && owner.is_none_or(|id| upstream.contains(id)) {
-            continue;
-        }
-        let columns = ((blocks.iter().map(BTreeMap::len).sum::<usize>() as f32)
-            .sqrt()
-            .ceil() as usize)
-            .clamp(1, 4)
-            .max(blocks.iter().map(width).max().unwrap_or(1))
-            .min(blocks.iter().map(width).sum::<usize>().max(1));
-        if let Some(id) = owner.filter(|id| !upstream.contains(*id)) {
-            desired.insert(id.to_owned(), pos2(column as f32 * COLUMN, 0.0));
-        }
-        let mut x = 0;
-        let mut y = 0.0;
-        let mut next_y = y;
-        for block in blocks {
-            let span = width(&block);
-            if x + span > columns {
-                x = 0;
-                y = next_y;
-            }
+        blocks.extend(
+            groups
+                .iter()
+                .filter(|g| g.owner == owner && !g.ids.iter().all(|id| upstream.contains(*id)))
+                .map(|g| group_positions(t, counts, g, &leaders))
+                .filter(|p| !p.is_empty()),
+        );
+    }
+    let group_columns = group_columns.clamp(1, 12).min(blocks.len().max(1));
+    let stride = blocks
+        .iter()
+        .map(|block| {
+            (block.values().map(|p| p.x).fold(0.0, f32::max) / COLUMN).round() as usize + 2
+        })
+        .max()
+        .unwrap_or(1);
+    let column = (group_columns * stride).saturating_sub(1).max(1);
+    let mut desired = BTreeMap::new();
+    let mut row_y = 0.0;
+    for row in blocks.chunks(group_columns) {
+        let mut next_y = row_y;
+        for (column, block) in row.iter().enumerate() {
             for (id, p) in block {
-                let p = p + vec2((column + x) as f32 * COLUMN, y);
-                next_y = next_y.max(p.y + ROW + 40.0);
-                desired.insert(id, p);
+                let p = *p + vec2((column * stride) as f32 * COLUMN, row_y);
+                next_y = next_y.max(p.y + ROW + 80.0);
+                desired.insert(id.clone(), p);
             }
-            x += span;
         }
-        column += columns;
+        row_y = next_y;
     }
     // Center the upstream tier over the racks it serves. It does not reserve
     // empty columns beside the compact rack boxes below.
@@ -660,7 +721,7 @@ pub(super) fn sync_overview(
         }
         positions.insert(id, p);
     }
-    constrain_tiers(t, &leaders, &upstream, positions);
+    constrain_tiers(t, &upstream, positions);
 }
 
 pub(super) fn sync_focus(
@@ -782,11 +843,35 @@ pub(super) struct Scene {
     pub(super) network_indices: BTreeMap<String, usize>,
     pub(super) nic_paths: BTreeMap<String, Vec<Pos2>>,
     device_paths: BTreeMap<String, Vec<Pos2>>,
+    attachment_fractions: BTreeMap<String, f32>,
+    attachment_paths: BTreeMap<String, Vec<Pos2>>,
+    related_nodes: BTreeMap<String, BTreeSet<String>>,
+}
+
+fn attachment_fractions(t: &Topology) -> BTreeMap<String, f32> {
+    let edges: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|edge| edge.kind != EdgeKind::Nic)
+        .collect();
+    let count = edges.len();
+    edges
+        .into_iter()
+        .enumerate()
+        .map(|(index, edge)| (edge.id.clone(), (index + 1) as f32 / (count + 1) as f32))
+        .collect()
 }
 
 fn network_indices(t: &Topology) -> BTreeMap<String, usize> {
+    profiling::scope!("layout.network_indices");
+    let members = network_members(t);
     let mut networks: Vec<_> = t.nodes.iter().filter(|n| is_network(n.kind)).collect();
-    networks.sort_by_key(|n| (members(t, &n.id).len() < 2, &n.id));
+    networks.sort_by_key(|n| {
+        (
+            members.get(n.id.as_str()).map_or(0, BTreeSet::len) < 2,
+            &n.id,
+        )
+    });
     networks
         .into_iter()
         .enumerate()
@@ -803,6 +888,8 @@ impl Scene {
         let mut scene = Self::overview_cards(t, counts, positions);
         scene.route_nics(t);
         scene.route_devices(t);
+        scene.cache_attachment_paths(t);
+        scene.index_related(t);
         scene
     }
 
@@ -829,6 +916,9 @@ impl Scene {
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
             device_paths: BTreeMap::new(),
+            attachment_fractions: attachment_fractions(t),
+            attachment_paths: BTreeMap::new(),
+            related_nodes: BTreeMap::new(),
         };
         scene.groups = rack_memberships(t)
             .into_iter()
@@ -893,7 +983,7 @@ impl Scene {
         bounds = bounds.expand(36.0);
         bounds.min.y -= 72.0;
         bounds.max.x = bounds.max.x.max(bounds.min.x + 550.0);
-        Self {
+        let mut scene = Self {
             cards,
             bands: BTreeMap::from([(network.into(), bounds)]),
             tier_labels: Vec::new(),
@@ -905,7 +995,13 @@ impl Scene {
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
             device_paths: BTreeMap::new(),
-        }
+            attachment_fractions: attachment_fractions(t),
+            attachment_paths: BTreeMap::new(),
+            related_nodes: BTreeMap::new(),
+        };
+        scene.cache_attachment_paths(t);
+        scene.index_related(t);
+        scene
     }
 
     pub fn network_color(&self, palette: crate::theme::Palette, id: &str) -> eframe::egui::Color32 {
@@ -950,25 +1046,62 @@ impl Scene {
         })
     }
 
-    pub fn related(&self, t: &Topology, selected: Option<&str>, id: &str) -> bool {
-        t.edges.iter().any(|e| {
-            self.edge_active(e, selected)
-                && (id == e.from
-                    || id == e.to
-                    || id == self.endpoint(&e.from)
-                    || id == self.endpoint(&e.to))
-        })
+    pub(super) fn index_related(&mut self, t: &Topology) {
+        profiling::scope!("layout.index_related");
+        let mut related = BTreeMap::<String, BTreeSet<String>>::new();
+        for edge in &t.edges {
+            let mut endpoints = vec![
+                edge.from.as_str(),
+                edge.to.as_str(),
+                self.endpoint(&edge.from),
+                self.endpoint(&edge.to),
+            ];
+            endpoints.sort_unstable();
+            endpoints.dedup();
+            for &id in &endpoints {
+                related
+                    .entry(id.to_owned())
+                    .or_default()
+                    .extend(endpoints.iter().map(|other| (*other).to_owned()));
+            }
+        }
+        self.related_nodes = related;
     }
 
-    pub fn attachment_path(&self, t: &Topology, edge: &vmctl_viz_core::Edge) -> Option<Vec<Pos2>> {
+    pub fn related(&self, _t: &Topology, selected: Option<&str>, id: &str) -> bool {
+        selected
+            .and_then(|selected| self.related_nodes.get(selected))
+            .is_some_and(|related| related.contains(id))
+    }
+
+    pub(super) fn cache_attachment_paths(&mut self, t: &Topology) {
+        profiling::scope!("layout.attachment_paths");
+        self.attachment_paths = t
+            .edges
+            .iter()
+            .filter(|edge| edge.kind != EdgeKind::Nic)
+            .filter_map(|edge| {
+                self.build_attachment_path(edge)
+                    .map(|path| (edge.id.clone(), path))
+            })
+            .collect();
+    }
+
+    pub fn attachment_points(&self, edge: &vmctl_viz_core::Edge) -> Option<&[Pos2]> {
+        self.attachment_paths.get(&edge.id).map(Vec::as_slice)
+    }
+
+    pub fn attachment_path(&self, _t: &Topology, edge: &vmctl_viz_core::Edge) -> Option<Vec<Pos2>> {
+        self.attachment_points(edge).map(<[Pos2]>::to_vec)
+    }
+
+    fn build_attachment_path(&self, edge: &vmctl_viz_core::Edge) -> Option<Vec<Pos2>> {
         if let Some(path) = self.device_paths.get(&edge.id) {
             return Some(path.clone());
         }
         let a = self.rect(&edge.from)?;
         let b = self.rect(&edge.to)?;
-        let edges: Vec<_> = t.edges.iter().filter(|e| e.kind != EdgeKind::Nic).collect();
-        let index = edges.iter().position(|e| e.id == edge.id)?;
-        let fraction = (index + 1) as f32 / (edges.len() + 1) as f32;
+        let fraction = *self.attachment_fractions.get(&edge.id)?;
         if edge.from == edge.to {
             let left = a.center_top() - vec2(28.0, 0.0);
             let right = a.center_top() + vec2(28.0, 0.0);
@@ -1060,6 +1193,7 @@ impl Scene {
     }
 
     pub(super) fn route_devices(&mut self, t: &Topology) {
+        profiling::scope!("layout.route_devices");
         let mut edges: Vec<_> = t
             .edges
             .iter()
@@ -1070,13 +1204,19 @@ impl Scene {
             })
             .collect();
         edges.sort_by_key(|e| (&e.from, &e.to, &e.id));
+        let group_centers: BTreeMap<_, _> = self
+            .groups
+            .iter()
+            .flat_map(|group| {
+                group
+                    .members
+                    .iter()
+                    .map(move |id| (id.as_str(), group.bounds.center().x))
+            })
+            .collect();
         let side = |id: &str, peer: Rect| {
             let own = self.cards[id];
-            let center = self
-                .groups
-                .iter()
-                .find(|g| g.members.contains(id))
-                .map_or(own.center().x, |g| g.bounds.center().x);
+            let center = group_centers.get(id).copied().unwrap_or(own.center().x);
             if (own.center().x - peer.center().x).abs() < 1.0 {
                 own.center().x >= center
             } else {
@@ -1127,23 +1267,32 @@ impl Scene {
             )
         };
         let obstacles: Vec<_> = self.cards.values().map(|r| r.expand(10.0)).collect();
+        let mut peers = BTreeMap::<(&str, &str), Vec<&str>>::new();
+        for edge in &edges {
+            peers
+                .entry((&edge.from, &edge.to))
+                .or_default()
+                .push(&edge.id);
+        }
+        let peers: BTreeMap<_, _> = peers
+            .into_values()
+            .flat_map(|peers| {
+                let count = peers.len();
+                peers
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(index, id)| (id, (index, count)))
+            })
+            .collect();
         let mut tracks = BTreeMap::<u32, Vec<Vec<(f32, f32)>>>::new();
         for edge in edges {
             let same_row = self.cards[&edge.from].center().y == self.cards[&edge.to].center().y;
             if same_row {
                 let a = self.cards[&edge.from];
                 let b = self.cards[&edge.to];
-                let mut peers: Vec<_> = t
-                    .edges
-                    .iter()
-                    .filter(|e| {
-                        e.kind == EdgeKind::Device && e.from == edge.from && e.to == edge.to
-                    })
-                    .collect();
-                peers.sort_by_key(|e| &e.id);
-                let i = peers.iter().position(|e| e.id == edge.id).unwrap();
-                let spacing = 12.0_f32.min((a.height() - 24.0) / peers.len() as f32);
-                let offset = (i as f32 - (peers.len() - 1) as f32 / 2.0) * spacing;
+                let (i, count) = peers[edge.id.as_str()];
+                let spacing = 12.0_f32.min((a.height() - 24.0) / count as f32);
+                let offset = (i as f32 - (count - 1) as f32 / 2.0) * spacing;
                 let right = a.center().x < b.center().x;
                 let start = pos2(
                     if right { a.right() } else { a.left() },
@@ -1260,16 +1409,27 @@ impl Scene {
                     .then(a.0.cmp(b.0))
             });
         }
-        let port = |id: &str, top: bool, edge: &str| {
-            let r = self.cards[id];
-            let ports = &slots[&(id, top)];
-            let index = ports.iter().position(|p| p.0 == edge).unwrap();
-            let spacing = 14.0_f32.min((r.width() - 32.0) / ports.len().max(1) as f32);
-            pos2(
-                r.center().x + (index as f32 - (ports.len() - 1) as f32 / 2.0) * spacing,
-                if top { r.top() } else { r.bottom() },
-            )
-        };
+        let ports: BTreeMap<_, _> = slots
+            .into_iter()
+            .flat_map(|((id, top), ports)| {
+                let r = self.cards[id];
+                let count = ports.len();
+                let spacing = 14.0_f32.min((r.width() - 32.0) / count.max(1) as f32);
+                ports
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(index, (edge, _, _))| {
+                        (
+                            (id, top, edge),
+                            pos2(
+                                r.center().x + (index as f32 - (count - 1) as f32 / 2.0) * spacing,
+                                if top { r.top() } else { r.bottom() },
+                            ),
+                        )
+                    })
+            })
+            .collect();
+        let port = |id: &str, top: bool, edge: &str| ports[&(id, top, edge)];
         let mut paths = BTreeMap::new();
         let mut top = Vec::new();
         let mut down = Vec::new();
@@ -1336,20 +1496,15 @@ impl Scene {
                 })
                 .then(a.0.id.cmp(&b.0.id))
         });
+        let fractions = blocked_column_fractions(
+            &down
+                .iter()
+                .map(|(_, _, _, blocked, lower, _)| (self.cards[lower].center().x, *blocked))
+                .collect::<Vec<_>>(),
+        );
         let mut tracks = BTreeMap::<u32, Vec<Vec<(f32, f32)>>>::new();
         for (index, (edge, start, end, obstructed, lower, reverse)) in down.iter().enumerate() {
-            let column: Vec<_> = down
-                .iter()
-                .enumerate()
-                .filter(|(_, (_, _, _, blocked, other_lower, _))| {
-                    *blocked
-                        && (self.cards[lower].center().x - self.cards[other_lower].center().x).abs()
-                            < 1.0
-                })
-                .map(|(i, _)| i)
-                .collect();
-            let fraction = (column.iter().position(|i| *i == index).unwrap_or(0) + 1) as f32
-                / (column.len() + 1) as f32;
+            let fraction = fractions[index];
             let x = if *obstructed {
                 let card = self.cards[lower];
                 let left = self
@@ -1382,6 +1537,38 @@ impl Scene {
     }
 }
 
+fn blocked_column_fractions(columns: &[(f32, bool)]) -> Vec<f32> {
+    profiling::scope!("layout.nic_column_slots");
+    let mut groups = BTreeMap::<u32, Vec<usize>>::new();
+    for (index, &(x, blocked)) in columns.iter().enumerate() {
+        if blocked {
+            groups.entry(x.to_bits()).or_default().push(index);
+        }
+    }
+    let mut groups: Vec<_> = groups
+        .into_iter()
+        .map(|(x, indices)| (f32::from_bits(x), indices))
+        .collect();
+    groups.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut fractions = vec![0.0; columns.len()];
+    for (x, indices) in &groups {
+        // Keep the original strict, floating-point distance check. Nearby
+        // dragged columns may overlap without forming a transitive group.
+        let first = groups.partition_point(|other| *x - other.0 >= 1.0);
+        let end = groups.partition_point(|other| other.0 - *x < 1.0);
+        let mut column: Vec<_> = groups[first..end]
+            .iter()
+            .flat_map(|(_, indices)| indices.iter().copied())
+            .collect();
+        column.sort_unstable();
+        for &index in indices {
+            let slot = column.binary_search(&index).unwrap();
+            fractions[index] = (slot + 1) as f32 / (column.len() + 1) as f32;
+        }
+    }
+    fractions
+}
+
 fn cable_track(tracks: &mut Vec<Vec<(f32, f32)>>, a: f32, b: f32) -> usize {
     let span = (a.min(b) - 6.0, a.max(b) + 6.0);
     let track = tracks
@@ -1396,4 +1583,243 @@ fn cable_track(tracks: &mut Vec<Vec<(f32, f32)>>, a: f32, b: f32) -> usize {
     }
     tracks[track].push(span);
     track
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+
+    #[test]
+    fn seven_groups_wrap_in_three_columns_without_changing_internal_layout() {
+        let doc = vmctl_viz_core::Document::from_upload(
+            "grid-groups.yaml",
+            include_bytes!("../../../../tests/fixtures/grid-groups.yaml"),
+        )
+        .unwrap();
+        let topology = vmctl_viz_core::manifest::topology(&doc);
+        let counts = topology.nic_counts();
+        let mut positions = BTreeMap::new();
+        sync_overview(&topology, &counts, &mut positions, 3);
+        let mut bounds = Vec::new();
+        for index in 0..7 {
+            let host = positions[&format!("vm:host-{index}")];
+            let dpu = positions[&format!("vm:dpu-{index}")];
+            let device = positions[&format!("device:board-{index}")];
+            assert_eq!(host - dpu, vec2(2.0 * COLUMN, 0.0));
+            assert_eq!(device - dpu, vec2(COLUMN, 0.0));
+            if index > 0 {
+                let previous = positions[&format!("vm:dpu-{}", index - 1)];
+                if index % 3 == 0 {
+                    assert_eq!(dpu.x, positions["vm:dpu-0"].x);
+                    assert!(dpu.y > previous.y);
+                } else {
+                    assert!(dpu.x > previous.x);
+                    assert_eq!(dpu.y, previous.y);
+                }
+            }
+            bounds.push(group_bounds([host, dpu, device].into_iter().map(card)));
+        }
+        for (index, bound) in bounds.iter().enumerate() {
+            for other in &bounds[index + 1..] {
+                assert!(!bound.intersects(*other));
+            }
+            assert!(card(positions["vm:controller"]).bottom() < bound.top());
+        }
+        let before = positions.clone();
+        sync_overview(&topology, &counts, &mut positions, 3);
+        assert_eq!(positions, before);
+        positions.clear();
+        sync_overview(&topology, &counts, &mut positions, 2);
+        assert_eq!(positions["vm:dpu-2"].x, positions["vm:dpu-0"].x);
+        assert!(positions["vm:dpu-2"].y > positions["vm:dpu-0"].y);
+    }
+
+    #[test]
+    fn blocked_columns_preserve_strict_distance_and_original_cable_order() {
+        let mut columns = vec![
+            (0.0, true),
+            (0.75, true),
+            (1.5, true),
+            (0.0, false),
+            (-0.0, true),
+            (-1.0, true),
+            (-0.999_999_94, true),
+            (0.999_999_94, true),
+            (1.0, true),
+            (0.75, true),
+            (65_536.0, true),
+            (65_536.99, true),
+            (65_537.0, true),
+        ];
+        // Shuffled indices distinguish original cable order from coordinate order.
+        for offset in 0..columns.len() {
+            columns.rotate_left(offset);
+            let actual = blocked_column_fractions(&columns);
+            for (index, &(x, blocked)) in columns.iter().enumerate() {
+                if !blocked {
+                    continue;
+                }
+                let peers: Vec<_> = columns
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (other, blocked))| *blocked && (x - other).abs() < 1.0)
+                    .map(|(index, _)| index)
+                    .collect();
+                let expected = (peers.iter().position(|&other| other == index).unwrap() + 1) as f32
+                    / (peers.len() + 1) as f32;
+                assert_eq!(actual[index], expected, "offset {offset}, index {index}");
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_placement_preserves_exhaustive_scores_and_ties() {
+        let mut seed = 17_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 32) as u32
+        };
+        for case in 0..160 {
+            let columns = (random() % 8 + 1) as usize;
+            let count = (random() % 25) as usize;
+            let mut positions = BTreeMap::new();
+            for index in 0..count {
+                positions.insert(
+                    index.to_string(),
+                    pos2(
+                        (random() % columns as u32) as f32 * COLUMN + (random() % 31) as f32,
+                        (random() % 7) as f32 * ROW - 100.0,
+                    ),
+                );
+            }
+            let reserved = if case % 3 == 0 {
+                vec![Rect::from_min_max(pos2(-130.0, -80.0), pos2(350.0, 360.0))]
+            } else {
+                Vec::new()
+            };
+            let preferred = pos2(
+                (random() % (columns as u32 + 2)) as f32 * COLUMN * 0.5 - 80.0,
+                (random() % 500) as f32 - 150.0,
+            );
+            let score = |p: Pos2| (p.x - preferred.x).abs() + (p.y - preferred.y) * 2.0;
+            let expected = (0..=positions.len() * 2 + 1)
+                .flat_map(|row| {
+                    (0..columns).map(move |column| {
+                        pos2(column as f32 * COLUMN, preferred.y + row as f32 * ROW)
+                    })
+                })
+                .filter(|p| {
+                    positions
+                        .values()
+                        .all(|q| !card(*q).expand(24.0).intersects(card(*p)))
+                        && reserved
+                            .iter()
+                            .all(|r| !r.expand(12.0).intersects(card(*p)))
+                })
+                .min_by(|a, b| {
+                    score(*a)
+                        .total_cmp(&score(*b))
+                        .then(a.y.total_cmp(&b.y))
+                        .then(a.x.total_cmp(&b.x))
+                });
+            // The old bounded search could have no placement when every
+            // candidate was reserved. Compare precisely the defined cases.
+            if let Some(expected) = expected {
+                place_near(&mut positions, "new", preferred, columns, &reserved);
+                assert_eq!(positions["new"], expected, "case {case}");
+            }
+        }
+    }
+
+    #[test]
+    fn components_do_not_connect_through_excluded_nodes() {
+        let groups = components(
+            BTreeSet::from(["a", "b", "c", "d"]),
+            &[
+                ("a", "b"),
+                ("b", "a"),
+                ("b", "excluded"),
+                ("excluded", "c"),
+                ("c", "c"),
+            ],
+        );
+        assert_eq!(
+            groups,
+            vec![
+                BTreeSet::from(["a", "b"]),
+                BTreeSet::from(["c"]),
+                BTreeSet::from(["d"])
+            ]
+        );
+    }
+
+    #[test]
+    fn indexed_relationships_preserve_projected_and_declared_endpoints() {
+        let topology = vmctl_viz_core::manifest::topology(&crate::test_support::document());
+        let counts = topology.nic_counts();
+        let mut positions = BTreeMap::new();
+        sync_overview(&topology, &counts, &mut positions, 3);
+        for scene in [
+            Scene::overview(&topology, &counts, &positions),
+            Scene::buses(&topology, &counts, &positions, &BTreeMap::new(), |_| true),
+        ] {
+            for selected in &topology.nodes {
+                for node in &topology.nodes {
+                    let expected = topology.edges.iter().any(|edge| {
+                        scene.edge_active(edge, Some(&selected.id))
+                            && (node.id == edge.from
+                                || node.id == edge.to
+                                || node.id == scene.endpoint(&edge.from)
+                                || node.id == scene.endpoint(&edge.to))
+                    });
+                    assert_eq!(
+                        scene.related(&topology, Some(&selected.id), &node.id),
+                        expected
+                    );
+                    assert!(!scene.related(&topology, None, &node.id));
+                }
+            }
+        }
+    }
+
+    /// Run explicitly with VMCTL_VIZ_PROFILE_STACK=/path/to/stack.yaml.
+    #[test]
+    #[ignore]
+    fn profile_stack_layout() {
+        use std::time::Instant;
+        #[cfg(feature = "profile")]
+        let _capture = crate::performance::native_capture().unwrap();
+        let path = std::env::var("VMCTL_VIZ_PROFILE_STACK")
+            .expect("Set VMCTL_VIZ_PROFILE_STACK to a local YAML fixture");
+        let started = Instant::now();
+        let doc = vmctl_viz_core::Document::load(std::path::Path::new(&path)).unwrap();
+        let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        let topology = vmctl_viz_core::manifest::topology(&doc);
+        let topology_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let counts = topology.nic_counts();
+        let mut graph = super::super::Graph::default();
+        let started = Instant::now();
+        graph.sync(&topology, &counts);
+        let initial_sync_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let started = Instant::now();
+        std::hint::black_box(graph.scene(&topology, &counts));
+        let initial_scene_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let mut subsequent_ms = Vec::new();
+        for _ in 0..10 {
+            let started = Instant::now();
+            graph.sync(&topology, &counts);
+            std::hint::black_box(graph.scene(&topology, &counts));
+            subsequent_ms.push(started.elapsed().as_secs_f64() * 1000.0);
+        }
+        println!(
+            "{}",
+            serde_json::json!({
+                "nodes": topology.nodes.len(), "edges": topology.edges.len(),
+                "parse_ms": parse_ms, "topology_ms": topology_ms,
+                "initial_sync_ms": initial_sync_ms, "initial_scene_ms": initial_scene_ms,
+                "subsequent_sync_scene_ms": subsequent_ms,
+            })
+        );
+    }
 }

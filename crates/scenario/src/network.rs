@@ -39,6 +39,14 @@ impl Baseline {
             if delta > 0
                 && expect.network.as_ref().is_none_or(|n| n == &flow.network)
                 && expect
+                    .source_vm
+                    .as_deref()
+                    .is_none_or(|vm| Some(vm) == flow.source.vm.as_deref())
+                && expect
+                    .destination_vm
+                    .as_deref()
+                    .is_none_or(|vm| Some(vm) == flow.destination.vm.as_deref())
+                && expect
                     .protocol
                     .as_ref()
                     .is_none_or(|p| p.eq_ignore_ascii_case(&flow.protocol))
@@ -81,7 +89,7 @@ mod tests {
                 "protocol":"TCP", "vni":3, "packets":100, "bytes":1000
             }]
         })).unwrap();
-        let expect: NetworkExpect = serde_json::from_value(json!({
+        let mut expect: NetworkExpect = serde_json::from_value(json!({
             "capture":"traffic", "destination_port":80, "vni":3, "min_packets":3
         }))
         .unwrap();
@@ -95,6 +103,16 @@ mod tests {
         new.packets = 1;
         snapshot.flows.push(new);
         assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 3);
+        expect.destination_vm = Some("tor2".into());
+        assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 0);
+        snapshot.flows[1].destination.vm = Some("tor2".into());
+        assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 1);
+        expect.source_vm = Some("tor1".into());
+        assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 0);
+        snapshot.flows[1].source.vm = Some("tor1".into());
+        assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 1);
+        expect.source_vm = None;
+        expect.destination_vm = None;
         snapshot.flows[1].vni = None;
         assert_eq!(baseline.evidence(&snapshot, &expect).unwrap()["packets"], 2);
         snapshot.flows.remove(0);

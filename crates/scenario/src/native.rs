@@ -169,6 +169,7 @@ impl Launch {
         Ok(vmctl_viz_vis::automation::Options {
             viewport,
             fullscreen: self.config.presentation.fullscreen,
+            resizable: !self.config.recording.enabled,
             bottom_height: self.config.presentation.bottom_height,
             scale: self.config.presentation.scale,
             theme,
@@ -390,10 +391,13 @@ impl Artifacts for NativeArtifacts {
         }
         if self.report.is_some() {
             self.finish_worker();
+            // The outer watchdog must allow the annotation worker's full budget,
+            // plus time to flush the capture. Scenario elapsed time bounds the
+            // video duration even when recording starts after preparation.
+            let timeout = annotations::encode_timeout(self.finish_time.unwrap_or(self.elapsed))
+                + Duration::from_secs(30);
             if self.worker_result.is_none()
-                && self
-                    .finish_started
-                    .is_some_and(|t| t.elapsed() > Duration::from_secs(120))
+                && self.finish_started.is_some_and(|t| t.elapsed() > timeout)
             {
                 if let Some(child) = self.process.lock().unwrap().as_mut() {
                     let _ = child.kill();

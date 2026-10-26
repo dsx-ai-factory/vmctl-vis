@@ -318,6 +318,8 @@ pub struct Selection {
     pub resources: Vec<Selector>,
     #[serde(default)]
     pub others: vmctl_viz_vis::automation::OtherNodes,
+    #[serde(default)]
+    pub inverse: bool,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -477,6 +479,8 @@ pub struct NetworkExpect {
     pub since: Option<String>,
     pub network: Option<String>,
     pub protocol: Option<String>,
+    pub source_vm: Option<String>,
+    pub destination_vm: Option<String>,
     pub source_ip: Option<String>,
     pub destination_ip: Option<String>,
     pub destination_port: Option<u16>,

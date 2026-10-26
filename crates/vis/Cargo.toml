@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 profile = ["profiling/profile-with-tracing", "dep:tracing-subscriber", "dep:tracing-chrome", "dep:tracing-wasm"]
+profile-tracy = ["profile", "dep:tracing-tracy"]
 
 [dependencies]
 anyhow.workspace = true
@@ -27,6 +28,7 @@ eframe = { workspace = true, features = ["wgpu", "x11", "wayland"] }
 tempfile.workspace = true
 tokio.workspace = true
 tracing-chrome = { version = "0.7.2", optional = true }
+tracing-tracy = { version = "0.11.4", default-features = false, features = ["enable", "only-localhost"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe = { workspace = true, features = ["glow"] }

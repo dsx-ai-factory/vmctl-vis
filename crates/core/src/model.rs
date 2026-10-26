@@ -2,7 +2,7 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Topology {
     pub name: String,
     pub version: String,
@@ -42,7 +42,7 @@ impl NodeKind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     /// Manifest identity, not a runtime UUID.
     pub id: String,
@@ -52,7 +52,7 @@ pub struct Node {
     pub fields: Vec<Field>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Field {
     pub label: String,
     pub value: String,
@@ -98,7 +98,7 @@ impl EdgeKind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Edge {
     pub id: String,
     pub from: String,
@@ -112,6 +112,7 @@ impl Topology {
     /// Count outgoing NIC connections, including native uplinks and parallel NICs.
     /// Use the complete topology when counts must survive visibility filtering.
     pub fn nic_counts(&self) -> BTreeMap<String, usize> {
+        profiling::scope!("topology.nic_counts");
         let mut counts: BTreeMap<_, _> = self.nodes.iter().map(|n| (n.id.clone(), 0)).collect();
         for edge in self.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
             *counts.entry(edge.from.clone()).or_default() += 1;
@@ -120,6 +121,7 @@ impl Topology {
     }
 
     pub fn validate(&self) -> Result<()> {
+        profiling::scope!("topology.validate");
         ensure!(!self.name.is_empty(), "stack has no name");
         let mut ids = HashSet::new();
         for n in &self.nodes {

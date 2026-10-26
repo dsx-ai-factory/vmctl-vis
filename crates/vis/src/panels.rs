@@ -1,6 +1,7 @@
 //! Content renderers are independent of their workspace placement.
 use super::workspace::Panel;
 use super::{App, Palette, ResourceKind, RichText, egui, live, manifest, resources};
+use std::sync::Arc;
 use vmctl_viz_core::Topology;
 
 impl App {
@@ -14,9 +15,10 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         panel: &Panel,
-        t: &mut Topology,
+        t: &mut Arc<Topology>,
         live_state: &live::State,
     ) {
+        profiling::scope!("editor.panel_content");
         super::drift::augment_topology(t, &live_state.resources);
         let client = self.launcher.client();
         match panel {
@@ -56,7 +58,13 @@ impl App {
         }
     }
 
-    fn resources_panel(&mut self, ui: &mut egui::Ui, t: &mut Topology, live_state: &live::State) {
+    fn resources_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: &mut Arc<Topology>,
+        live_state: &live::State,
+    ) {
+        profiling::scope!("editor.resources_panel");
         ui.add_space(10.0);
         ui.strong("Resources");
         ui.menu_button("+ Add resource", |ui| {
@@ -64,7 +72,7 @@ impl App {
                 if ui.button(kind.label()).clicked() {
                     match self.doc.create(kind) {
                         Ok(id) => {
-                            *t = manifest::topology(&self.doc);
+                            *t = Arc::new(manifest::topology(&self.doc));
                             self.select(Some(id), t);
                             self.graph.fit = true;
                             self.status = "Created resource".into();
@@ -113,11 +121,12 @@ impl App {
         }
     }
 
-    fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Topology, live_state: &live::State) {
+    fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Arc<Topology>, live_state: &live::State) {
+        profiling::scope!("editor.topology_panel");
         let colors = Palette::of(ui);
         // Layout priority uses all NICs, including those on hidden networks.
         let nic_counts = t.nic_counts();
-        let mut visible = self.graph.visible_topology(t);
+        let mut visible = self.graph.cached_visible_topology_shared(t);
         ui.horizontal_wrapped(|ui| {
             // ComboBox nests a horizontal row; give it the full padded button height.
             let button_height = ui
@@ -149,11 +158,8 @@ impl App {
                     .hint_text("Highlight resources...")
                     .desired_width(210.0),
             );
-            if self.graph.name_filter_control(ui, t) {
-                visible = self.graph.visible_topology(t);
-            }
             if self.graph.focus_set_control(ui, t) {
-                visible = self.graph.visible_topology(t);
+                visible = self.graph.cached_visible_topology_shared(t);
             }
             ui.label(
                 RichText::new(format!(

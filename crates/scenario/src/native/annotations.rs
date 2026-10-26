@@ -66,6 +66,12 @@ pub(super) fn prepare(
     Ok(path)
 }
 
+pub(super) fn encode_timeout(duration: f64) -> Duration {
+    // Long scenarios can spend several minutes waiting for external readiness.
+    // Allow the export time to grow with the captured video on software encoders.
+    Duration::from_secs_f64((duration * 2.0).max(90.0))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn composite(
     ffmpeg: &Path,
@@ -174,6 +180,7 @@ pub(super) fn composite(
         .context("Cannot start video annotation encoder")?;
     *process.lock().unwrap() = Some(child);
     let start = Instant::now();
+    let encode_timeout = encode_timeout(duration);
     loop {
         if let Some(status) = process.lock().unwrap().as_mut().unwrap().try_wait()? {
             ensure!(
@@ -183,7 +190,7 @@ pub(super) fn composite(
             break;
         }
         ensure!(
-            start.elapsed() < Duration::from_secs(90),
+            start.elapsed() < encode_timeout,
             "Video annotation encoding timed out"
         );
         thread::sleep(Duration::from_millis(25));

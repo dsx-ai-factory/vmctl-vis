@@ -615,13 +615,13 @@ mod tests {
         assert!(labels(&hidden).contains("worker-01"));
         graph.set_visible(&resource, true);
         assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
-        graph.set_name_filter("^controller$".into());
+        graph.hide_names("^controller$".into());
         assert!(!labels(&graph.svg(&t, Options::default()).unwrap()).contains("controller"));
         let mermaid = graph
             .render(&t, Format::Mermaid, Options::default())
             .unwrap();
         assert!(!String::from_utf8(mermaid).unwrap().contains("controller"));
-        graph.set_name_filter(String::new());
+        graph.hide_names(String::new());
         assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
     }
 

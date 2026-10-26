@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 profile = ["vmctl-viz-vis/profile"]
+profile-tracy = ["profile", "vmctl-viz-vis/profile-tracy"]
 
 [[bin]]
 name = "vmctl-viz"

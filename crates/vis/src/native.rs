@@ -21,6 +21,26 @@ impl Default for NativeLifecycle {
     }
 }
 
+fn window_viewport(
+    title: String,
+    automation: Option<&crate::automation::Options>,
+) -> egui::ViewportBuilder {
+    let size = automation.map_or([1500., 960.], |a| a.viewport.map(|v| v as f32));
+    let fullscreen = automation.is_some_and(|a| a.fullscreen);
+    // X11 must be able to resize fullscreen windows to the monitor dimensions.
+    let fixed_size = automation.is_some_and(|a| !a.resizable && !a.fullscreen);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_fullscreen(fullscreen)
+        .with_resizable(!fixed_size)
+        .with_min_inner_size([1050.0, 700.0]);
+    if fixed_size {
+        viewport = viewport.with_min_inner_size(size).with_max_inner_size(size);
+    }
+    viewport
+}
+
 pub fn run(
     doc: Document,
     vm_bin: PathBuf,
@@ -30,26 +50,12 @@ pub fn run(
     lifecycle: NativeLifecycle,
     automation: Option<crate::automation::Options>,
 ) -> Result<()> {
-    #[cfg(feature = "profile")]
-    let _profile = crate::performance::native_capture()?;
-    let size = automation
-        .as_ref()
-        .map_or([1500., 960.], |a| a.viewport.map(|v| v as f32));
+    profiling::scope!("editor.native_run");
     let automated = automation.is_some();
-    let fullscreen = automation.as_ref().is_some_and(|a| a.fullscreen);
     // eframe reads saved window settings even when persist_window is false.
     // Drivers must neither inherit nor overwrite the user's normal workspace.
     let isolated_storage = automated.then(tempfile::tempdir).transpose()?;
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title(format!("vmctl -- {}", doc.name()))
-        .with_inner_size(size)
-        .with_fullscreen(fullscreen)
-        // X11 pins non-resizable windows to their initial size, even fullscreen.
-        .with_resizable(!automated || fullscreen)
-        .with_min_inner_size([1050.0, 700.0]);
-    if automated && !fullscreen {
-        viewport = viewport.with_min_inner_size(size).with_max_inner_size(size);
-    }
+    let viewport = window_viewport(format!("vmctl -- {}", doc.name()), automation.as_ref());
     let mut wgpu_options = eframe::WgpuConfiguration::default();
     if automated && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some() {
         wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;

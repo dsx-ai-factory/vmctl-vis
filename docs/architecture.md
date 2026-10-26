@@ -71,6 +71,7 @@ location; only the focused screen consumes input, and every visible screen sizes
 its own PTY. Hidden shells and network captures continue polling.
 Normal process exits drain remaining output, remove the pane, and release the
 backend session. Failures retain output until explicitly relaunched or closed.
+
 Closing a connecting terminal removes its UI immediately but keeps its pending
 create receiver until the reply arrives, then closes the returned PTY. Instance
 IDs prevent late replies from affecting a newer shell for the same VM.
@@ -99,6 +100,20 @@ use argument vectors, no host shell, null stdin, deadlines, and kill-on-drop
 (interactive terminals instead use a PTY with session expiry). Reads
 whitelist display fields so resolved guest environment values do not enter the API.
 
+Network capture observes external TAPs and native guest NICs separately. A
+native device with an uplink may also deliver packets internally to its guest;
+uplink coverage alone does not cover that path. For shared native devices the
+backend also observes unicast delivery between host-attachment MACs and native
+guest endpoints belonging to the observed PCI function. The guest observer
+discovers interfaces across process network namespaces using PCI ancestry,
+including SFs moved into containers, and refreshes discovery while capturing.
+Interface-local Ethernet addresses distinguish delivery from transit copies and
+encapsulated uplink frames. These observations retain their actual direction
+and binding; no peer, drop location, or VNI is inferred from topology. Broadcast,
+multicast, unknown peer MACs and forwarding that bypasses guest endpoints are
+outside this internal capture's coverage. Failure remains explicit and never
+falls back to unrelated device/uplink counters.
+
 The local API requires bearer authentication and explicit CORS origins. Static
 assets can be served from the same process. Registered manifest paths and jobs
 are session-only; deployed stacks persist in vmctl's own catalog.
@@ -107,14 +122,23 @@ The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable
 copy of resource state.
 
-The topology's **Hide nodes** popover filters node and resource names with a
-case-sensitive regular expression (`bmc`, `^bmc$`, or `bmc|ipmi`; `(?i)bmc`
-ignores case). Matching nodes, incident connections, and orphaned derived nodes
-are removed from the view and diagram exports. Invalid expressions retain the
-last valid filter while being edited. Clearing the expression preserves manual
-visibility choices. Selecting or explicitly showing a resource reveals it until
-the expression changes. Filters follow new or renamed resources and reset when
-another document opens; they never modify YAML or undo history.
+The topology's **Focus set** popover combines a node checklist and a
+case-sensitive name regex (`bmc`, `^bmc$`, or `bmc|ipmi`; `(?i)bmc` ignores
+case). Checked nodes and regex matches form one set. **Inverse** focuses its
+complement; **Dim others**/**Hide others** then become **Dim selected**/**Hide
+selected**. **Inverse** with **Hide selected** replaces the former **Hide
+nodes** filter. Hidden nodes, incident connections, and orphaned derived nodes
+are removed from the view and diagram exports.
+
+Regex matches follow new and renamed resources. Checklist overrides can add or
+remove matches; editing a valid expression resets exclusions. Invalid
+expressions retain the last valid match set and layout. Selecting or explicitly
+showing a hidden resource adjusts the focus set to reveal it. **Clear** resets
+the checklist, expression, and inversion while preserving manual visibility
+choices. An empty checklist with no expression leaves the graph unfiltered,
+including with **Inverse** enabled; a valid expression matching no nodes still
+applies the chosen mode. Opening another document clears the set. These controls
+never modify YAML or undo history.
 
 ```text
 YAML -> strict StackConfig -> Document (transactions, undo/redo)

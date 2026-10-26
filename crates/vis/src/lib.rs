@@ -21,6 +21,7 @@ mod theme;
 mod toolbar;
 mod topology_cache;
 mod workspace;
+mod yaml_preview;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeLifecycle, run};
 #[cfg(target_arch = "wasm32")]
@@ -51,6 +52,8 @@ struct App {
     yaml_export_open: bool,
     doc: Document,
     topology_cache: topology_cache::TopologyCache,
+    runtime_topology: drift::RuntimeTopology,
+    topology_metrics: Option<(Arc<Topology>, std::collections::BTreeMap<String, usize>)>,
     host_file: host_file::HostFile,
     theme: egui::Theme,
     graph: Graph,
@@ -116,6 +119,8 @@ impl App {
             host_file: host_file::HostFile::new(&doc),
             doc,
             topology_cache: Default::default(),
+            runtime_topology: Default::default(),
+            topology_metrics: None,
             theme,
             graph: Graph::restore(cc.storage),
             selected: None,
@@ -580,7 +585,7 @@ impl eframe::App for App {
         // A current snapshot must not authorize overwriting unseen host edits.
         live_state.host_file_changed = self.host_file.changed;
         self.graph.live = live_state.resources.clone();
-        drift::augment_topology(&mut t, &self.graph.live);
+        self.runtime_topology.apply(&mut t, &self.graph.live);
         self.graph
             .vni_colors
             .observe(self.live.network.observed_vnis());

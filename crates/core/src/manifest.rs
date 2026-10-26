@@ -65,6 +65,7 @@ pub fn topology(doc: &Document) -> Topology {
         diagnostics: Vec::new(),
     };
     let mut networks: BTreeMap<String, Node> = BTreeMap::new();
+    let mut interfaces = HashSet::new();
     let actual = |key: &str| -> String {
         if key == "default" {
             return key.into();
@@ -119,7 +120,7 @@ pub fn topology(doc: &Document) -> Topology {
         }
         if let Some(link) = &n.link {
             let link_id = format!("interface:{}", link.interface);
-            if !t.nodes.iter().any(|n| n.id == link_id) {
+            if interfaces.insert(link_id.clone()) {
                 t.nodes.push(node(
                     link_id.clone(),
                     link.interface.clone(),

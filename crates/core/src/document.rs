@@ -204,13 +204,43 @@ impl Document {
         .ok()
     }
     pub fn replace_resource(&mut self, id: &ResourceId, value: serde_json::Value) -> Result<()> {
-        let mut root = serde_json::to_value(&self.config)?;
-        ensure!(
-            root[id.kind.collection()].get(&id.name).is_some(),
-            "resource no longer exists"
-        );
-        root[id.kind.collection()][&id.name] = value;
-        self.commit(serde_json::from_value(root)?);
+        profiling::scope!("document.replace_resource");
+        // Deserialize the edited resource once. Serializing the whole stack
+        // through a JSON tree made a single-field edit scale with every field.
+        let mut config = self.config.clone();
+        match id.kind {
+            ResourceKind::Vm => {
+                *config
+                    .vms
+                    .get_mut(&id.name)
+                    .context("resource no longer exists")? = serde_json::from_value(value)?
+            }
+            ResourceKind::Network => {
+                *config
+                    .networks
+                    .get_mut(&id.name)
+                    .context("resource no longer exists")? = serde_json::from_value(value)?
+            }
+            ResourceKind::Device => {
+                *config
+                    .devices
+                    .get_mut(&id.name)
+                    .context("resource no longer exists")? = serde_json::from_value(value)?
+            }
+            ResourceKind::Volume => {
+                *config
+                    .volumes
+                    .get_mut(&id.name)
+                    .context("resource no longer exists")? = serde_json::from_value(value)?
+            }
+            ResourceKind::Image => {
+                *config
+                    .images
+                    .get_mut(&id.name)
+                    .context("resource no longer exists")? = serde_json::from_value(value)?
+            }
+        }
+        self.commit(config);
         Ok(())
     }
     pub fn create(&mut self, kind: ResourceKind) -> Result<ResourceId> {

@@ -393,3 +393,38 @@ server is running. Restart it with:
 ```sh
 python3 artifacts/netris-700-local/serve.py
 ```
+
+### Interaction audit after checkpoint ac506ad
+
+The follow-up audit expands the navigation workload to focus, inverse isolation,
+bulk visibility, dragging, layout switches, properties, YAML, and editing at
+100/350/700 pairs. Its reproducible browser harness, baseline provenance, timing
+tables, and native probe evidence are in
+[interaction-performance.md](interaction-performance.md).
+
+Additional preparation and UI changes include:
+
+- Reference dropdowns enumerate borrowed names only while open; virtual rows
+  limit widget construction. Large property arrays reuse exact measured item
+  heights, invalidating on values, style, scale, width, or disclosure changes;
+  focused items and keyboard neighbors remain registered.
+- YAML serialization shares the exact document snapshot used for topology
+  invalidation. Only visible source rows receive glyph layout; Copy retains the
+  complete serialized document.
+- Runtime identity matching indexes observations once and preserves aliases,
+  duplicate-observation precedence, and runtime-name collisions. Extra runtime
+  nodes use indexed ownership/name lookup and reuse immutable projections while
+  their identities remain unchanged.
+- Typed resource edits deserialize only the selected resource, preserving
+  atomic validation and full undo/redo snapshots without a whole-document JSON
+  round trip. Repeated title dirty checks share one comparison.
+- Traffic correlation uses ordered range summaries and an offline interval
+  sweep: O(F log F) time and O(F) storage, including the dense case where every
+  tagged/plain flow has the same connection. Ambiguous VNIs and nearest-evidence
+  tie-breaking remain unchanged and are checked against exhaustive results.
+
+The per-frame document snapshot comparison remains linear in document content;
+public direct mutations, reloads, and undo must still invalidate caches. Property
+list metadata traversal is linear in list length; expensive widgets and layout
+are restricted to visible, changed, or focused rows. These are distinct from the
+removed per-resource graph scans and per-field option enumeration.

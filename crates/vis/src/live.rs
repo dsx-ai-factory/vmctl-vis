@@ -7,9 +7,15 @@ use super::{
     workspace::Panel,
 };
 use eframe::egui::{self, RichText};
-use std::{collections::BTreeMap, sync::mpsc::Receiver};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::mpsc::Receiver,
+};
 use vmctl_viz_api::{Action, JobState, Resource, ResourceKind as ApiResourceKind, Stack};
 use vmctl_viz_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod audit;
 
 #[derive(Clone)]
 pub(super) struct LiveResource {
@@ -76,6 +82,56 @@ mod tests {
         let stale = map_resources(&doc, &stack, false);
         assert!(stale.values().all(|r| r.state() == "stale"));
     }
+
+    #[test]
+    fn inventory_index_preserves_aliases_duplicates_and_runtime_name_collisions() {
+        let config = vmctl_viz_core::schema::from_yaml(
+            "version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: actual\n  second:\n    external: true\n    name: actual\nvms:\n  missing:\n    image: vm\n"
+        ).unwrap();
+        let doc = Document::new(config, ".".into());
+        let resources = [
+            ("actual", "present"),
+            ("actual", "duplicate"),
+            ("alias", "runtime"),
+            ("alias", "duplicate"),
+        ]
+        .into_iter()
+        .map(|(name, state)| Resource {
+            kind: ApiResourceKind::Network,
+            name: name.into(),
+            state: state.into(),
+            detail: String::new(),
+            declared: true,
+            observed: Some(BTreeMap::new()),
+        })
+        .collect();
+        let stack = Stack {
+            id: "lab".into(),
+            name: "lab".into(),
+            path: None,
+            discovered: true,
+            manifest_status: ManifestStatus::Current,
+            manifest_error: None,
+            revision: None,
+            state: "running".into(),
+            resources,
+            job: None,
+        };
+        let mapped = map_resources(&doc, &stack, true);
+        assert_eq!(mapped.len(), 4);
+        for name in ["alias", "second"] {
+            let live = &mapped[&ResourceId::new(ResourceKind::Network, name)];
+            assert!(live.in_draft);
+            assert_eq!(live.state(), "present");
+        }
+        let runtime = &mapped[&ResourceId::new(ResourceKind::Network, "alias (runtime)")];
+        assert!(!runtime.in_draft);
+        assert_eq!(runtime.state(), "runtime");
+        assert_eq!(
+            mapped[&ResourceId::new(ResourceKind::Vm, "missing")].state(),
+            "unknown"
+        );
+    }
 }
 impl LiveResource {
     pub fn state(&self) -> &str {
@@ -133,7 +189,17 @@ pub(super) fn map_resources(
     stack: &Stack,
     fresh: bool,
 ) -> BTreeMap<ResourceId, LiveResource> {
+    profiling::scope!("live.map_resources");
     let not_deployed = crate::drift::not_deployed(stack);
+    // Preserve first-observation semantics for duplicate runtime identities.
+    // Declarations may also have multiple aliases for the same network.
+    let mut observed = BTreeMap::new();
+    for resource in &stack.resources {
+        observed
+            .entry((resource.kind, resource.name.as_str()))
+            .or_insert(resource);
+    }
+    let mut mapped_identities = BTreeSet::new();
     let mut mapped: BTreeMap<_, _> = doc
         .resources()
         .into_iter()
@@ -157,11 +223,9 @@ pub(super) fn map_resources(
                 ),
                 ResourceKind::Image => (ApiResourceKind::Image, id.name.clone()),
             };
-            let resource = stack
-                .resources
-                .iter()
-                .find(|r| r.kind == kind && r.name == name)
-                .cloned()
+            let resource = observed
+                .get(&(kind, name.as_str()))
+                .map(|r| (*r).clone())
                 .unwrap_or_else(|| Resource {
                     kind,
                     name,
@@ -170,6 +234,7 @@ pub(super) fn map_resources(
                     declared: false,
                     observed: None,
                 });
+            mapped_identities.insert((resource.kind, resource.name.clone()));
             let draft = vmctl_viz_core::comparison::properties(doc, &id);
             (
                 id,
@@ -185,9 +250,7 @@ pub(super) fn map_resources(
         .collect();
     for resource in &stack.resources {
         if resource.observed.is_none()
-            || mapped
-                .values()
-                .any(|r| r.resource.kind == resource.kind && r.resource.name == resource.name)
+            || mapped_identities.contains(&(resource.kind, resource.name.clone()))
         {
             continue;
         }
@@ -204,6 +267,7 @@ pub(super) fn map_resources(
         while mapped.contains_key(&ResourceId::new(kind, &name)) {
             name.push_str(" (runtime)");
         }
+        mapped_identities.insert((resource.kind, resource.name.clone()));
         mapped.insert(
             ResourceId::new(kind, name),
             LiveResource {

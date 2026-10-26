@@ -147,8 +147,9 @@ impl App {
     fn document_title(&self, ui: &mut egui::Ui) {
         let colors = Palette::of(ui);
         let name = self.doc.name();
+        let dirty = self.doc.dirty();
         // Reserve room only for the draft indicator; runtime status lives in the connection button.
-        let reserved = if self.doc.dirty() { 108.0 } else { 48.0 };
+        let reserved = if dirty { 108.0 } else { 48.0 };
         let title = RichText::new(&name).strong();
         let text_width = egui::WidgetText::from(title.clone())
             .into_galley(
@@ -174,17 +175,13 @@ impl App {
             ));
         ui.add_space(6.0);
         ui.label(
-            RichText::new(if self.doc.dirty() {
+            RichText::new(if dirty {
                 "Draft · unexported"
             } else {
                 "Draft"
             })
             .small()
-            .color(if self.doc.dirty() {
-                colors.warning
-            } else {
-                colors.muted
-            }),
+            .color(if dirty { colors.warning } else { colors.muted }),
         );
     }
 

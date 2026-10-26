@@ -6,6 +6,12 @@ use super::*;
 use std::collections::HashMap;
 
 #[derive(Clone)]
+pub(super) struct PreparedTopology {
+    source: Arc<Topology>,
+    lookups: Arc<Lookups>,
+}
+
+#[derive(Clone)]
 pub(super) struct VisibleCache {
     source: Arc<Topology>,
     hidden: BTreeSet<ResourceId>,
@@ -14,6 +20,44 @@ pub(super) struct VisibleCache {
 }
 
 impl Graph {
+    pub(super) fn represents_topology(&self, source: &Arc<Topology>, t: &Topology) -> bool {
+        std::ptr::eq(source.as_ref(), t)
+            || self.visible_cache.borrow().as_ref().is_some_and(|cache| {
+                Arc::ptr_eq(&cache.source, source) && std::ptr::eq(cache.visible.as_ref(), t)
+            })
+    }
+
+    pub(super) fn shared_topology(&self, t: &Topology) -> Arc<Topology> {
+        if let Some(cache) = self.prepared_topology.borrow().as_ref()
+            && std::ptr::eq(cache.source.as_ref(), t)
+        {
+            return Arc::clone(&cache.source);
+        }
+        if let Some(cache) = self.visible_cache.borrow().as_ref()
+            && std::ptr::eq(cache.visible.as_ref(), t)
+        {
+            return Arc::clone(&cache.visible);
+        }
+        Arc::new(t.clone())
+    }
+
+    /// Prepare indexes once before rendering panels. Retaining the source Arc
+    /// makes identity validation sound even when callers use Arc::make_mut.
+    pub(crate) fn prepare_topology(&self, t: &Arc<Topology>) {
+        let mut prepared = self.prepared_topology.borrow_mut();
+        if prepared
+            .as_ref()
+            .is_some_and(|cache| Arc::ptr_eq(&cache.source, t))
+        {
+            return;
+        }
+        profiling::scope!("graph.prepare_topology");
+        *prepared = Some(PreparedTopology {
+            source: Arc::clone(t),
+            lookups: Arc::new(Lookups::new(t)),
+        });
+    }
+
     /// Share the prepared view between controls and the canvas without cloning
     /// every node's fields and every edge on each pan or zoom frame.
     #[cfg(test)]
@@ -22,6 +66,7 @@ impl Graph {
     }
 
     pub(crate) fn cached_visible_topology_shared(&self, t: &Arc<Topology>) -> Arc<Topology> {
+        self.prepare_topology(t);
         self.cached_visible(t, || Arc::clone(t))
     }
 
@@ -34,7 +79,7 @@ impl Graph {
         if let Some(cache) = self.visible_cache.borrow().as_ref()
             && (std::ptr::eq(cache.source.as_ref(), t) || cache.source.as_ref() == t)
             && cache.hidden == self.hidden
-            && cache.focus_set == self.focus_set
+            && cache.focus_set.view_eq(&self.focus_set)
         {
             return Arc::clone(&cache.visible);
         }
@@ -90,6 +135,8 @@ impl Inputs {
 pub(super) struct Lookups {
     nodes: HashMap<String, usize>,
     edges: HashMap<String, usize>,
+    resources: HashMap<ResourceId, Vec<usize>>,
+    traffic: std::sync::OnceLock<traffic::AttachmentIndex>,
     pub(super) network_members: HashMap<String, BTreeSet<String>>,
     pub(super) network_nics: HashMap<String, usize>,
 }
@@ -120,6 +167,16 @@ impl Lookups {
                 .enumerate()
                 .map(|(index, edge)| (edge.id.clone(), index))
                 .collect(),
+            resources: {
+                let mut resources = HashMap::<ResourceId, Vec<usize>>::new();
+                for (index, node) in t.nodes.iter().enumerate() {
+                    for resource in &node.resources {
+                        resources.entry(resource.clone()).or_default().push(index);
+                    }
+                }
+                resources
+            },
+            traffic: Default::default(),
             network_members,
             network_nics,
         }
@@ -135,6 +192,10 @@ impl Lookups {
             .or_else(|| t.node(id))
     }
 
+    pub(super) fn snapshot_node<'a>(&self, t: &'a Topology, id: &str) -> Option<&'a Node> {
+        self.nodes.get(id).and_then(|&index| t.nodes.get(index))
+    }
+
     pub(super) fn edge<'a>(&self, t: &'a Topology, id: &str) -> Option<&'a Edge> {
         self.edges
             .get(id)
@@ -142,14 +203,74 @@ impl Lookups {
             .filter(|edge| edge.id == id)
             .or_else(|| t.edges.iter().find(|edge| edge.id == id))
     }
+
+    pub(super) fn snapshot_edge<'a>(&self, t: &'a Topology, id: &str) -> Option<&'a Edge> {
+        self.edges.get(id).and_then(|&index| t.edges.get(index))
+    }
+
+    pub(super) fn traffic(&self, t: &Topology) -> &traffic::AttachmentIndex {
+        self.traffic
+            .get_or_init(|| traffic::AttachmentIndex::new(t, self))
+    }
 }
 
 impl Graph {
+    pub(super) fn topology_lookups(&self, t: &Topology) -> Arc<Lookups> {
+        if let Some(cache) = self.prepared_topology.borrow().as_ref()
+            && std::ptr::eq(cache.source.as_ref(), t)
+        {
+            return Arc::clone(&cache.lookups);
+        }
+        if let Some(cache) = self.scene_cache.borrow().as_ref()
+            && (std::ptr::eq(cache.inputs.topology.as_ref(), t)
+                || cache.inputs.topology.as_ref() == t)
+        {
+            return Arc::clone(&cache.inputs.lookups);
+        }
+        Arc::new(Lookups::new(t))
+    }
+
     pub(super) fn indexed_node<'a>(&self, t: &'a Topology, id: &str) -> Option<&'a Node> {
-        self.scene_cache
-            .borrow()
-            .as_ref()
-            .map_or_else(|| t.node(id), |cache| cache.lookups().node(t, id))
+        if let Some(cache) = self.prepared_topology.borrow().as_ref()
+            && std::ptr::eq(cache.source.as_ref(), t)
+        {
+            return cache
+                .lookups
+                .nodes
+                .get(id)
+                .and_then(|&index| t.nodes.get(index));
+        }
+        self.scene_cache.borrow().as_ref().map_or_else(
+            || t.node(id),
+            |cache| {
+                if std::ptr::eq(cache.inputs.topology.as_ref(), t) {
+                    cache.lookups().snapshot_node(t, id)
+                } else {
+                    cache.lookups().node(t, id)
+                }
+            },
+        )
+    }
+
+    pub(super) fn resource_nodes<'a>(&self, t: &'a Topology, id: &ResourceId) -> Vec<&'a Node> {
+        if let Some(cache) = self.prepared_topology.borrow().as_ref()
+            && std::ptr::eq(cache.source.as_ref(), t)
+        {
+            return cache
+                .lookups
+                .resources
+                .get(id)
+                .into_iter()
+                .flatten()
+                .filter_map(|&index| t.nodes.get(index))
+                .collect();
+        }
+        // Unprepared callers can mutate public vectors freely. Never reuse a
+        // stale resource index merely because the node allocation is unchanged.
+        t.nodes
+            .iter()
+            .filter(|node| node.resources.contains(id))
+            .collect()
     }
 }
 
@@ -164,6 +285,10 @@ pub(super) struct SyncCache {
 }
 
 impl SyncCache {
+    pub(super) fn inputs_match(&self, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> bool {
+        self.inputs.matches(t, nic_counts)
+    }
+
     pub(super) fn new(graph: &Graph, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Self {
         let inputs = graph
             .sync_cache
@@ -288,7 +413,7 @@ impl SceneCache {
             && self.network_layout == graph.network_layout
             && self.focused == graph.focused
             && self.show_all_networks == graph.show_all_networks
-            && self.focus_set == graph.focus_set
+            && self.focus_set.view_eq(&graph.focus_set)
             && self.positions == graph.positions
             && self.focus_positions == graph.focus_positions
             && self.bus_offsets == graph.bus_offsets

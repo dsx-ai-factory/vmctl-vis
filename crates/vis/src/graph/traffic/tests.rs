@@ -294,7 +294,9 @@ fn bus_filter_preserves_capture_and_never_leaves_hidden_network_afterglows() {
                 ..Default::default()
             },
             |ui| {
-                let painter = ui.painter().clone();
+                // This checks stream membership independently of viewport culling.
+                let mut painter = ui.painter().clone();
+                painter.set_clip_rect(Rect::EVERYTHING);
                 graph.draw_traffic(
                     ui,
                     &painter,
@@ -802,7 +804,9 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
                     ..Default::default()
                 },
                 |ui| {
-                    let painter = ui.painter().clone();
+                    // This checks stream membership independently of viewport culling.
+                    let mut painter = ui.painter().clone();
+                    painter.set_clip_rect(Rect::EVERYTHING);
                     graph.draw_traffic(
                         ui,
                         &painter,
@@ -924,6 +928,61 @@ fn hover_uses_the_cable_segment_distance() {
     let points = [pos2(0., 0.), pos2(0., 10.), pos2(20., 10.)];
     assert_eq!(segment_distance(pos2(4., 5.), points[0], points[1]), 4.);
     assert_eq!(byte_rate(1024. * 1024.), "1.0 MiB/s");
+}
+
+#[test]
+fn offscreen_traffic_skips_meshes_but_preserves_motion_and_afterglow() {
+    let t = topology();
+    let ctx = egui::Context::default();
+    let mut graph = Graph {
+        traffic: vec![rate(1_000_000.0, None)],
+        ..Default::default()
+    };
+    graph.set_network_layout(NetworkLayout::Buses);
+    let paint = |graph: &mut Graph, time| {
+        graph.sync(&t, &t.nic_counts());
+        let scene = graph.scene(&t, &t.nic_counts());
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 400.0))),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ui| {
+                let painter = ui.painter().clone();
+                graph.draw_traffic(
+                    ui,
+                    &painter,
+                    &t,
+                    &scene,
+                    View {
+                        zoom: 1.0,
+                        center: pos2(50_000.0, 50_000.0),
+                    },
+                );
+            },
+        );
+        assert!(
+            !output
+                .shapes
+                .iter()
+                .any(|shape| matches!(shape.shape, egui::Shape::Mesh(_)))
+        );
+        output.textures_delta.clear();
+    };
+    paint(&mut graph, 0.0);
+    paint(&mut graph, 0.5);
+    assert_eq!(graph.traffic_lines.len(), 2);
+    let before = graph.traffic_lines.clone();
+    graph.traffic.clear();
+    paint(&mut graph, 0.6);
+    for (key, line) in &graph.traffic_lines {
+        assert_ne!(line.phase, before[key].phase);
+        assert!(line.opacity > 0.0 && line.opacity < before[key].opacity);
+        assert_eq!(line.bytes, 0.0);
+    }
+    paint(&mut graph, 30.0);
+    assert!(graph.traffic_lines.is_empty());
 }
 
 #[test]

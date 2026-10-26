@@ -152,20 +152,24 @@ impl Controls for AppControls<'_> {
     fn fit(&mut self, resources: &[ResourceId]) -> Result<()> {
         let topology = manifest::topology(&self.app.doc);
         // Resolve every selector before changing visibility or the camera.
+        let mut resource_nodes = std::collections::HashMap::new();
+        for node in &topology.nodes {
+            for resource in &node.resources {
+                resource_nodes.entry(resource).or_insert(&node.id);
+            }
+        }
         let nodes = resources
             .iter()
             .map(|id| {
-                topology
-                    .nodes
-                    .iter()
-                    .find(|node| node.resources.contains(id))
-                    .map(|node| node.id.clone())
+                resource_nodes
+                    .get(id)
+                    .map(|node| (*node).clone())
                     .ok_or_else(|| anyhow::anyhow!("graph node not found: {}", id.name))
             })
             .collect::<Result<Vec<_>>>()?;
-        for id in resources {
-            self.app.graph.set_resource_visible(id, true, &topology);
-        }
+        self.app
+            .graph
+            .set_resources_visible(resources, true, &topology);
         self.app.graph.frame_nodes(nodes);
         self.app.workspace.open(workspace::Panel::Topology);
         Ok(())

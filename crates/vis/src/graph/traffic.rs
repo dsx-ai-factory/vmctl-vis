@@ -1,7 +1,58 @@
 use super::*;
 mod pulses;
 use pulses::{PulsePath, pulse_mesh};
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
+
+pub(super) struct AttachmentIndex {
+    nics: HashMap<String, HashMap<String, Option<usize>>>,
+    bindings: HashMap<String, HashMap<String, usize>>,
+}
+
+impl AttachmentIndex {
+    pub(super) fn new(t: &Topology, lookups: &performance::Lookups) -> Self {
+        profiling::scope!("graph.traffic.index");
+        let mut index = Self {
+            nics: HashMap::new(),
+            bindings: HashMap::new(),
+        };
+        for (ordinal, edge) in t.edges.iter().enumerate() {
+            if edge.kind == EdgeKind::Nic {
+                let (Some(vm), Some(network)) = (
+                    lookups.snapshot_node(t, &edge.from),
+                    lookups.snapshot_node(t, &edge.to),
+                ) else {
+                    continue;
+                };
+                if vm.kind == NodeKind::Machine && is_network(network.kind) {
+                    index
+                        .nics
+                        .entry(vm.name.clone())
+                        .or_default()
+                        .entry(network.name.clone())
+                        .and_modify(|entry| *entry = None)
+                        .or_insert(Some(ordinal));
+                }
+            } else if edge.kind == EdgeKind::Device {
+                let Some(vm) = lookups.snapshot_node(t, &edge.from) else {
+                    continue;
+                };
+                let prefix = format!(
+                    "binding:{}:",
+                    edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
+                );
+                if let Some(binding) = edge.id.strip_prefix(&prefix) {
+                    index
+                        .bindings
+                        .entry(vm.name.clone())
+                        .or_default()
+                        .insert(binding.into(), ordinal);
+                }
+            }
+        }
+        index
+    }
+}
 
 // A fixed scale makes links comparable even when other traffic starts/stops.
 const RATE_KNEE: f64 = 1024.;
@@ -99,34 +150,8 @@ impl Graph {
         }
         // Sum flows per NIC, VNI, and direction. Request/response traffic must
         // never merge into a single stream with an invented direction.
-        let mut attachments = BTreeMap::new();
-        for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
-            let (Some(vm), Some(network)) = (
-                self.indexed_node(t, &edge.from),
-                self.indexed_node(t, &edge.to),
-            ) else {
-                continue;
-            };
-            if vm.kind != NodeKind::Machine || !is_network(network.kind) {
-                continue;
-            }
-            attachments
-                .entry((vm.name.as_str(), network.name.as_str()))
-                .and_modify(|entry| *entry = None)
-                .or_insert(Some(edge));
-        }
-        let mut bindings = BTreeMap::new();
-        for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
-            if let Some(vm) = self.indexed_node(t, &edge.from) {
-                let prefix = format!(
-                    "binding:{}:",
-                    edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
-                );
-                if let Some(binding) = edge.id.strip_prefix(&prefix) {
-                    bindings.insert((vm.name.as_str(), binding), edge);
-                }
-            }
-        }
+        let lookups = self.topology_lookups(t);
+        let attachments = lookups.traffic(t);
         let mut targets: BTreeMap<LinkKey, TrafficLine> = BTreeMap::new();
         for rate in &self.traffic {
             let f = &rate.flow;
@@ -138,18 +163,24 @@ impl Graph {
                 let Some(vm) = endpoint.vm.as_deref() else {
                     continue;
                 };
-                let mut edges = Vec::new();
-                if let Some(Some(edge)) = attachments.get(&(vm, f.network.as_str())) {
-                    edges.push(*edge);
-                }
-                if let Some(edge) = endpoint
+                let nic = attachments
+                    .nics
+                    .get(vm)
+                    .and_then(|networks| networks.get(&f.network))
+                    .copied()
+                    .flatten()
+                    .and_then(|index| t.edges.get(index));
+                let binding = endpoint
                     .binding
                     .as_deref()
-                    .and_then(|binding| bindings.get(&(vm, binding)))
-                {
-                    edges.push(*edge);
-                }
-                for edge in edges {
+                    .and_then(|binding| {
+                        attachments
+                            .bindings
+                            .get(vm)
+                            .and_then(|bindings| bindings.get(binding))
+                    })
+                    .and_then(|&index| t.edges.get(index));
+                for edge in [nic, binding].into_iter().flatten() {
                     if !seen.insert((&edge.id, direction))
                         || !self.scene_edge_visible(edge, t, scene)
                         || self.focused.as_ref().is_some_and(|id| id != &edge.to)
@@ -218,7 +249,11 @@ impl Graph {
             .traffic_time
             .replace(now)
             .map_or(0., |last| (now - last).max(0.) as f32);
+        if self.traffic.is_empty() && self.traffic_lines.is_empty() {
+            return;
+        }
         let mut targets = self.traffic_targets(t, scene);
+        let lookups = self.topology_lookups(t);
         for (key, line) in &mut self.traffic_lines {
             if let Some(target) = targets.remove(key) {
                 line.path = target.path;
@@ -230,7 +265,9 @@ impl Graph {
                 // Follow layout edits during the afterglow. Removed attachments
                 // retain their last world-space path, which still pans/zooms.
                 if line.focus == self.focused
-                    && let Some(edge) = t.edges.iter().find(|e| same_edge(key, e))
+                    && let Some(edge) = lookups
+                        .snapshot_edge(t, &key.edge)
+                        .filter(|edge| same_edge(key, edge))
                     && let Some(path) = traffic_path(t, edge, scene, self.focused.is_some())
                 {
                     line.path = path;
@@ -250,6 +287,17 @@ impl Graph {
         }
         self.traffic_lines
             .retain(|_, line| line.bytes > 0. || line.opacity > 0.001);
+        let highlighted: Option<HashSet<_>> = self.highlighting().then(|| {
+            self.traffic_lines
+                .keys()
+                .filter_map(|key| {
+                    lookups
+                        .snapshot_edge(t, &key.edge)
+                        .filter(|edge| same_edge(key, edge) && self.edge_active(scene, edge, t))
+                        .map(|edge| edge.id.as_str())
+                })
+                .collect()
+        });
         let colors = Palette::of(ui);
         let mut hover: Option<(f32, Vec<String>)> = None;
         for (key, line) in &mut self.traffic_lines {
@@ -275,19 +323,19 @@ impl Graph {
             }
             let path = PulsePath::new(&points);
             line.travel(path.length, dt, view.zoom);
-            let edge = t.edges.iter().find(|e| same_edge(key, e));
+            let edge = lookups
+                .snapshot_edge(t, &key.edge)
+                .filter(|edge| same_edge(key, edge));
             // Keep rates and motion current, but only paint traffic on the
             // highlighted cables while a resource is selected. This also
             // hides fading pulses immediately, including removed attachments.
-            if (self.focus_set.active() || self.selected.is_some())
-                && edge.is_none_or(|edge| {
-                    if self.focus_set.active() {
-                        !self.focus_set.edge_active(edge, t)
-                    } else {
-                        !scene.edge_active(edge, self.selected.as_deref())
-                    }
-                })
+            if highlighted
+                .as_ref()
+                .is_some_and(|active| edge.is_none_or(|edge| !active.contains(edge.id.as_str())))
             {
+                continue;
+            }
+            if !view.path_intersects(&line.path, p.clip_rect(), line.screen_width(view.zoom)) {
                 continue;
             }
             let color = match (self.traffic_color_mode, key.vni) {
@@ -367,7 +415,7 @@ fn traffic_path(t: &Topology, edge: &Edge, scene: &Scene, focused: bool) -> Opti
         return scene.attachment_path(t, edge);
     }
     if focused {
-        let port = scene.ports.iter().find(|port| port.edge == edge.id)?;
+        let port = scene.port(&edge.id)?;
         let band = scene.bands.get(&edge.to)?;
         let start = port.rect.center_bottom();
         Some(vec![start, pos2(start.x, band.bottom() - 14.)])

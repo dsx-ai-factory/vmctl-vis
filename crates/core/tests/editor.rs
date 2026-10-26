@@ -52,6 +52,47 @@ fn resource_reads_preserve_wire_values_and_order_without_whole_document_serializ
         );
     }
 }
+
+#[test]
+fn typed_resource_edits_are_atomic_preserve_other_fields_and_support_history() {
+    for (kind, value) in [
+        (
+            ResourceKind::Vm,
+            serde_json::json!({"image":"updated", "nics":[], "cpus":4}),
+        ),
+        (ResourceKind::Network, serde_json::json!({"mtu":9000})),
+        (
+            ResourceKind::Device,
+            serde_json::json!({"image":"updated", "parameters":{"ports":"32"}}),
+        ),
+        (ResourceKind::Volume, serde_json::json!({"size":"9GiB"})),
+        (
+            ResourceKind::Image,
+            serde_json::json!({"build":"./updated"}),
+        ),
+    ] {
+        let mut doc = fixture();
+        let id = doc.create(kind).unwrap();
+        let before = doc.config.clone();
+        let mut expected = serde_json::to_value(&before).unwrap();
+        expected[kind.collection()][&id.name] = value.clone();
+        let expected: StackConfig = serde_json::from_value(expected).unwrap();
+        doc.replace_resource(&id, value).unwrap();
+        assert_eq!(doc.config, expected);
+        doc.undo();
+        assert_eq!(doc.config, before);
+        assert!(doc.replace_resource(&id, serde_json::json!(true)).is_err());
+        assert_eq!(doc.config, before);
+        assert!(doc.can_redo(), "failed edit must preserve redo history");
+        doc.redo();
+        assert_eq!(doc.config, expected);
+        assert!(
+            doc.replace_resource(&ResourceId::new(kind, "missing"), serde_json::json!({}))
+                .is_err()
+        );
+        assert_eq!(doc.config, expected);
+    }
+}
 #[test]
 fn complete_wire_schema_round_trips_without_field_loss() {
     let yaml = include_str!("fixtures/complete.yaml");

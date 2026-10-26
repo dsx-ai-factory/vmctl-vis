@@ -31,6 +31,90 @@ pub(super) fn rounded_cable(points: &[Pos2], radius: f32) -> Vec<Pos2> {
     rounded
 }
 
+/// Clip after rounding so bends and joins inside the viewport stay identical.
+/// New endpoints lie beyond the stroke/antialias fringe, outside the scissor.
+pub(super) fn clipped_cable(points: &[Pos2], clip: Rect) -> Vec<Vec<Pos2>> {
+    let mut paths: Vec<Vec<Pos2>> = Vec::new();
+    let mut current = Vec::new();
+    for segment in points.windows(2) {
+        let a = segment[0];
+        let b = segment[1];
+        let delta = b - a;
+        let mut start = 0.0_f32;
+        let mut end = 1.0_f32;
+        let mut visible = true;
+        for (direction, distance) in [
+            (-delta.x, a.x - clip.left()),
+            (delta.x, clip.right() - a.x),
+            (-delta.y, a.y - clip.top()),
+            (delta.y, clip.bottom() - a.y),
+        ] {
+            if direction == 0.0 {
+                if distance < 0.0 {
+                    visible = false;
+                    break;
+                }
+            } else {
+                let fraction = distance / direction;
+                if direction < 0.0 {
+                    start = start.max(fraction);
+                } else {
+                    end = end.min(fraction);
+                }
+                if start > end {
+                    visible = false;
+                    break;
+                }
+            }
+        }
+        if !visible {
+            if current.len() > 1 {
+                paths.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        let first = if start == 0.0 { a } else { a + delta * start };
+        let last = if end == 1.0 { b } else { a + delta * end };
+        if current.last().is_some_and(|point| *point != first) && current.len() > 1 {
+            paths.push(std::mem::take(&mut current));
+        }
+        if current.is_empty() {
+            current.push(first);
+        }
+        current.push(last);
+    }
+    if current.len() > 1 {
+        paths.push(current);
+    }
+    paths
+}
+
+pub(super) fn draw_cable(
+    p: &egui::Painter,
+    points: Vec<Pos2>,
+    stroke: Stroke,
+    underlay: Option<Stroke>,
+) {
+    let margin = underlay
+        .map_or(stroke.width, |underlay| underlay.width)
+        .max(stroke.width)
+        + 2.0 / p.pixels_per_point();
+    let clip = p.clip_rect().expand(margin);
+    let paths = if points.iter().all(|point| clip.contains(*point)) {
+        vec![points]
+    } else {
+        clipped_cable(&points, clip)
+    };
+    if let Some(underlay) = underlay {
+        for path in &paths {
+            p.add(egui::Shape::line(path.clone(), underlay));
+        }
+    }
+    for path in paths {
+        p.add(egui::Shape::line(path, stroke));
+    }
+}
+
 pub(super) fn short_kind(k: NodeKind) -> &'static str {
     match k {
         NodeKind::Machine => "VM",
@@ -216,6 +300,83 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
                     [top - vec2(16.0, 0.0) * z, top + vec2(5.0, 0.0) * z],
                     stroke,
                 );
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod clipping_tests {
+    use super::*;
+    use resvg::tiny_skia;
+
+    #[test]
+    fn clipped_paths_preserve_visible_strokes_without_joining_reentries() {
+        let clip = Rect::from_min_max(pos2(20.0, 20.0), pos2(236.0, 236.0));
+        let cases = [
+            vec![
+                pos2(-900.0, 80.0),
+                pos2(120.0, 80.0),
+                pos2(120.0, 900.0),
+                pos2(170.0, 900.0),
+                pos2(170.0, 160.0),
+                pos2(900.0, 160.0),
+            ],
+            vec![
+                pos2(100.0, -900.0),
+                pos2(100.0, 120.0),
+                pos2(-900.0, 120.0),
+                pos2(-900.0, 190.0),
+                pos2(210.0, 190.0),
+                pos2(210.0, -900.0),
+            ],
+            vec![
+                pos2(-900.0, -900.0),
+                pos2(100.0, 100.0),
+                pos2(900.0, -900.0),
+            ],
+        ];
+        for points in cases {
+            for width in [1.4, 2.2, 5.0] {
+                let points = rounded_cable(&points, 6.0);
+                let paths = clipped_cable(&points, clip.expand(width + 2.0));
+                assert!(!paths.is_empty());
+                let render = |paths: &[Vec<Pos2>]| {
+                    let mut pixmap = tiny_skia::Pixmap::new(256, 256).unwrap();
+                    for points in paths {
+                        let mut path = tiny_skia::PathBuilder::new();
+                        path.move_to(points[0].x, points[0].y);
+                        for point in &points[1..] {
+                            path.line_to(point.x, point.y);
+                        }
+                        let mut paint = tiny_skia::Paint::default();
+                        paint.set_color_rgba8(240, 100, 80, 255);
+                        pixmap.stroke_path(
+                            &path.finish().unwrap(),
+                            &paint,
+                            &tiny_skia::Stroke {
+                                width,
+                                ..Default::default()
+                            },
+                            tiny_skia::Transform::identity(),
+                            None,
+                        );
+                    }
+                    pixmap
+                };
+                let original = render(&[points]);
+                let clipped = render(&paths);
+                let mut error = 0_u64;
+                for y in 20..236 {
+                    for x in 20..236 {
+                        let a = original.pixel(x, y).unwrap();
+                        let b = clipped.pixel(x, y).unwrap();
+                        error += u64::from(a.red().abs_diff(b.red()))
+                            + u64::from(a.green().abs_diff(b.green()))
+                            + u64::from(a.blue().abs_diff(b.blue()));
+                    }
+                }
+                assert!(error < 256, "clipping changed visible pixels: {error}");
             }
         }
     }

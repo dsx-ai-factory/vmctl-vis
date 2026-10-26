@@ -22,10 +22,10 @@ impl Control {
         }
     }
 
-    fn set_visible(self, graph: &mut Graph, id: &ResourceId, visible: bool, t: &Topology) {
+    fn set_visible(self, graph: &mut Graph, ids: &[ResourceId], visible: bool, t: &Topology) {
         match self {
-            Self::Node => graph.set_resource_visible(id, visible, t),
-            Self::Links => graph.set_links_visible(id, visible),
+            Self::Node => graph.set_resources_visible(ids, visible, t),
+            Self::Links => graph.set_resources_links_visible(ids, visible),
         }
     }
 }
@@ -40,6 +40,7 @@ fn visibility_controls(
     graph: &mut Graph,
     t: &Topology,
 ) {
+    profiling::scope!("resource.visibility_controls");
     ui.spacing_mut().item_spacing.x = 4.0;
     for control in [Control::Links, Control::Node] {
         let count = items
@@ -66,9 +67,8 @@ fn visibility_controls(
             }
         });
         if response.clicked() {
-            for id in items {
-                control.set_visible(graph, id, !all, t);
-            }
+            let ids: Vec<_> = items.iter().map(|id| (*id).clone()).collect();
+            control.set_visible(graph, &ids, !all, t);
         }
         if ui.is_rect_visible(rect) {
             let colors = Palette::of(ui);

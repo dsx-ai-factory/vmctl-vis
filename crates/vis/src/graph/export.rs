@@ -64,6 +64,20 @@ impl Default for Options {
     }
 }
 
+fn png_dimensions(size: Vec2, scale: f32) -> Result<(u32, u32)> {
+    ensure!(
+        scale.is_finite() && (0.25..=4.0).contains(&scale),
+        "PNG scale must be between 0.25 and 4"
+    );
+    let width = (size.x * scale).ceil() as u32;
+    let height = (size.y * scale).ceil() as u32;
+    ensure!(
+        u64::from(width) * u64::from(height) <= 64_000_000,
+        "PNG exceeds 64 megapixels; reduce PNG scale or export SVG"
+    );
+    Ok((width, height))
+}
+
 /// Export the complete topology using its default layout. Never replaces a file.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write(t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
@@ -73,11 +87,12 @@ pub fn write(t: &Topology, path: &Path, options: Options) -> Result<PathBuf> {
 impl Graph {
     /// Render a snapshot to memory for either browser downloads or native files.
     pub(crate) fn render(&self, t: &Topology, format: Format, options: Options) -> Result<Vec<u8>> {
+        profiling::scope!("graph.export", format.label());
         t.validate()?;
         let bytes = match format {
             Format::Mermaid => mermaid::render(&self.visible_topology(t)).into_bytes(),
             Format::Svg | Format::Png => {
-                let source = self.svg(t, options)?;
+                let source = self.svg_source(t, format, options)?;
                 let mut svg_options = usvg::Options::default();
                 // Use the editor's bundled fonts, even on machines without fonts installed.
                 for font in egui::FontDefinitions::default().font_data.values() {
@@ -91,16 +106,10 @@ impl Graph {
                     // Outlined text travels with the SVG; no local fonts are required to view it.
                     tree.to_string(&usvg::WriteOptions::default()).into_bytes()
                 } else {
-                    ensure!(
-                        options.png_scale.is_finite() && (0.25..=4.0).contains(&options.png_scale),
-                        "PNG scale must be between 0.25 and 4"
-                    );
-                    let width = (tree.size().width() * options.png_scale).ceil() as u32;
-                    let height = (tree.size().height() * options.png_scale).ceil() as u32;
-                    ensure!(
-                        u64::from(width) * u64::from(height) <= 64_000_000,
-                        "PNG exceeds 64 megapixels; reduce PNG scale or export SVG"
-                    );
+                    let (width, height) = png_dimensions(
+                        vec2(tree.size().width(), tree.size().height()),
+                        options.png_scale,
+                    )?;
                     let mut pixmap = tiny_skia::Pixmap::new(width, height)
                         .context("cannot allocate PNG image")?;
                     resvg::render(
@@ -143,7 +152,12 @@ impl Graph {
         Ok(path.to_path_buf())
     }
 
+    #[cfg(all(test, not(target_arch = "wasm32")))]
     fn svg(&self, t: &Topology, options: Options) -> Result<String> {
+        self.svg_source(t, Format::Svg, options)
+    }
+
+    fn svg_source(&self, t: &Topology, format: Format, options: Options) -> Result<String> {
         let nic_counts = t.nic_counts();
         let visible = self.visible_topology(t);
         let t = &visible;
@@ -152,17 +166,24 @@ impl Graph {
         graph.selected = None;
         graph.reveal = None;
         let scene = graph.scene(t, &nic_counts);
+        let edge_visibility = graph
+            .scene_cache
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .edge_visibility(&graph);
         let mut bounds = scene.bounds();
         // Include routed edges outside the card/band bounds, including self-loops.
         if graph.focused.is_none() {
-            for edge in t
+            for (edge, _) in t
                 .edges
                 .iter()
-                .filter(|e| graph.scene_edge_visible(e, t, &scene))
+                .zip(edge_visibility.iter())
+                .filter(|(_, visible)| **visible)
             {
-                if let Some(path) = scene.attachment_path(t, edge) {
+                if let Some(path) = scene.attachment_points(edge) {
                     for point in path {
-                        bounds.extend_with(point);
+                        bounds.extend_with(*point);
                     }
                 }
                 if let Some(path) = scene.nic_path(edge) {
@@ -181,6 +202,12 @@ impl Graph {
             size.x <= 100_000.0 && size.y <= 100_000.0,
             "diagram is too large; reset the layout before exporting"
         );
+        if format == Format::Png {
+            // These integer point dimensions become the SVG width/height
+            // attributes unchanged. Reject oversized rasters before painting
+            // the full graph, serializing shapes, or outlining every label.
+            png_dimensions(size, options.png_scale)?;
+        }
         graph.fit = false;
         graph.zoom = 1.0;
         graph.pan = -bounds.min.to_vec2() - size / 2.0;
@@ -623,6 +650,45 @@ mod tests {
         assert!(!String::from_utf8(mermaid).unwrap().contains("controller"));
         graph.hide_names(String::new());
         assert_eq!(graph.svg(&t, Options::default()).unwrap(), original);
+    }
+
+    #[test]
+    fn png_size_guard_rejects_before_svg_paint_and_preserves_pixel_rounding() {
+        assert_eq!(
+            png_dimensions(vec2(8000.0, 8000.0), 1.0).unwrap(),
+            (8000, 8000)
+        );
+        assert!(png_dimensions(vec2(8001.0, 8000.0), 1.0).is_err());
+        assert_eq!(
+            png_dimensions(vec2(101.0, 103.0), 1.25).unwrap(),
+            (127, 129)
+        );
+        for scale in [0.0, -1.0, 5.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(
+                png_dimensions(vec2(100.0, 100.0), scale)
+                    .unwrap_err()
+                    .to_string(),
+                "PNG scale must be between 0.25 and 4"
+            );
+        }
+        let t = demo();
+        let mut graph = Graph::default();
+        graph.sync(&t, &t.nic_counts());
+        let machine = t
+            .nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Machine)
+            .unwrap();
+        *graph.positions.get_mut(&machine.id).unwrap() += vec2(12_000.0, 12_000.0);
+        let error = graph
+            .svg_source(&t, Format::Png, Options::default())
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "PNG exceeds 64 megapixels; reduce PNG scale or export SVG"
+        );
+        // SVG keeps the same large canvas and remains available for export.
+        assert!(graph.svg(&t, Options::default()).is_ok());
     }
 
     #[test]

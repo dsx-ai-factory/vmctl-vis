@@ -19,7 +19,8 @@ impl App {
         live_state: &live::State,
     ) {
         profiling::scope!("editor.panel_content");
-        super::drift::augment_topology(t, &live_state.resources);
+        self.runtime_topology.apply(t, &live_state.resources);
+        self.graph.prepare_topology(t);
         let client = self.launcher.client();
         match panel {
             Panel::Resources => self.resources_panel(ui, t, live_state),
@@ -31,15 +32,7 @@ impl App {
             }
             Panel::Topology => self.topology_panel(ui, t, live_state),
             Panel::Yaml => {
-                let mut yaml = vmctl_viz_core::document_yaml(&self.doc.config).unwrap_or_default();
-                egui::ScrollArea::both().show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut yaml)
-                            .code_editor()
-                            .desired_width(f32::INFINITY)
-                            .interactive(false),
-                    );
-                });
+                self.topology_cache.yaml(&self.doc).show(ui);
             }
             Panel::Activity => self.live.activity(ui, live_state),
             Panel::Network => self.live.network.show(
@@ -125,7 +118,14 @@ impl App {
         profiling::scope!("editor.topology_panel");
         let colors = Palette::of(ui);
         // Layout priority uses all NICs, including those on hidden networks.
-        let nic_counts = t.nic_counts();
+        if !self
+            .topology_metrics
+            .as_ref()
+            .is_some_and(|(source, _)| Arc::ptr_eq(source, t))
+        {
+            self.topology_metrics = Some((Arc::clone(t), t.nic_counts()));
+        }
+        let nic_counts = &self.topology_metrics.as_ref().unwrap().1;
         let mut visible = self.graph.cached_visible_topology_shared(t);
         ui.horizontal_wrapped(|ui| {
             // ComboBox nests a horizontal row; give it the full padded button height.
@@ -140,7 +140,7 @@ impl App {
             if ui.button("Layout").clicked() {
                 self.graph.reset();
             }
-            self.graph.controls(ui, &visible, &nic_counts);
+            self.graph.controls(ui, &visible, nic_counts);
             if ui
                 .add_enabled(
                     self.diagram_pending.is_none(),
@@ -172,7 +172,7 @@ impl App {
             );
         });
         let previous = self.graph.selected.clone();
-        let selection_clicked = self.graph.show(ui, &visible, &nic_counts, &self.filter);
+        let selection_clicked = self.graph.show(ui, &visible, nic_counts, &self.filter);
         if selection_clicked || previous != self.graph.selected {
             self.selected = self
                 .graph

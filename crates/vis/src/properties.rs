@@ -9,6 +9,63 @@ use crate::theme::{Palette, tint};
 struct ListItemIds {
     next: u64,
     ids: Vec<u64>,
+    layouts: std::collections::HashMap<u64, ItemLayout>,
+    focused: Option<(u64, egui::Id)>,
+    style: Option<egui::Style>,
+    width: f32,
+    scale: f32,
+    filter: String,
+}
+
+#[derive(Clone)]
+struct ItemLayout {
+    value: Value,
+    size: egui::Vec2,
+    remeasure_until: f64,
+}
+
+fn reference_choices(ui: &mut egui::Ui, text: &mut String, refs: &[&str]) -> bool {
+    profiling::scope!("properties.reference_rows");
+    // ComboBox supplies the scroll area. Keep focused rows and their neighbors
+    // registered while skipping widget construction for distant options.
+    let focus_key = ui.id().with("reference_row_focus");
+    let focused = ui.memory(|memory| memory.focused());
+    let focus_row = ui.data(|data| {
+        data.get_temp::<(usize, egui::Id)>(focus_key)
+            .filter(|(_, id)| Some(*id) == focused)
+            .map(|(row, _)| row)
+    });
+    let height = ui.spacing().interact_size.y;
+    let mut changed = false;
+    for (row, &reference) in refs.iter().enumerate() {
+        let rect = egui::Rect::from_min_size(
+            ui.next_widget_position(),
+            egui::vec2(ui.available_width(), height),
+        );
+        let keyboard_neighbor = focus_row.is_some_and(|index| index.abs_diff(row) <= 1)
+            || (focused.is_some() && (row == 0 || row + 1 == refs.len()));
+        if !keyboard_neighbor
+            && !ui
+                .clip_rect()
+                .expand2(egui::vec2(0., height * 2.))
+                .intersects(rect)
+        {
+            ui.allocate_space(rect.size());
+            continue;
+        }
+        let response = ui
+            .push_id(row, |ui| ui.selectable_label(text == reference, reference))
+            .inner;
+        if response.has_focus() {
+            ui.data_mut(|data| data.insert_temp(focus_key, (row, response.id)));
+        }
+        if response.clicked() {
+            *text = reference.to_owned();
+            changed = true;
+            ui.close();
+        }
+    }
+    changed
 }
 
 fn field_label(key: &str) -> String {
@@ -475,20 +532,18 @@ fn edit(
             if let Some(text) = value.as_str() {
                 let mut text = text.to_owned();
                 let multiline = text.contains('\n');
-                let refs = reference_options(path, doc);
+                let reference = reference_kind(path);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if !refs.is_empty() {
+                        if reference.is_some_and(|kind| reference_count(kind, doc) > 0) {
                             egui::ComboBox::from_id_salt("reference")
                                 .width(22.0)
                                 .selected_text("")
                                 .show_ui(ui, |ui| {
-                                    for r in refs {
-                                        if ui.selectable_label(text == r, &r).clicked() {
-                                            text = r;
-                                            changed = true;
-                                        }
-                                    }
+                                    // Enumerate only the open dropdown, never every
+                                    // reference field in a large NIC form.
+                                    let refs = reference_options(reference.unwrap(), doc);
+                                    changed |= reference_choices(ui, &mut text, &refs);
                                 })
                                 .response
                                 .on_hover_text("Select resource");
@@ -529,6 +584,7 @@ fn edit(
             }
         }
         "array" => {
+            profiling::scope!("properties.list");
             if let Some(items) = value.as_array_mut() {
                 let mut remove = None;
                 let mut swap = None;
@@ -537,16 +593,58 @@ fn edit(
                 // preceding item is removed. New items get fresh widget IDs.
                 let ids_id = ui.id().with("list-item-ids");
                 let mut ids =
-                    ui.data_mut(|d| d.get_temp::<ListItemIds>(ids_id).unwrap_or_default());
-                ids.ids.truncate(n);
+                    ui.data_mut(|d| d.remove_temp::<ListItemIds>(ids_id).unwrap_or_default());
+                for removed in ids.ids.drain(n.min(ids.ids.len())..) {
+                    ids.layouts.remove(&removed);
+                }
                 while ids.ids.len() < n {
                     ids.ids.push(ids.next);
                     ids.next += 1;
                 }
                 let all_open = collection_controls(ui, n);
+                if all_open.is_some()
+                    || ids.width != ui.available_width()
+                    || ids.scale != ui.ctx().pixels_per_point()
+                    || ids.style.as_ref() != Some(ui.style().as_ref())
+                    || ids.filter != filter
+                {
+                    ids.layouts.clear();
+                    ids.width = ui.available_width();
+                    ids.scale = ui.ctx().pixels_per_point();
+                    ids.style = Some(ui.style().as_ref().clone());
+                    ids.filter = filter.to_owned();
+                }
+                let focused = ui.memory(|memory| memory.focused());
+                ids.focused = ids.focused.filter(|(_, widget)| Some(*widget) == focused);
+                let focused_index = ids
+                    .focused
+                    .and_then(|(id, _)| ids.ids.iter().position(|item| *item == id));
+                let now = ui.input(|input| input.time);
                 for (i, item) in items.iter_mut().enumerate() {
-                    ui.push_id(ids.ids[i], |ui| {
-                        item_frame(ui).show(ui, |ui| {
+                    let item_id = ids.ids[i];
+                    // Reuse measured heights only for exactly unchanged values
+                    // and presentation. Keep focused items and traversal neighbors live.
+                    let keep_focus = focused_index.is_some_and(|index| index.abs_diff(i) <= 1)
+                        || (focused.is_some() && (i == 0 || i + 1 == n));
+                    if !keep_focus
+                        && let Some(layout) = ids.layouts.get(&item_id)
+                        && layout.value == *item
+                        && now >= layout.remeasure_until
+                        && !ui
+                            .clip_rect()
+                            .expand(100.)
+                            .intersects(egui::Rect::from_min_size(
+                                ui.next_widget_position(),
+                                layout.size,
+                            ))
+                    {
+                        ui.allocate_space(layout.size);
+                        ui.add_space(4.0);
+                        continue;
+                    }
+                    let before = item.clone();
+                    let response = ui.push_id(item_id, |ui| {
+                        let frame = item_frame(ui).show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             let mut section = CollapsingState::load_with_default_open(
                                 ui.ctx(),
@@ -621,13 +719,52 @@ fn edit(
                                     )
                                 })
                                 .is_some_and(|response| response.inner);
+                            let openness = section.openness(ui.ctx());
+                            openness == 0.0 || openness == 1.0
                         });
+                        (frame.response.rect, frame.inner)
                     });
+                    let (rect, settled) = response.inner;
+                    let interacted = ui.input(|input| {
+                        (input.pointer.any_pressed() || input.pointer.any_released())
+                            && input
+                                .pointer
+                                .interact_pos()
+                                .is_some_and(|point| rect.contains(point))
+                    });
+                    let remeasure_until = if interacted {
+                        now + f64::from(ui.style().animation_time) + 0.05
+                    } else {
+                        ids.layouts
+                            .get(&item_id)
+                            .map_or(0., |layout| layout.remeasure_until)
+                    };
+                    if settled {
+                        ids.layouts.insert(
+                            item_id,
+                            ItemLayout {
+                                value: before,
+                                size: rect.size(),
+                                remeasure_until,
+                            },
+                        );
+                    } else {
+                        ids.layouts.remove(&item_id);
+                    }
+                    if let Some(widget) = ui.memory(|memory| memory.focused())
+                        && ui
+                            .ctx()
+                            .read_response(widget)
+                            .is_some_and(|response| rect.intersects(response.rect))
+                    {
+                        ids.focused = Some((item_id, widget));
+                    }
                     ui.add_space(4.0);
                 }
                 if let Some(i) = remove {
                     items.remove(i);
-                    ids.ids.remove(i);
+                    let removed = ids.ids.remove(i);
+                    ids.layouts.remove(&removed);
                     changed = true;
                 } else if let Some((a, b)) = swap {
                     items.swap(a, b);
@@ -903,9 +1040,8 @@ fn edit(
     }
     changed
 }
-fn reference_options(path: &str, doc: &Document) -> Vec<String> {
-    profiling::scope!("properties.reference_options");
-    let kind = if path.ends_with("/network") {
+fn reference_kind(path: &str) -> Option<ResourceKind> {
+    Some(if path.ends_with("/network") {
         ResourceKind::Network
     } else if path.ends_with("/power_target") || path.contains("/depends_on/") {
         ResourceKind::Vm
@@ -914,19 +1050,33 @@ fn reference_options(path: &str, doc: &Document) -> Vec<String> {
     } else if path.ends_with("/source") && path.contains("/volumes/") {
         ResourceKind::Volume
     } else {
-        return Vec::new();
-    };
-    // Most strings are not resource references. For reference fields, enumerate
-    // only their collection instead of allocating every resource name per field.
+        return None;
+    })
+}
+
+fn reference_count(kind: ResourceKind, doc: &Document) -> usize {
+    match kind {
+        ResourceKind::Vm => doc.config.vms.len(),
+        ResourceKind::Network => {
+            doc.config.networks.len() + usize::from(!doc.config.networks.contains_key("default"))
+        }
+        ResourceKind::Device => doc.config.devices.len(),
+        ResourceKind::Volume => doc.config.volumes.len(),
+        ResourceKind::Image => 0,
+    }
+}
+
+fn reference_options(kind: ResourceKind, doc: &Document) -> Vec<&str> {
+    profiling::scope!("properties.reference_options");
     let mut refs: Vec<_> = match kind {
-        ResourceKind::Vm => doc.config.vms.keys().cloned().collect(),
-        ResourceKind::Network => doc.config.networks.keys().cloned().collect(),
-        ResourceKind::Device => doc.config.devices.keys().cloned().collect(),
-        ResourceKind::Volume => doc.config.volumes.keys().cloned().collect(),
+        ResourceKind::Vm => doc.config.vms.keys().map(String::as_str).collect(),
+        ResourceKind::Network => doc.config.networks.keys().map(String::as_str).collect(),
+        ResourceKind::Device => doc.config.devices.keys().map(String::as_str).collect(),
+        ResourceKind::Volume => doc.config.volumes.keys().map(String::as_str).collect(),
         ResourceKind::Image => unreachable!(),
     };
-    if kind == ResourceKind::Network && !refs.iter().any(|r| r == "default") {
-        refs.push("default".into());
+    if kind == ResourceKind::Network && !doc.config.networks.contains_key("default") {
+        refs.push("default");
     }
     refs
 }
@@ -934,6 +1084,393 @@ fn reference_options(path: &str, doc: &Document) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_collections_preserve_default_and_empty_collection_behavior() {
+        let mut doc = Document::new(vmctl_viz_core::schema::from_yaml(
+            "version: '0.6'\nname: lab\nnetworks:\n  fabric: {}\nvms:\n  host:\n    image: vm\n"
+        ).unwrap(), ".".into());
+        assert_eq!(
+            reference_kind("vms/host/nics/0/network"),
+            Some(ResourceKind::Network)
+        );
+        assert_eq!(
+            reference_kind("vms/host/devices/0/source"),
+            Some(ResourceKind::Device)
+        );
+        assert_eq!(
+            reference_kind("vms/host/depends_on/0"),
+            Some(ResourceKind::Vm)
+        );
+        assert_eq!(reference_kind("vms/host/name"), None);
+        assert_eq!(reference_count(ResourceKind::Device, &doc), 0);
+        assert_eq!(
+            reference_options(ResourceKind::Network, &doc),
+            ["fabric", "default"]
+        );
+        doc.config
+            .networks
+            .insert("default".into(), doc.config.networks["fabric"].clone());
+        assert_eq!(reference_count(ResourceKind::Network, &doc), 2);
+        assert_eq!(
+            reference_options(ResourceKind::Network, &doc),
+            ["default", "fabric"]
+        );
+    }
+
+    #[test]
+    fn reference_dropdown_keeps_offscreen_keyboard_neighbors_registered() {
+        use egui::{Event, Pos2, Rect, epaint::Shape};
+        use std::collections::BTreeMap;
+
+        fn frame(
+            ctx: &egui::Context,
+            text: &mut String,
+            refs: &[&str],
+            events: Vec<Event>,
+        ) -> BTreeMap<String, Rect> {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 700.0))),
+                    time: Some(ctx.input(|input| input.time) + 0.1),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::ComboBox::from_id_salt("reference-test")
+                        .selected_text("Reference")
+                        .width(250.0)
+                        .height(320.0)
+                        .show_ui(ui, |ui| reference_choices(ui, text, refs));
+                },
+            );
+            fn labels(shape: &Shape, found: &mut BTreeMap<String, Rect>) {
+                match shape {
+                    Shape::Text(text) => {
+                        found.insert(
+                            text.galley.text().into(),
+                            text.galley.rect.translate(text.pos.to_vec2()),
+                        );
+                    }
+                    Shape::Vec(shapes) => {
+                        for shape in shapes {
+                            labels(shape, found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut found = BTreeMap::new();
+            for shape in &output.shapes {
+                labels(&shape.shape, &mut found);
+            }
+            output.textures_delta.clear();
+            found
+        }
+        fn key(ctx: &egui::Context, text: &mut String, refs: &[&str], key: egui::Key) {
+            for pressed in [true, false] {
+                frame(
+                    ctx,
+                    text,
+                    refs,
+                    vec![Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+        }
+
+        let names: Vec<_> = (0..3000)
+            .map(|index| format!("network-{index:04}"))
+            .collect();
+        let refs: Vec<_> = names.iter().map(String::as_str).collect();
+        let ctx = egui::Context::default();
+        let mut text = String::new();
+        frame(&ctx, &mut text, &refs, vec![]);
+        let point = frame(&ctx, &mut text, &refs, vec![])["Reference"].center();
+        frame(&ctx, &mut text, &refs, vec![Event::PointerMoved(point)]);
+        for pressed in [true, false] {
+            frame(
+                &ctx,
+                &mut text,
+                &refs,
+                vec![Event::PointerButton {
+                    pos: point,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        let labels = frame(&ctx, &mut text, &refs, vec![]);
+        assert!(
+            labels
+                .keys()
+                .filter(|name| name.starts_with("network-"))
+                .count()
+                < 40
+        );
+        let point = labels["network-0000"].center();
+        let mut row_focused = false;
+        for _ in 0..10 {
+            key(&ctx, &mut text, &refs, egui::Key::Tab);
+            row_focused = ctx
+                .memory(|memory| memory.focused())
+                .and_then(|id| ctx.read_response(id))
+                .is_some_and(|response| {
+                    response.rect.height() < 30.0 && response.rect.contains(point)
+                });
+            if row_focused {
+                break;
+            }
+        }
+        assert!(row_focused, "Tab must enter the first reference row");
+        let focused = ctx.memory(|memory| memory.focused()).unwrap();
+        frame(
+            &ctx,
+            &mut text,
+            &refs,
+            vec![
+                Event::PointerMoved(point),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -1200.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        for _ in 0..4 {
+            frame(&ctx, &mut text, &refs, vec![]);
+        }
+        assert_eq!(ctx.memory(|memory| memory.focused()), Some(focused));
+        assert!(ctx.read_response(focused).unwrap().rect.bottom() < 0.0);
+        key(&ctx, &mut text, &refs, egui::Key::Tab);
+        key(&ctx, &mut text, &refs, egui::Key::Space);
+        assert_eq!(
+            text, "network-0001",
+            "Tab must keep reference order after scrolling"
+        );
+    }
+
+    #[test]
+    fn virtual_lists_keep_measured_extents_and_update_offscreen_values_and_disclosure() {
+        use egui::{Event, Pos2, Rect, epaint::Shape};
+        fn labels(shape: &Shape, found: &mut std::collections::BTreeMap<String, Rect>) {
+            match shape {
+                Shape::Text(text) => {
+                    found.insert(
+                        text.galley.text().into(),
+                        text.galley.rect.translate(text.pos.to_vec2()),
+                    );
+                }
+                Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        labels(shape, found);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let doc = crate::test_support::document();
+        let ctx = egui::Context::default();
+        let schema = json!({"type":"array", "items":{"type":"string"}});
+        let mut value = json!(
+            (0..100)
+                .map(|index| format!("entry-{index:03}"))
+                .collect::<Vec<_>>()
+        );
+        let mut time = 0.;
+        let mut frame = |value: &mut Value, offset, events| {
+            time += 0.2;
+            let mut extent = 0.;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400., 450.))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    extent = egui::ScrollArea::vertical()
+                        .vertical_scroll_offset(offset)
+                        .show(ui, |ui| {
+                            assert!(!form(ui, value, &schema, &schema, "audit-list", "", &doc));
+                        })
+                        .content_size
+                        .y;
+                },
+            );
+            let mut found = std::collections::BTreeMap::new();
+            for shape in &output.shapes {
+                labels(&shape.shape, &mut found);
+            }
+            output.textures_delta.clear();
+            (extent, found)
+        };
+        for _ in 0..3 {
+            frame(&mut value, 0., vec![]);
+        }
+        let (expanded, _) = frame(&mut value, 0., vec![]);
+        assert_eq!(frame(&mut value, 0., vec![]).0, expanded);
+        let (_, end) = frame(&mut value, expanded - 400., vec![]);
+        assert!(
+            end.contains_key("[99] entry-099"),
+            "height={expanded}, labels={:?}",
+            end.keys().collect::<Vec<_>>()
+        );
+        value[0] = json!("first\nsecond\nthird");
+        let (updated, _) = frame(&mut value, expanded - 400., vec![]);
+        assert!(
+            updated > expanded,
+            "changed offscreen text must invalidate measured height"
+        );
+        for (label, opening) in [("Collapse all", false), ("Expand all", true)] {
+            let (_, found) = frame(&mut value, 0., vec![]);
+            let point = found[label].center();
+            frame(&mut value, 0., vec![Event::PointerMoved(point)]);
+            for pressed in [true, false] {
+                frame(
+                    &mut value,
+                    0.,
+                    vec![Event::PointerButton {
+                        pos: point,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            for _ in 0..3 {
+                frame(&mut value, 0., vec![]);
+            }
+            let (height, _) = frame(&mut value, 0., vec![]);
+            if opening {
+                assert_eq!(height, updated);
+            } else {
+                assert!(height < expanded * 0.8);
+            }
+            let (_, end) = frame(&mut value, height - 400., vec![]);
+            assert!(end.contains_key("[99] entry-099"));
+            assert_eq!(value.as_array().unwrap().len(), 100);
+            assert_eq!(value[0], "first\nsecond\nthird");
+        }
+    }
+
+    #[test]
+    fn object_list_filter_remeasures_offscreen_rows_and_restores_extent() {
+        use egui::{Pos2, Rect, epaint::Shape};
+
+        fn frame(
+            ctx: &egui::Context,
+            value: &mut Value,
+            schema: &Value,
+            doc: &Document,
+            filter: &str,
+            offset: f32,
+        ) -> (f32, Vec<String>) {
+            let mut extent = 0.0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 450.0))),
+                    time: Some(ctx.input(|input| input.time) + 0.2),
+                    ..Default::default()
+                },
+                |ui| {
+                    extent = egui::ScrollArea::vertical()
+                        .vertical_scroll_offset(offset)
+                        .show(ui, |ui| {
+                            assert!(!form(ui, value, schema, schema, "audit-list", filter, doc));
+                        })
+                        .content_size
+                        .y;
+                },
+            );
+            fn labels(shape: &Shape, found: &mut Vec<String>) {
+                match shape {
+                    Shape::Text(text) => found.push(text.galley.text().into()),
+                    Shape::Vec(shapes) => {
+                        for shape in shapes {
+                            labels(shape, found);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let mut found = Vec::new();
+            for shape in &output.shapes {
+                labels(&shape.shape, &mut found);
+            }
+            output.textures_delta.clear();
+            (extent, found)
+        }
+
+        let doc = crate::test_support::document();
+        let schema = json!({
+            "type":"array",
+            "items":{
+                "type":"object",
+                "required":["name","network","mac","mtu","description"],
+                "properties":{
+                    "name":{"type":"string"},
+                    "network":{"type":"string"},
+                    "mac":{"type":"string"},
+                    "mtu":{"type":"integer"},
+                    "description":{"type":"string"}
+                }
+            }
+        });
+        let original = json!(
+            (0..80)
+                .map(|index| json!({
+                    "name":format!("entry-{index:03}"),
+                    "network":"admin",
+                    "mac":"02:00:00:00:00:01",
+                    "mtu":1500,
+                    "description":if index % 3 == 0 { "first\nsecond\nthird" } else { "single" }
+                }))
+                .collect::<Vec<_>>()
+        );
+        let mut value = original.clone();
+        let ctx = egui::Context::default();
+        for _ in 0..4 {
+            frame(&ctx, &mut value, &schema, &doc, "", 0.0);
+        }
+        let (unfiltered_extent, labels) = frame(&ctx, &mut value, &schema, &doc, "", 0.0);
+        assert!(!labels.iter().any(|label| label == "[79] entry-079"));
+
+        let fresh_ctx = egui::Context::default();
+        let mut fresh = original.clone();
+        for _ in 0..4 {
+            frame(&fresh_ctx, &mut fresh, &schema, &doc, "network", 0.0);
+        }
+        let expected_filtered = frame(&fresh_ctx, &mut fresh, &schema, &doc, "network", 0.0).0;
+        let filtered_extent = frame(&ctx, &mut value, &schema, &doc, "network", 0.0).0;
+        assert_eq!(filtered_extent, expected_filtered);
+        assert!(filtered_extent < unfiltered_extent * 0.6);
+        let (extent_at_end, labels) = frame(
+            &ctx,
+            &mut value,
+            &schema,
+            &doc,
+            "network",
+            filtered_extent - 400.0,
+        );
+        assert_eq!(extent_at_end, expected_filtered);
+        assert!(labels.iter().any(|label| label == "[79] entry-079"));
+        assert_eq!(value, original);
+        assert_eq!(fresh, original);
+
+        let restored_extent = frame(&ctx, &mut value, &schema, &doc, "", 0.0).0;
+        assert_eq!(restored_extent, unfiltered_extent);
+        let (_, labels) = frame(&ctx, &mut value, &schema, &doc, "", restored_extent - 400.0);
+        assert!(labels.iter().any(|label| label == "[79] entry-079"));
+        assert_eq!(value, original);
+    }
 
     #[test]
     fn section_disclosure_preserves_values_for_every_resource_kind_even_during_search() {

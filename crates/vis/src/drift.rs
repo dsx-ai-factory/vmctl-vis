@@ -2,7 +2,7 @@
 use crate::{Palette, live::LiveResource};
 use eframe::egui::{self, RichText};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 use vmctl_viz_api::{JobState, ManifestStatus, Resource, Stack};
@@ -196,13 +196,78 @@ pub(super) fn properties(ui: &mut egui::Ui, live: &LiveResource) {
 }
 
 /// Add inventory-only cards without inventing attachments or editing the YAML.
+#[derive(Default)]
+pub(super) struct RuntimeTopology {
+    saved: Option<RuntimeProjection>,
+}
+
+struct RuntimeProjection {
+    source: Arc<Topology>,
+    extras: Vec<(ResourceId, String)>,
+    topology: Arc<Topology>,
+}
+
+impl RuntimeTopology {
+    pub fn apply(
+        &mut self,
+        topology: &mut Arc<Topology>,
+        resources: &BTreeMap<ResourceId, LiveResource>,
+    ) {
+        profiling::scope!("topology.runtime.cached");
+        let extras: Vec<_> = resources
+            .iter()
+            .filter(|(_, live)| !live.in_draft)
+            .map(|(id, live)| (id.clone(), live.resource.name.clone()))
+            .collect();
+        if let Some(saved) = &self.saved
+            && (Arc::ptr_eq(topology, &saved.source) || Arc::ptr_eq(topology, &saved.topology))
+            && saved.extras == extras
+        {
+            *topology = Arc::clone(&saved.topology);
+            return;
+        }
+        if let Some(saved) = &self.saved
+            && Arc::ptr_eq(topology, &saved.topology)
+        {
+            // A caller may carry the previous observed view into a refresh.
+            // Rebuild from declarations so removed/renamed observations vanish.
+            *topology = Arc::clone(&saved.source);
+        }
+        if extras.is_empty() {
+            self.saved = None;
+            return;
+        }
+        let source = Arc::clone(topology);
+        augment_topology(topology, resources);
+        self.saved = Some(RuntimeProjection {
+            source,
+            extras,
+            topology: Arc::clone(topology),
+        });
+    }
+}
+
 pub(super) fn augment_topology(
     topology: &mut Arc<Topology>,
     resources: &BTreeMap<ResourceId, LiveResource>,
 ) {
     profiling::scope!("topology.augment_runtime");
+    if !resources.values().any(|live| !live.in_draft) {
+        return;
+    }
+    let mut declared: HashSet<_> = topology
+        .nodes
+        .iter()
+        .flat_map(|node| node.resources.iter().cloned())
+        .collect();
+    let mut networks = HashMap::new();
+    for (index, node) in topology.nodes.iter().enumerate() {
+        if matches!(node.kind, NodeKind::Network | NodeKind::ExternalNetwork) {
+            networks.entry(node.name.clone()).or_insert(index);
+        }
+    }
     for (id, live) in resources.iter().filter(|(_, live)| !live.in_draft) {
-        if topology.nodes.iter().any(|n| n.resources.contains(id)) {
+        if !declared.insert(id.clone()) {
             continue;
         }
         // Keep the cached desired projection shared until an actual runtime
@@ -211,13 +276,15 @@ pub(super) fn augment_topology(
         // A referenced external network already has a node; attach its observed
         // identity instead of drawing a second copy of the same network.
         if id.kind == ResourceKind::Network
-            && let Some(node) = topology.nodes.iter_mut().find(|n| {
-                matches!(n.kind, NodeKind::Network | NodeKind::ExternalNetwork)
-                    && n.name == live.resource.name
-            })
+            && let Some(&index) = networks.get(&live.resource.name)
         {
-            node.resources.push(id.clone());
+            topology.nodes[index].resources.push(id.clone());
             continue;
+        }
+        if id.kind == ResourceKind::Network {
+            networks
+                .entry(live.resource.name.clone())
+                .or_insert(topology.nodes.len());
         }
         topology.nodes.push(Node {
             id: format!("runtime:{:?}:{}", id.kind, id.name),
@@ -452,5 +519,40 @@ mod tests {
         graph.select_resource(Some(&extra), &topology);
         assert_eq!(graph.selected_resource(&topology, None), Some(extra));
         assert_eq!(vmctl_viz_core::document_yaml(&doc.config).unwrap(), before);
+    }
+
+    #[test]
+    fn runtime_projection_reuses_unchanged_inventory_and_tracks_replacements() {
+        let doc = doc();
+        let desired = Arc::new(manifest::topology(&doc));
+        let resources = map_resources(&doc, &stack(), true);
+        let mut cache = RuntimeTopology::default();
+        let mut first = Arc::clone(&desired);
+        cache.apply(&mut first, &resources);
+        assert!(!Arc::ptr_eq(&first, &desired));
+        let mut next = Arc::clone(&desired);
+        cache.apply(&mut next, &resources);
+        assert!(Arc::ptr_eq(&first, &next));
+        cache.apply(&mut next, &resources);
+        assert!(Arc::ptr_eq(&first, &next));
+        let mut changed = resources.clone();
+        changed
+            .values_mut()
+            .find(|live| !live.in_draft)
+            .unwrap()
+            .resource
+            .name
+            .push_str("-changed");
+        let mut next = Arc::clone(&desired);
+        cache.apply(&mut next, &changed);
+        assert!(!Arc::ptr_eq(&first, &next));
+        let mut expected = Arc::clone(&desired);
+        augment_topology(&mut expected, &changed);
+        assert_eq!(next, expected);
+        cache.apply(&mut next, &resources);
+        assert_eq!(next, first);
+        let mut absent = next;
+        cache.apply(&mut absent, &BTreeMap::new());
+        assert!(Arc::ptr_eq(&absent, &desired));
     }
 }

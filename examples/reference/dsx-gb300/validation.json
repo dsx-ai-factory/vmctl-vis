@@ -1,0 +1,38 @@
+{
+  "hardware_counts": {
+    "ib_spine": 8,
+    "ethernet_spine": 4,
+    "oob_aggregation": 2,
+    "hps_leaf": 2,
+    "mgmt_leaf": 2,
+    "ib_leaf": 16,
+    "ethernet_compute_leaf": 8,
+    "rack": 16,
+    "rack_oob": 32,
+    "nvlink_switch_tray": 144,
+    "nvlink_switch_chip": 288,
+    "power_shelf": 128,
+    "psu": 768,
+    "compute_tray": 288,
+    "grace_cpu": 576,
+    "gpu": 1152,
+    "connectx8": 1152,
+    "bluefield3": 288,
+    "host_bmc": 288,
+    "bf3_bmc": 288,
+    "nvme": 1440
+  },
+  "links_by_fabric": {
+    "eth": 960,
+    "ib": 2304,
+    "oob": 1200
+  },
+  "nvlink_logical_links": 20736,
+  "stack_resources": {
+    "vms": 1510,
+    "devices": 4234,
+    "networks": 4468
+  },
+  "structural_checks": "passed",
+  "site_exact": false
+}

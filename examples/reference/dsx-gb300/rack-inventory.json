@@ -1,0 +1,1849 @@
+{
+  "rack": "s01-r01",
+  "source_sha256": "d5e9cf828e46cc4132eb0a39d807044c2057151cf34d6d4a23502063156a3efe",
+  "inventory_sha256": "66d37aebe6369bac94d4ff473d615d351955dbd321f37593edee45b3e405655d",
+  "compute_tray_groups": 18,
+  "local_fabric_switches": 8,
+  "links_by_fabric": {
+    "ib": 72,
+    "eth": 36,
+    "oob": 36
+  },
+  "retained_links": [
+    "ib-00904",
+    "ib-00905",
+    "ib-00906",
+    "ib-00907",
+    "eth-00908",
+    "eth-00909",
+    "oob-00910",
+    "oob-00911",
+    "ib-00912",
+    "ib-00913",
+    "ib-00914",
+    "ib-00915",
+    "eth-00916",
+    "eth-00917",
+    "oob-00918",
+    "oob-00919",
+    "ib-00920",
+    "ib-00921",
+    "ib-00922",
+    "ib-00923",
+    "eth-00924",
+    "eth-00925",
+    "oob-00926",
+    "oob-00927",
+    "ib-00928",
+    "ib-00929",
+    "ib-00930",
+    "ib-00931",
+    "eth-00932",
+    "eth-00933",
+    "oob-00934",
+    "oob-00935",
+    "ib-00936",
+    "ib-00937",
+    "ib-00938",
+    "ib-00939",
+    "eth-00940",
+    "eth-00941",
+    "oob-00942",
+    "oob-00943",
+    "ib-00944",
+    "ib-00945",
+    "ib-00946",
+    "ib-00947",
+    "eth-00948",
+    "eth-00949",
+    "oob-00950",
+    "oob-00951",
+    "ib-00952",
+    "ib-00953",
+    "ib-00954",
+    "ib-00955",
+    "eth-00956",
+    "eth-00957",
+    "oob-00958",
+    "oob-00959",
+    "ib-00960",
+    "ib-00961",
+    "ib-00962",
+    "ib-00963",
+    "eth-00964",
+    "eth-00965",
+    "oob-00966",
+    "oob-00967",
+    "ib-00968",
+    "ib-00969",
+    "ib-00970",
+    "ib-00971",
+    "eth-00972",
+    "eth-00973",
+    "oob-00974",
+    "oob-00975",
+    "ib-00976",
+    "ib-00977",
+    "ib-00978",
+    "ib-00979",
+    "eth-00980",
+    "eth-00981",
+    "oob-00982",
+    "oob-00983",
+    "ib-00984",
+    "ib-00985",
+    "ib-00986",
+    "ib-00987",
+    "eth-00988",
+    "eth-00989",
+    "oob-00990",
+    "oob-00991",
+    "ib-00992",
+    "ib-00993",
+    "ib-00994",
+    "ib-00995",
+    "eth-00996",
+    "eth-00997",
+    "oob-00998",
+    "oob-00999",
+    "ib-01000",
+    "ib-01001",
+    "ib-01002",
+    "ib-01003",
+    "eth-01004",
+    "eth-01005",
+    "oob-01006",
+    "oob-01007",
+    "ib-01008",
+    "ib-01009",
+    "ib-01010",
+    "ib-01011",
+    "eth-01012",
+    "eth-01013",
+    "oob-01014",
+    "oob-01015",
+    "ib-01016",
+    "ib-01017",
+    "ib-01018",
+    "ib-01019",
+    "eth-01020",
+    "eth-01021",
+    "oob-01022",
+    "oob-01023",
+    "ib-01024",
+    "ib-01025",
+    "ib-01026",
+    "ib-01027",
+    "eth-01028",
+    "eth-01029",
+    "oob-01030",
+    "oob-01031",
+    "ib-01032",
+    "ib-01033",
+    "ib-01034",
+    "ib-01035",
+    "eth-01036",
+    "eth-01037",
+    "oob-01038",
+    "oob-01039",
+    "ib-01040",
+    "ib-01041",
+    "ib-01042",
+    "ib-01043",
+    "eth-01044",
+    "eth-01045",
+    "oob-01046",
+    "oob-01047"
+  ],
+  "network_projections": {
+    "eth-00908": [
+      {
+        "link": "eth-00908",
+        "a": "s01-r01-t01-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00909": [
+      {
+        "link": "eth-00909",
+        "a": "s01-r01-t01-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00916": [
+      {
+        "link": "eth-00916",
+        "a": "s01-r01-t02-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00917": [
+      {
+        "link": "eth-00917",
+        "a": "s01-r01-t02-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00924": [
+      {
+        "link": "eth-00924",
+        "a": "s01-r01-t03-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00925": [
+      {
+        "link": "eth-00925",
+        "a": "s01-r01-t03-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00932": [
+      {
+        "link": "eth-00932",
+        "a": "s01-r01-t04-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00933": [
+      {
+        "link": "eth-00933",
+        "a": "s01-r01-t04-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00940": [
+      {
+        "link": "eth-00940",
+        "a": "s01-r01-t05-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00941": [
+      {
+        "link": "eth-00941",
+        "a": "s01-r01-t05-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00948": [
+      {
+        "link": "eth-00948",
+        "a": "s01-r01-t06-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00949": [
+      {
+        "link": "eth-00949",
+        "a": "s01-r01-t06-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00956": [
+      {
+        "link": "eth-00956",
+        "a": "s01-r01-t07-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00957": [
+      {
+        "link": "eth-00957",
+        "a": "s01-r01-t07-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00964": [
+      {
+        "link": "eth-00964",
+        "a": "s01-r01-t08-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00965": [
+      {
+        "link": "eth-00965",
+        "a": "s01-r01-t08-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00972": [
+      {
+        "link": "eth-00972",
+        "a": "s01-r01-t09-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00973": [
+      {
+        "link": "eth-00973",
+        "a": "s01-r01-t09-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00980": [
+      {
+        "link": "eth-00980",
+        "a": "s01-r01-t10-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00981": [
+      {
+        "link": "eth-00981",
+        "a": "s01-r01-t10-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00988": [
+      {
+        "link": "eth-00988",
+        "a": "s01-r01-t11-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00989": [
+      {
+        "link": "eth-00989",
+        "a": "s01-r01-t11-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00996": [
+      {
+        "link": "eth-00996",
+        "a": "s01-r01-t12-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-00997": [
+      {
+        "link": "eth-00997",
+        "a": "s01-r01-t12-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01004": [
+      {
+        "link": "eth-01004",
+        "a": "s01-r01-t13-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01005": [
+      {
+        "link": "eth-01005",
+        "a": "s01-r01-t13-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01012": [
+      {
+        "link": "eth-01012",
+        "a": "s01-r01-t14-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01013": [
+      {
+        "link": "eth-01013",
+        "a": "s01-r01-t14-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01020": [
+      {
+        "link": "eth-01020",
+        "a": "s01-r01-t15-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01021": [
+      {
+        "link": "eth-01021",
+        "a": "s01-r01-t15-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01028": [
+      {
+        "link": "eth-01028",
+        "a": "s01-r01-t16-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01029": [
+      {
+        "link": "eth-01029",
+        "a": "s01-r01-t16-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01036": [
+      {
+        "link": "eth-01036",
+        "a": "s01-r01-t17-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01037": [
+      {
+        "link": "eth-01037",
+        "a": "s01-r01-t17-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01044": [
+      {
+        "link": "eth-01044",
+        "a": "s01-r01-t18-bf3",
+        "b": "s01-inband-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "eth-01045": [
+      {
+        "link": "eth-01045",
+        "a": "s01-r01-t18-bf3",
+        "b": "s01-storage-leaf-1",
+        "rate_gbps": 400
+      }
+    ],
+    "ib-00904": [
+      {
+        "link": "ib-00904",
+        "a": "s01-r01-t01-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00905": [
+      {
+        "link": "ib-00905",
+        "a": "s01-r01-t01-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00906": [
+      {
+        "link": "ib-00906",
+        "a": "s01-r01-t01-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00907": [
+      {
+        "link": "ib-00907",
+        "a": "s01-r01-t01-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00912": [
+      {
+        "link": "ib-00912",
+        "a": "s01-r01-t02-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00913": [
+      {
+        "link": "ib-00913",
+        "a": "s01-r01-t02-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00914": [
+      {
+        "link": "ib-00914",
+        "a": "s01-r01-t02-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00915": [
+      {
+        "link": "ib-00915",
+        "a": "s01-r01-t02-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00920": [
+      {
+        "link": "ib-00920",
+        "a": "s01-r01-t03-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00921": [
+      {
+        "link": "ib-00921",
+        "a": "s01-r01-t03-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00922": [
+      {
+        "link": "ib-00922",
+        "a": "s01-r01-t03-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00923": [
+      {
+        "link": "ib-00923",
+        "a": "s01-r01-t03-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00928": [
+      {
+        "link": "ib-00928",
+        "a": "s01-r01-t04-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00929": [
+      {
+        "link": "ib-00929",
+        "a": "s01-r01-t04-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00930": [
+      {
+        "link": "ib-00930",
+        "a": "s01-r01-t04-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00931": [
+      {
+        "link": "ib-00931",
+        "a": "s01-r01-t04-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00936": [
+      {
+        "link": "ib-00936",
+        "a": "s01-r01-t05-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00937": [
+      {
+        "link": "ib-00937",
+        "a": "s01-r01-t05-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00938": [
+      {
+        "link": "ib-00938",
+        "a": "s01-r01-t05-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00939": [
+      {
+        "link": "ib-00939",
+        "a": "s01-r01-t05-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00944": [
+      {
+        "link": "ib-00944",
+        "a": "s01-r01-t06-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00945": [
+      {
+        "link": "ib-00945",
+        "a": "s01-r01-t06-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00946": [
+      {
+        "link": "ib-00946",
+        "a": "s01-r01-t06-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00947": [
+      {
+        "link": "ib-00947",
+        "a": "s01-r01-t06-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00952": [
+      {
+        "link": "ib-00952",
+        "a": "s01-r01-t07-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00953": [
+      {
+        "link": "ib-00953",
+        "a": "s01-r01-t07-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00954": [
+      {
+        "link": "ib-00954",
+        "a": "s01-r01-t07-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00955": [
+      {
+        "link": "ib-00955",
+        "a": "s01-r01-t07-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00960": [
+      {
+        "link": "ib-00960",
+        "a": "s01-r01-t08-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00961": [
+      {
+        "link": "ib-00961",
+        "a": "s01-r01-t08-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00962": [
+      {
+        "link": "ib-00962",
+        "a": "s01-r01-t08-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00963": [
+      {
+        "link": "ib-00963",
+        "a": "s01-r01-t08-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00968": [
+      {
+        "link": "ib-00968",
+        "a": "s01-r01-t09-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00969": [
+      {
+        "link": "ib-00969",
+        "a": "s01-r01-t09-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00970": [
+      {
+        "link": "ib-00970",
+        "a": "s01-r01-t09-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00971": [
+      {
+        "link": "ib-00971",
+        "a": "s01-r01-t09-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00976": [
+      {
+        "link": "ib-00976",
+        "a": "s01-r01-t10-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00977": [
+      {
+        "link": "ib-00977",
+        "a": "s01-r01-t10-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00978": [
+      {
+        "link": "ib-00978",
+        "a": "s01-r01-t10-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00979": [
+      {
+        "link": "ib-00979",
+        "a": "s01-r01-t10-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00984": [
+      {
+        "link": "ib-00984",
+        "a": "s01-r01-t11-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00985": [
+      {
+        "link": "ib-00985",
+        "a": "s01-r01-t11-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00986": [
+      {
+        "link": "ib-00986",
+        "a": "s01-r01-t11-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00987": [
+      {
+        "link": "ib-00987",
+        "a": "s01-r01-t11-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00992": [
+      {
+        "link": "ib-00992",
+        "a": "s01-r01-t12-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00993": [
+      {
+        "link": "ib-00993",
+        "a": "s01-r01-t12-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00994": [
+      {
+        "link": "ib-00994",
+        "a": "s01-r01-t12-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-00995": [
+      {
+        "link": "ib-00995",
+        "a": "s01-r01-t12-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01000": [
+      {
+        "link": "ib-01000",
+        "a": "s01-r01-t13-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01001": [
+      {
+        "link": "ib-01001",
+        "a": "s01-r01-t13-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01002": [
+      {
+        "link": "ib-01002",
+        "a": "s01-r01-t13-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01003": [
+      {
+        "link": "ib-01003",
+        "a": "s01-r01-t13-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01008": [
+      {
+        "link": "ib-01008",
+        "a": "s01-r01-t14-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01009": [
+      {
+        "link": "ib-01009",
+        "a": "s01-r01-t14-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01010": [
+      {
+        "link": "ib-01010",
+        "a": "s01-r01-t14-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01011": [
+      {
+        "link": "ib-01011",
+        "a": "s01-r01-t14-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01016": [
+      {
+        "link": "ib-01016",
+        "a": "s01-r01-t15-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01017": [
+      {
+        "link": "ib-01017",
+        "a": "s01-r01-t15-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01018": [
+      {
+        "link": "ib-01018",
+        "a": "s01-r01-t15-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01019": [
+      {
+        "link": "ib-01019",
+        "a": "s01-r01-t15-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01024": [
+      {
+        "link": "ib-01024",
+        "a": "s01-r01-t16-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01025": [
+      {
+        "link": "ib-01025",
+        "a": "s01-r01-t16-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01026": [
+      {
+        "link": "ib-01026",
+        "a": "s01-r01-t16-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01027": [
+      {
+        "link": "ib-01027",
+        "a": "s01-r01-t16-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01032": [
+      {
+        "link": "ib-01032",
+        "a": "s01-r01-t17-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01033": [
+      {
+        "link": "ib-01033",
+        "a": "s01-r01-t17-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01034": [
+      {
+        "link": "ib-01034",
+        "a": "s01-r01-t17-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01035": [
+      {
+        "link": "ib-01035",
+        "a": "s01-r01-t17-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01040": [
+      {
+        "link": "ib-01040",
+        "a": "s01-r01-t18-host",
+        "b": "s01-ib-r1-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01041": [
+      {
+        "link": "ib-01041",
+        "a": "s01-r01-t18-host",
+        "b": "s01-ib-r2-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01042": [
+      {
+        "link": "ib-01042",
+        "a": "s01-r01-t18-host",
+        "b": "s01-ib-r3-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "ib-01043": [
+      {
+        "link": "ib-01043",
+        "a": "s01-r01-t18-host",
+        "b": "s01-ib-r4-leaf-1",
+        "rate_gbps": 800
+      }
+    ],
+    "oob-2x1g-s01-r01-t01": [
+      {
+        "link": "oob-00910",
+        "a": "s01-r01-t01-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00911",
+        "a": "s01-r01-t01-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t02": [
+      {
+        "link": "oob-00918",
+        "a": "s01-r01-t02-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00919",
+        "a": "s01-r01-t02-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t03": [
+      {
+        "link": "oob-00926",
+        "a": "s01-r01-t03-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00927",
+        "a": "s01-r01-t03-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t04": [
+      {
+        "link": "oob-00934",
+        "a": "s01-r01-t04-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00935",
+        "a": "s01-r01-t04-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t05": [
+      {
+        "link": "oob-00942",
+        "a": "s01-r01-t05-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00943",
+        "a": "s01-r01-t05-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t06": [
+      {
+        "link": "oob-00950",
+        "a": "s01-r01-t06-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00951",
+        "a": "s01-r01-t06-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t07": [
+      {
+        "link": "oob-00958",
+        "a": "s01-r01-t07-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00959",
+        "a": "s01-r01-t07-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t08": [
+      {
+        "link": "oob-00966",
+        "a": "s01-r01-t08-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00967",
+        "a": "s01-r01-t08-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t09": [
+      {
+        "link": "oob-00974",
+        "a": "s01-r01-t09-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00975",
+        "a": "s01-r01-t09-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t10": [
+      {
+        "link": "oob-00982",
+        "a": "s01-r01-t10-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00983",
+        "a": "s01-r01-t10-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t11": [
+      {
+        "link": "oob-00990",
+        "a": "s01-r01-t11-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00991",
+        "a": "s01-r01-t11-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t12": [
+      {
+        "link": "oob-00998",
+        "a": "s01-r01-t12-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-00999",
+        "a": "s01-r01-t12-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t13": [
+      {
+        "link": "oob-01006",
+        "a": "s01-r01-t13-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01007",
+        "a": "s01-r01-t13-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t14": [
+      {
+        "link": "oob-01014",
+        "a": "s01-r01-t14-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01015",
+        "a": "s01-r01-t14-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t15": [
+      {
+        "link": "oob-01022",
+        "a": "s01-r01-t15-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01023",
+        "a": "s01-r01-t15-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t16": [
+      {
+        "link": "oob-01030",
+        "a": "s01-r01-t16-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01031",
+        "a": "s01-r01-t16-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t17": [
+      {
+        "link": "oob-01038",
+        "a": "s01-r01-t17-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01039",
+        "a": "s01-r01-t17-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ],
+    "oob-2x1g-s01-r01-t18": [
+      {
+        "link": "oob-01046",
+        "a": "s01-r01-t18-host-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      },
+      {
+        "link": "oob-01047",
+        "a": "s01-r01-t18-bf3-bmc",
+        "b": "s01-r01-oob1",
+        "rate_gbps": 1
+      }
+    ]
+  },
+  "stack_resources": {
+    "vms": 80,
+    "devices": 18,
+    "networks": 126
+  },
+  "retained_device_bindings": {
+    "s01-ib-r1-leaf-1": [],
+    "s01-ib-r2-leaf-1": [],
+    "s01-ib-r3-leaf-1": [],
+    "s01-ib-r4-leaf-1": [],
+    "s01-inband-leaf-1": [],
+    "s01-r01-oob1": [],
+    "s01-r01-oob2": [],
+    "s01-r01-t01-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t01-bf3-bmc": [],
+    "s01-r01-t01-host": [
+      "bf3"
+    ],
+    "s01-r01-t01-host-bmc": [],
+    "s01-r01-t02-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t02-bf3-bmc": [],
+    "s01-r01-t02-host": [
+      "bf3"
+    ],
+    "s01-r01-t02-host-bmc": [],
+    "s01-r01-t03-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t03-bf3-bmc": [],
+    "s01-r01-t03-host": [
+      "bf3"
+    ],
+    "s01-r01-t03-host-bmc": [],
+    "s01-r01-t04-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t04-bf3-bmc": [],
+    "s01-r01-t04-host": [
+      "bf3"
+    ],
+    "s01-r01-t04-host-bmc": [],
+    "s01-r01-t05-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t05-bf3-bmc": [],
+    "s01-r01-t05-host": [
+      "bf3"
+    ],
+    "s01-r01-t05-host-bmc": [],
+    "s01-r01-t06-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t06-bf3-bmc": [],
+    "s01-r01-t06-host": [
+      "bf3"
+    ],
+    "s01-r01-t06-host-bmc": [],
+    "s01-r01-t07-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t07-bf3-bmc": [],
+    "s01-r01-t07-host": [
+      "bf3"
+    ],
+    "s01-r01-t07-host-bmc": [],
+    "s01-r01-t08-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t08-bf3-bmc": [],
+    "s01-r01-t08-host": [
+      "bf3"
+    ],
+    "s01-r01-t08-host-bmc": [],
+    "s01-r01-t09-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t09-bf3-bmc": [],
+    "s01-r01-t09-host": [
+      "bf3"
+    ],
+    "s01-r01-t09-host-bmc": [],
+    "s01-r01-t10-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t10-bf3-bmc": [],
+    "s01-r01-t10-host": [
+      "bf3"
+    ],
+    "s01-r01-t10-host-bmc": [],
+    "s01-r01-t11-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t11-bf3-bmc": [],
+    "s01-r01-t11-host": [
+      "bf3"
+    ],
+    "s01-r01-t11-host-bmc": [],
+    "s01-r01-t12-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t12-bf3-bmc": [],
+    "s01-r01-t12-host": [
+      "bf3"
+    ],
+    "s01-r01-t12-host-bmc": [],
+    "s01-r01-t13-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t13-bf3-bmc": [],
+    "s01-r01-t13-host": [
+      "bf3"
+    ],
+    "s01-r01-t13-host-bmc": [],
+    "s01-r01-t14-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t14-bf3-bmc": [],
+    "s01-r01-t14-host": [
+      "bf3"
+    ],
+    "s01-r01-t14-host-bmc": [],
+    "s01-r01-t15-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t15-bf3-bmc": [],
+    "s01-r01-t15-host": [
+      "bf3"
+    ],
+    "s01-r01-t15-host-bmc": [],
+    "s01-r01-t16-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t16-bf3-bmc": [],
+    "s01-r01-t16-host": [
+      "bf3"
+    ],
+    "s01-r01-t16-host-bmc": [],
+    "s01-r01-t17-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t17-bf3-bmc": [],
+    "s01-r01-t17-host": [
+      "bf3"
+    ],
+    "s01-r01-t17-host-bmc": [],
+    "s01-r01-t18-bf3": [
+      "p0-m1",
+      "p1-s1"
+    ],
+    "s01-r01-t18-bf3-bmc": [],
+    "s01-r01-t18-host": [
+      "bf3"
+    ],
+    "s01-r01-t18-host-bmc": [],
+    "s01-storage-leaf-1": []
+  },
+  "bindings_projected_as_nics": {
+    "s01-ib-r1-leaf-1": [
+      "endpoint-073",
+      "endpoint-074",
+      "endpoint-075",
+      "endpoint-076",
+      "endpoint-077",
+      "endpoint-078",
+      "endpoint-079",
+      "endpoint-080",
+      "endpoint-081",
+      "endpoint-082",
+      "endpoint-083",
+      "endpoint-084",
+      "endpoint-085",
+      "endpoint-086",
+      "endpoint-087",
+      "endpoint-088",
+      "endpoint-089",
+      "endpoint-090"
+    ],
+    "s01-ib-r2-leaf-1": [
+      "endpoint-073",
+      "endpoint-074",
+      "endpoint-075",
+      "endpoint-076",
+      "endpoint-077",
+      "endpoint-078",
+      "endpoint-079",
+      "endpoint-080",
+      "endpoint-081",
+      "endpoint-082",
+      "endpoint-083",
+      "endpoint-084",
+      "endpoint-085",
+      "endpoint-086",
+      "endpoint-087",
+      "endpoint-088",
+      "endpoint-089",
+      "endpoint-090"
+    ],
+    "s01-ib-r3-leaf-1": [
+      "endpoint-073",
+      "endpoint-074",
+      "endpoint-075",
+      "endpoint-076",
+      "endpoint-077",
+      "endpoint-078",
+      "endpoint-079",
+      "endpoint-080",
+      "endpoint-081",
+      "endpoint-082",
+      "endpoint-083",
+      "endpoint-084",
+      "endpoint-085",
+      "endpoint-086",
+      "endpoint-087",
+      "endpoint-088",
+      "endpoint-089",
+      "endpoint-090"
+    ],
+    "s01-ib-r4-leaf-1": [
+      "endpoint-073",
+      "endpoint-074",
+      "endpoint-075",
+      "endpoint-076",
+      "endpoint-077",
+      "endpoint-078",
+      "endpoint-079",
+      "endpoint-080",
+      "endpoint-081",
+      "endpoint-082",
+      "endpoint-083",
+      "endpoint-084",
+      "endpoint-085",
+      "endpoint-086",
+      "endpoint-087",
+      "endpoint-088",
+      "endpoint-089",
+      "endpoint-090"
+    ],
+    "s01-inband-leaf-1": [
+      "endpoint-025",
+      "endpoint-026",
+      "endpoint-027",
+      "endpoint-028",
+      "endpoint-029",
+      "endpoint-030",
+      "endpoint-031",
+      "endpoint-032",
+      "endpoint-033",
+      "endpoint-034",
+      "endpoint-035",
+      "endpoint-036",
+      "endpoint-037",
+      "endpoint-038",
+      "endpoint-039",
+      "endpoint-040",
+      "endpoint-041",
+      "endpoint-042"
+    ],
+    "s01-r01-oob1": [
+      "access-003",
+      "access-004",
+      "access-005",
+      "access-006",
+      "access-007",
+      "access-008",
+      "access-009",
+      "access-010",
+      "access-011",
+      "access-012",
+      "access-013",
+      "access-014",
+      "access-015",
+      "access-016",
+      "access-017",
+      "access-018",
+      "access-019",
+      "access-020",
+      "access-021",
+      "access-022",
+      "access-023",
+      "access-024",
+      "access-025",
+      "access-026",
+      "access-027",
+      "access-028",
+      "access-029",
+      "access-030",
+      "access-031",
+      "access-032",
+      "access-033",
+      "access-034",
+      "access-035",
+      "access-036",
+      "access-037",
+      "access-038"
+    ],
+    "s01-r01-oob2": [],
+    "s01-r01-t01-bf3": [],
+    "s01-r01-t01-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t01-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t01-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t02-bf3": [],
+    "s01-r01-t02-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t02-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t02-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t03-bf3": [],
+    "s01-r01-t03-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t03-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t03-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t04-bf3": [],
+    "s01-r01-t04-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t04-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t04-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t05-bf3": [],
+    "s01-r01-t05-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t05-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t05-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t06-bf3": [],
+    "s01-r01-t06-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t06-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t06-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t07-bf3": [],
+    "s01-r01-t07-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t07-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t07-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t08-bf3": [],
+    "s01-r01-t08-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t08-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t08-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t09-bf3": [],
+    "s01-r01-t09-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t09-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t09-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t10-bf3": [],
+    "s01-r01-t10-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t10-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t10-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t11-bf3": [],
+    "s01-r01-t11-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t11-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t11-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t12-bf3": [],
+    "s01-r01-t12-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t12-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t12-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t13-bf3": [],
+    "s01-r01-t13-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t13-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t13-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t14-bf3": [],
+    "s01-r01-t14-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t14-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t14-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t15-bf3": [],
+    "s01-r01-t15-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t15-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t15-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t16-bf3": [],
+    "s01-r01-t16-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t16-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t16-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t17-bf3": [],
+    "s01-r01-t17-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t17-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t17-host-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t18-bf3": [],
+    "s01-r01-t18-bf3-bmc": [
+      "rj45"
+    ],
+    "s01-r01-t18-host": [
+      "hca1",
+      "hca2",
+      "hca3",
+      "hca4"
+    ],
+    "s01-r01-t18-host-bmc": [
+      "rj45"
+    ],
+    "s01-storage-leaf-1": [
+      "endpoint-025",
+      "endpoint-026",
+      "endpoint-027",
+      "endpoint-028",
+      "endpoint-029",
+      "endpoint-030",
+      "endpoint-031",
+      "endpoint-032",
+      "endpoint-033",
+      "endpoint-034",
+      "endpoint-035",
+      "endpoint-036",
+      "endpoint-037",
+      "endpoint-038",
+      "endpoint-039",
+      "endpoint-040",
+      "endpoint-041",
+      "endpoint-042"
+    ]
+  },
+  "checks": "passed"
+}

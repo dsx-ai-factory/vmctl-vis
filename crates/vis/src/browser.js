@@ -54,3 +54,16 @@ export function launcherConnection() {
     const endpoint = connection.get("backend") || (url.port === "8080" ? "http://127.0.0.1:8787" : url.origin);
     return JSON.stringify([endpoint, token]);
 }
+
+export function selectedStack() {
+    return new URL(window.location.href).searchParams.get("stack");
+}
+
+export function setSelectedStack(id) {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("stack", id);
+    else url.searchParams.delete("stack");
+    if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", url);
+    }
+}

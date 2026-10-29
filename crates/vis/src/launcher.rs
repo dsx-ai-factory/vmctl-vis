@@ -13,11 +13,11 @@ pub(super) struct Launcher {
     settings: bool,
     snapshot: Option<Snapshot>,
     poll: Option<Receiver<Reply>>,
-    pending: Option<Receiver<Reply>>,
+    pending: Option<(String, Receiver<Reply>)>,
     last_poll: f64,
     received_at: f64,
     error: String,
-    editor: Option<Result<Manifest, String>>,
+    editor: Option<Reply<(String, Manifest)>>,
 }
 impl Default for Launcher {
     fn default() -> Self {
@@ -84,10 +84,13 @@ impl Launcher {
     }
     pub(super) fn open_manifest(&mut self, ctx: &egui::Context, id: &str) {
         if self.pending.is_none() {
-            self.pending = Some(self.request(ctx, &format!("/stacks/{id}/manifest"), None));
+            self.pending = Some((
+                id.to_owned(),
+                self.request(ctx, &format!("/stacks/{id}/manifest"), None),
+            ));
         }
     }
-    pub(super) fn take_editor(&mut self) -> Option<Result<Manifest, String>> {
+    pub(super) fn take_editor(&mut self) -> Option<Reply<(String, Manifest)>> {
         self.editor.take()
     }
 
@@ -106,11 +109,13 @@ impl Launcher {
                 Err(error) => self.error = error,
             }
         }
-        if let Some(reply) = self.pending.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.pending = None;
-            self.editor = Some(
-                reply.and_then(|value| serde_json::from_value(value).map_err(|e| e.to_string())),
-            );
+        if let Some(reply) = self.pending.as_ref().and_then(|(_, rx)| rx.try_recv().ok()) {
+            let (id, _) = self.pending.take().unwrap();
+            self.editor = Some(reply.and_then(|value| {
+                serde_json::from_value(value)
+                    .map(|manifest| (id, manifest))
+                    .map_err(|e| e.to_string())
+            }));
             self.last_poll = -100.;
         }
         if self.connected && self.poll.is_none() && time - self.last_poll >= 1.0 {

@@ -158,7 +158,7 @@ impl App {
         }
     }
 
-    fn open_remote_manifest(&mut self, manifest: vmctl_viz_api::Manifest) {
+    fn open_remote_manifest(&mut self, _id: String, manifest: vmctl_viz_api::Manifest) {
         let result = schema::from_yaml(&manifest.yaml).map(|config| {
             let path = PathBuf::from(&manifest.path);
             let mut doc = Document::new(
@@ -194,6 +194,8 @@ impl App {
                 .with_extension("svg")
                 .display()
                 .to_string();
+            #[cfg(target_arch = "wasm32")]
+            self.browser_live_stack_opened(&_id);
         });
         self.report(result, "Connected.");
     }
@@ -478,7 +480,7 @@ impl eframe::App for App {
         self.launcher.tick(ui.ctx());
         if let Some(manifest) = self.launcher.take_editor() {
             match manifest {
-                Ok(manifest) => self.open_remote_manifest(manifest),
+                Ok((id, manifest)) => self.open_remote_manifest(id, manifest),
                 Err(error) => self.report(Err(anyhow::anyhow!(error)), ""),
             }
         }

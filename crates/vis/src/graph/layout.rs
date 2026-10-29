@@ -123,7 +123,7 @@ pub(super) fn upstream_nodes(
 }
 
 fn constrain_tiers(
-    index: &TopologyIndex<'_>,
+    egress: &BTreeSet<String>,
     upstream: &BTreeSet<String>,
     positions: &mut BTreeMap<String, Pos2>,
 ) {
@@ -138,13 +138,63 @@ fn constrain_tiers(
     }
     let floor = positions
         .iter()
-        .filter(|(id, _)| index.nodes[id.as_str()].kind != NodeKind::Egress)
+        .filter(|(id, _)| !egress.contains(*id))
         .map(|(_, p)| p.y + ROW + 28.0)
         .fold(0.0, f32::max);
     for (id, p) in positions.iter_mut() {
-        if index.nodes[id.as_str()].kind == NodeKind::Egress {
+        if egress.contains(id) {
             p.y = p.y.max(floor);
         }
+    }
+}
+
+/// Topology-only constraints needed when every overview card is already placed.
+/// The graph retains this beside its immutable topology and NIC-count snapshot.
+pub(super) struct OverviewConstraints {
+    valid: BTreeSet<String>,
+    expected_positions: usize,
+    upstream: BTreeSet<String>,
+    egress: BTreeSet<String>,
+    top_order: Vec<String>,
+    rack_order: Vec<String>,
+}
+
+impl OverviewConstraints {
+    fn out_of_order(&self, positions: &BTreeMap<String, Pos2>) -> bool {
+        [(true, &self.top_order), (false, &self.rack_order)]
+            .into_iter()
+            .any(|(top, order)| {
+                order.windows(2).any(|pair| {
+                    positions
+                        .get(&pair[0])
+                        .zip(positions.get(&pair[1]))
+                        .is_some_and(|(a, b)| {
+                            if top {
+                                a.x >= b.x
+                            } else {
+                                a.y > b.y || (a.y == b.y && a.x >= b.x)
+                            }
+                        })
+                })
+            })
+    }
+
+    fn constrain(&self, positions: &mut BTreeMap<String, Pos2>) {
+        constrain_tiers(&self.egress, &self.upstream, positions);
+    }
+
+    /// Leave incomplete or reordered layouts untouched for the full placement
+    /// path. In particular, do not clamp before that path checks leader order.
+    pub(super) fn sync_existing(&self, positions: &mut BTreeMap<String, Pos2>) -> bool {
+        profiling::scope!("layout.sync_overview.cached_constraints");
+        if positions.len() != self.expected_positions
+            || positions.keys().any(|id| !self.valid.contains(id))
+            || self.out_of_order(positions)
+        {
+            return false;
+        }
+        self.constrain(positions);
+        true
     }
 }
 
@@ -520,78 +570,91 @@ pub(super) fn sync_overview(
     counts: &BTreeMap<String, usize>,
     positions: &mut BTreeMap<String, Pos2>,
     group_columns: usize,
-) {
+) -> OverviewConstraints {
     profiling::scope!("layout.sync_overview");
-    let index = TopologyIndex::new(t);
-    let presidents = presidents(t, counts);
-    let leaders: BTreeSet<_> = presidents.values().cloned().collect();
-    let upstream = upstream_nodes(t, &presidents);
-    positions.retain(|id, _| index.nodes.contains_key(id.as_str()) && !presidents.contains_key(id));
-    let groups = resource_groups(t, &index, counts, &presidents);
-    let mut owned_groups = BTreeMap::<Option<&str>, Vec<&ResourceGroup<'_>>>::new();
-    let mut owner_groups = BTreeMap::new();
-    for group in &groups {
-        owned_groups.entry(group.owner).or_default().push(group);
-        if let Some(owner) = group.owner
-            && group.ids.contains(owner)
-        {
-            owner_groups.insert(owner, group);
-        }
-    }
-    let machines = machine_order(t, counts);
-    let order: Vec<_> = machines
-        .iter()
-        .filter(|n| leaders.contains(&n.id) && owner_groups.contains_key(n.id.as_str()))
-        .map(|n| n.id.as_str())
-        .collect();
-    let hub_order: Vec<_> = order
-        .iter()
-        .flat_map(|owner| {
-            let group = owner_groups[owner];
-            let mut hubs: Vec<_> = group
-                .ids
-                .iter()
-                .copied()
-                .filter(|id| leaders.contains(*id))
-                .collect();
-            hubs.sort_by_key(|id| (std::cmp::Reverse(counts[*id]), *id));
-            hubs
-        })
-        .collect();
-    let top_order: Vec<_> = machines
-        .iter()
-        .filter(|n| upstream.contains(&n.id))
-        .map(|n| n.id.as_str())
-        .collect();
-    let rack_order: Vec<_> = hub_order
-        .into_iter()
-        .filter(|id| !upstream.contains(*id))
-        .collect();
-    if [(true, &top_order), (false, &rack_order)]
-        .into_iter()
-        .any(|(top, order)| {
-            order.windows(2).any(|pair| {
-                positions
-                    .get(pair[0])
-                    .zip(positions.get(pair[1]))
-                    .is_some_and(|(a, b)| {
-                        if top {
-                            a.x >= b.x
-                        } else {
-                            a.y > b.y || (a.y == b.y && a.x >= b.x)
-                        }
-                    })
-            })
-        })
+    let (index, presidents, upstream, groups);
+    let leaders: BTreeSet<String>;
+    let mut owned_groups;
+    let (order, top_order, rack_order): (Vec<_>, Vec<_>, Vec<_>);
     {
-        // Preserve row-major NIC priority within each tier without pulling
-        // a rack member away from its power/device component.
-        positions.clear();
+        profiling::scope!("layout.sync_overview.prelude");
+        index = TopologyIndex::new(t);
+        presidents = self::presidents(t, counts);
+        leaders = presidents.values().cloned().collect();
+        upstream = upstream_nodes(t, &presidents);
+        groups = resource_groups(t, &index, counts, &presidents);
+        owned_groups = BTreeMap::<Option<&str>, Vec<&ResourceGroup<'_>>>::new();
+        let mut owner_groups = BTreeMap::new();
+        for group in &groups {
+            owned_groups.entry(group.owner).or_default().push(group);
+            if let Some(owner) = group.owner
+                && group.ids.contains(owner)
+            {
+                owner_groups.insert(owner, group);
+            }
+        }
+        let machines = machine_order(t, counts);
+        order = machines
+            .iter()
+            .filter(|n| leaders.contains(&n.id) && owner_groups.contains_key(n.id.as_str()))
+            .map(|n| n.id.as_str())
+            .collect();
+        let hub_order: Vec<_> = order
+            .iter()
+            .flat_map(|owner| {
+                let group = owner_groups[owner];
+                let mut hubs: Vec<_> = group
+                    .ids
+                    .iter()
+                    .copied()
+                    .filter(|id| leaders.contains(*id))
+                    .collect();
+                hubs.sort_by_key(|id| (std::cmp::Reverse(counts[*id]), *id));
+                hubs
+            })
+            .collect();
+        top_order = machines
+            .iter()
+            .filter(|n| upstream.contains(&n.id))
+            .map(|n| n.id.as_str())
+            .collect();
+        rack_order = hub_order
+            .into_iter()
+            .filter(|id| !upstream.contains(*id))
+            .collect();
     }
-    constrain_tiers(&index, &upstream, positions);
-    if positions.len() == t.nodes.len() - presidents.len() {
-        return;
+    let constraints = OverviewConstraints {
+        valid: index
+            .nodes
+            .keys()
+            .filter(|id| !presidents.contains_key(**id))
+            .map(|id| (*id).to_owned())
+            .collect(),
+        expected_positions: t.nodes.len() - presidents.len(),
+        upstream: upstream.clone(),
+        egress: index
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.kind == NodeKind::Egress)
+            .map(|(id, _)| (*id).to_owned())
+            .collect(),
+        top_order: top_order.iter().map(|id| (*id).to_owned()).collect(),
+        rack_order: rack_order.into_iter().map(str::to_owned).collect(),
+    };
+    {
+        profiling::scope!("layout.sync_overview.constraints");
+        positions.retain(|id, _| constraints.valid.contains(id));
+        if constraints.out_of_order(positions) {
+            // Preserve row-major NIC priority within each tier without pulling
+            // a rack member away from its power/device component.
+            positions.clear();
+        }
+        constraints.constrain(positions);
     }
+    if positions.len() == constraints.expected_positions {
+        return constraints;
+    }
+    profiling::scope!("layout.sync_overview.placement");
     let mut blocks = Vec::new();
     for owner in order.iter().copied().map(Some).chain(std::iter::once(None)) {
         blocks.extend(
@@ -719,7 +782,8 @@ pub(super) fn sync_overview(
         positions.insert(id, p);
         occupied.insert(card(p).expand(24.0));
     }
-    constrain_tiers(&index, &upstream, positions);
+    constraints.constrain(positions);
+    constraints
 }
 
 pub(super) fn sync_focus(
@@ -1812,6 +1876,142 @@ mod interaction_probe {
 #[cfg(test)]
 mod performance_tests {
     use super::*;
+
+    fn constraint_cases(
+        topology: &Topology,
+        positions: &BTreeMap<String, Pos2>,
+        constraints: &OverviewConstraints,
+    ) -> Vec<(String, BTreeMap<String, Pos2>)> {
+        let mut cases = Vec::new();
+        for id in positions.keys().step_by((positions.len() / 12).max(1)) {
+            let mut moved = positions.clone();
+            *moved.get_mut(id).unwrap() += vec2(17.375, 13.5);
+            cases.push((format!("card:{id}"), moved));
+        }
+        let groups = rack_memberships(topology);
+        for (index, group) in groups
+            .iter()
+            .filter(|group| group.len() > 1)
+            .enumerate()
+            .step_by((groups.len() / 4).max(1))
+        {
+            let mut moved = positions.clone();
+            for id in group {
+                if let Some(p) = moved.get_mut(id) {
+                    *p += vec2(-21.625, 11.25);
+                }
+            }
+            cases.push((format!("group:{index}"), moved));
+        }
+        for (label, ids, y) in [
+            ("upstream-clamp", &constraints.upstream, 77.25),
+            ("egress-floor", &constraints.egress, -31.75),
+        ] {
+            let mut moved = positions.clone();
+            for id in ids {
+                if let Some(p) = moved.get_mut(id) {
+                    p.y = y;
+                }
+            }
+            cases.push((label.into(), moved));
+        }
+        for (label, order) in [
+            ("top-order", &constraints.top_order),
+            ("rack-order", &constraints.rack_order),
+        ] {
+            if let [first, second, ..] = order.as_slice() {
+                let mut moved = positions.clone();
+                moved.insert(second.clone(), moved[first]);
+                cases.push((label.into(), moved));
+            }
+        }
+        // Clamping can collapse distinct negative rows. The full algorithm
+        // checks ordering before clamping, so the fast path must do the same.
+        let mut moved = positions.clone();
+        for (index, id) in constraints.rack_order.iter().enumerate() {
+            moved.insert(
+                id.clone(),
+                pos2(
+                    -(index as f32),
+                    index as f32 - constraints.rack_order.len() as f32,
+                ),
+            );
+        }
+        cases.push(("negative-ordered-leaders".into(), moved));
+        if let Some(first) = positions.keys().next() {
+            let mut missing = positions.clone();
+            missing.remove(first);
+            cases.push(("missing-card".into(), missing.clone()));
+            missing.insert("stale-card".into(), pos2(5.0, -100.0));
+            cases.push(("replaced-card".into(), missing));
+        }
+        let mut stale = positions.clone();
+        stale.insert("stale-card".into(), pos2(5.0, -100.0));
+        cases.push(("stale-card".into(), stale));
+        cases
+    }
+
+    fn compare_constraint_paths(topology: &Topology) -> serde_json::Value {
+        use std::time::Instant;
+        let counts = topology.nic_counts();
+        let mut positions = BTreeMap::new();
+        let constraints = sync_overview(topology, &counts, &mut positions, 3);
+        let mut results = Vec::new();
+        let mut fast_paths = 0;
+        let mut fallbacks = 0;
+        for (case, initial) in constraint_cases(topology, &positions, &constraints) {
+            let mut expected = initial.clone();
+            let started = Instant::now();
+            sync_overview(topology, &counts, &mut expected, 3);
+            let full_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let mut actual = initial.clone();
+            let started = Instant::now();
+            let fast_path = constraints.sync_existing(&mut actual);
+            if fast_path {
+                fast_paths += 1;
+            } else {
+                fallbacks += 1;
+                assert_eq!(actual, initial, "fallback must not mutate {case}");
+                sync_overview(topology, &counts, &mut actual, 3);
+            }
+            let cached_ms = started.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(actual, expected, "{case}");
+            results.push(serde_json::json!({
+                "case":case,"fast_path":fast_path,"full_ms":full_ms,"cached_ms":cached_ms,
+            }));
+        }
+        assert!(fast_paths > 0);
+        assert!(fallbacks >= 3);
+        serde_json::json!({"nodes":topology.nodes.len(),"edges":topology.edges.len(),"cases":results})
+    }
+
+    #[test]
+    fn cached_overview_constraints_match_full_sync_for_drags_and_fallbacks() {
+        for (name, yaml) in [
+            (
+                "grid-groups.yaml",
+                include_bytes!("../../../../tests/fixtures/grid-groups.yaml").as_slice(),
+            ),
+            (
+                "large-topology.yaml",
+                include_bytes!("../../../../tests/fixtures/large-topology.yaml").as_slice(),
+            ),
+        ] {
+            let doc = vmctl_viz_core::Document::from_upload(name, yaml).unwrap();
+            compare_constraint_paths(&vmctl_viz_core::manifest::topology(&doc));
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn profile_stack_drag_constraints() {
+        let path = std::env::var("VMCTL_VIZ_PROFILE_STACK").expect("VMCTL_VIZ_PROFILE_STACK");
+        let doc = vmctl_viz_core::Document::load(std::path::Path::new(&path)).unwrap();
+        println!(
+            "{}",
+            compare_constraint_paths(&vmctl_viz_core::manifest::topology(&doc))
+        );
+    }
 
     #[test]
     fn egress_resources_share_the_floor_after_all_other_resource_kinds() {

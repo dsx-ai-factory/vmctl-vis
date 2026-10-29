@@ -129,6 +129,9 @@ pub(super) fn short_kind(k: NodeKind) -> &'static str {
     }
 }
 pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {
+    use egui::{Shape, epaint::RectShape};
+    use std::iter::once;
+
     let colors = Palette::for_theme(p.ctx().theme());
     let fill = if active {
         tint(colors.panel, c, 0.08)
@@ -139,13 +142,22 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
         if active { 2.3 } else { 1.2 },
         c.gamma_multiply(if active { 1.0 } else { 0.85 }),
     );
-    let poly = |points: Vec<Pos2>| {
-        p.add(egui::Shape::convex_polygon(points, fill, stroke));
+    let rect = |bounds, radius, fill| {
+        Shape::from(RectShape::new(
+            bounds,
+            radius,
+            fill,
+            stroke,
+            StrokeKind::Inside,
+        ))
     };
+    let poly = |points| Shape::convex_polygon(points, fill, stroke);
+    // Keep the original primitive order while acquiring egui's graphics state
+    // once per card. Arrays and iterators avoid an extra allocation per card.
     match k {
         NodeKind::Network | NodeKind::ExternalNetwork => {
             let d = 20.0 * z;
-            poly(vec![
+            let body = poly(vec![
                 r.left_center(),
                 r.left_top() + vec2(d, 0.0),
                 r.right_top() - vec2(d, 0.0),
@@ -153,153 +165,174 @@ pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, act
                 r.right_bottom() - vec2(d, 0.0),
                 r.left_bottom() + vec2(d, 0.0),
             ]);
-            if k == NodeKind::ExternalNetwork {
-                p.line_segment(
-                    [
-                        r.left_center() + vec2(7.0 * z, 0.0),
-                        r.left_top() + vec2(24.0 * z, 7.0 * z),
-                    ],
-                    stroke,
-                );
-                p.line_segment(
-                    [
-                        r.right_top() + vec2(-24.0 * z, 7.0 * z),
-                        r.right_center() - vec2(7.0 * z, 0.0),
-                    ],
-                    stroke,
-                );
-            }
-            for i in 0..4 {
+            let external = (k == NodeKind::ExternalNetwork).then(|| {
+                [
+                    Shape::line_segment(
+                        [
+                            r.left_center() + vec2(7.0 * z, 0.0),
+                            r.left_top() + vec2(24.0 * z, 7.0 * z),
+                        ],
+                        stroke,
+                    ),
+                    Shape::line_segment(
+                        [
+                            r.right_top() + vec2(-24.0 * z, 7.0 * z),
+                            r.right_center() - vec2(7.0 * z, 0.0),
+                        ],
+                        stroke,
+                    ),
+                ]
+            });
+            let ports = (0..4).map(|i| {
                 let q = r.center_top() + vec2((i as f32 - 1.5) * 13.0, 16.0) * z;
-                p.rect_filled(Rect::from_center_size(q, vec2(7.0, 5.0) * z), 1.0, c);
-            }
+                Shape::rect_filled(Rect::from_center_size(q, vec2(7.0, 5.0) * z), 1.0, c)
+            });
+            p.extend(
+                once(body)
+                    .chain(external.into_iter().flatten())
+                    .chain(ports),
+            );
         }
         NodeKind::Device => {
             let inner = r.shrink2(vec2(9.0, 0.0) * z);
-            p.rect(inner, 3.0, fill, stroke, StrokeKind::Inside);
-            for i in 0..5 {
+            let pins = (0..5).flat_map(|i| {
                 let y = r.top() + 14.0 * z + i as f32 * (r.height() - 28.0 * z) / 4.0;
-                for (x, dx) in [(r.left(), 9.0), (r.right(), -9.0)] {
-                    p.line_segment([pos2(x, y), pos2(x + dx * z, y)], stroke);
-                }
-            }
-            p.rect(
+                [(r.left(), 9.0), (r.right(), -9.0)]
+                    .map(|(x, dx)| Shape::line_segment([pos2(x, y), pos2(x + dx * z, y)], stroke))
+            });
+            p.extend(once(rect(inner, 3.0, fill)).chain(pins).chain(once(rect(
                 Rect::from_center_size(r.center_top() + vec2(0.0, 17.0) * z, vec2(14.0, 12.0) * z),
                 1.0,
                 Color32::TRANSPARENT,
-                stroke,
-                StrokeKind::Inside,
-            );
+            ))));
         }
         NodeKind::Volume => {
             let body = Rect::from_min_max(
                 r.left_top() + vec2(0.0, 12.0) * z,
                 r.right_bottom() - vec2(0.0, 12.0) * z,
             );
-            p.add(egui::Shape::ellipse_filled(
-                r.center_bottom() - vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                fill,
-            ));
-            p.add(egui::Shape::ellipse_stroke(
-                r.center_bottom() - vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                stroke,
-            ));
-            // Cover the rear half of the base with the opaque body.
-            p.rect_filled(body, 0.0, fill);
-            p.line_segment([body.left_top(), body.left_bottom()], stroke);
-            p.line_segment([body.right_top(), body.right_bottom()], stroke);
-            p.add(egui::Shape::ellipse_filled(
-                r.center_top() + vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                tint(fill, c, 0.08),
-            ));
-            p.add(egui::Shape::ellipse_stroke(
-                r.center_top() + vec2(0.0, 12.0) * z,
-                vec2(r.width() / 2.0, 12.0 * z),
-                stroke,
-            ));
+            p.extend([
+                Shape::ellipse_filled(
+                    r.center_bottom() - vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    fill,
+                ),
+                Shape::ellipse_stroke(
+                    r.center_bottom() - vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    stroke,
+                ),
+                // Cover the rear half of the base with the opaque body.
+                Shape::rect_filled(body, 0.0, fill),
+                Shape::line_segment([body.left_top(), body.left_bottom()], stroke),
+                Shape::line_segment([body.right_top(), body.right_bottom()], stroke),
+                Shape::ellipse_filled(
+                    r.center_top() + vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    tint(fill, c, 0.08),
+                ),
+                Shape::ellipse_stroke(
+                    r.center_top() + vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    stroke,
+                ),
+            ]);
         }
         NodeKind::Egress => {
             let body = r.shrink2(vec2(4.0, 8.0) * z);
-            p.rect(
-                body,
-                egui::CornerRadius::same((28.0 * z).min(255.0) as u8),
-                fill,
-                stroke,
-                StrokeKind::Inside,
-            );
             let a = r.center_top() + vec2(0.0, 15.0) * z;
-            p.arrow(a + vec2(-15.0, 0.0) * z, vec2(30.0, 0.0) * z, stroke);
+            // Match Painter::arrow's geometry and ordering exactly.
+            let origin = a + vec2(-15.0, 0.0) * z;
+            let direction = vec2(30.0, 0.0) * z;
+            let rotation = egui::emath::Rot2::from_angle(std::f32::consts::TAU / 10.0);
+            let tip_length = direction.length() / 4.0;
+            let tip = origin + direction;
+            let direction = direction.normalized();
+            p.extend([
+                RectShape::new(
+                    body,
+                    egui::CornerRadius::same((28.0 * z).min(255.0) as u8),
+                    fill,
+                    stroke,
+                    StrokeKind::Inside,
+                )
+                .into(),
+                Shape::line_segment([origin, tip], stroke),
+                Shape::line_segment([tip, tip - tip_length * (rotation * direction)], stroke),
+                Shape::line_segment(
+                    [tip, tip - tip_length * (rotation.inverse() * direction)],
+                    stroke,
+                ),
+            ]);
         }
         NodeKind::Interface => {
             let d = 15.0 * z;
-            poly(vec![
+            let body = poly(vec![
                 r.left_top(),
                 r.right_top() - vec2(d, 0.0),
                 r.right_center(),
                 r.right_bottom() - vec2(d, 0.0),
                 r.left_bottom(),
             ]);
-            p.line_segment(
+            let bar = Shape::line_segment(
                 [
                     r.center_top() + vec2(-17.0, 17.0) * z,
                     r.center_top() + vec2(17.0, 17.0) * z,
                 ],
                 stroke,
             );
-            for x in [-10.0, 0.0, 10.0] {
-                p.line_segment(
+            let pins = [-10.0, 0.0, 10.0].map(|x| {
+                Shape::line_segment(
                     [
                         r.center_top() + vec2(x, 11.0) * z,
                         r.center_top() + vec2(x, 21.0) * z,
                     ],
                     stroke,
-                );
-            }
+                )
+            });
+            p.extend([body, bar].into_iter().chain(pins));
         }
         NodeKind::Image => {
-            p.rect(
-                r.translate(vec2(5.0, -5.0) * z),
-                2.0,
-                fill,
-                stroke,
-                StrokeKind::Inside,
-            );
-            p.rect(r, 2.0, fill, stroke, StrokeKind::Inside);
-            p.line_segment(
-                [
-                    r.center_top() + vec2(-18.0, 17.0) * z,
-                    r.center_top() + vec2(18.0, 17.0) * z,
-                ],
-                stroke,
-            );
+            p.extend([
+                rect(r.translate(vec2(5.0, -5.0) * z), 2.0, fill),
+                rect(r, 2.0, fill),
+                Shape::line_segment(
+                    [
+                        r.center_top() + vec2(-18.0, 17.0) * z,
+                        r.center_top() + vec2(18.0, 17.0) * z,
+                    ],
+                    stroke,
+                ),
+            ]);
         }
         _ => {
-            p.rect(r, 5.0, fill, stroke, StrokeKind::Inside);
             let top = r.center_top() + vec2(0.0, 17.0) * z;
             if k == NodeKind::Missing {
-                p.text(
-                    top,
-                    Align2::CENTER_CENTER,
-                    "!",
-                    FontId::monospace(17.0 * z),
-                    c,
-                );
+                let text = p.fonts_mut(|fonts| {
+                    Shape::text(
+                        fonts,
+                        top,
+                        Align2::CENTER_CENTER,
+                        "!",
+                        FontId::monospace(17.0 * z),
+                        c,
+                    )
+                });
+                p.extend([rect(r, 5.0, fill), text]);
             } else {
-                p.rect(
-                    Rect::from_center_size(top, vec2(45.0, 12.0) * z),
-                    2.0,
-                    Color32::TRANSPARENT,
-                    stroke,
-                    StrokeKind::Inside,
-                );
-                p.circle_filled(top + vec2(15.0, 0.0) * z, 2.0 * z, c);
-                p.line_segment(
-                    [top - vec2(16.0, 0.0) * z, top + vec2(5.0, 0.0) * z],
-                    stroke,
-                );
+                p.extend([
+                    rect(r, 5.0, fill),
+                    rect(
+                        Rect::from_center_size(top, vec2(45.0, 12.0) * z),
+                        2.0,
+                        Color32::TRANSPARENT,
+                    ),
+                    Shape::circle_filled(top + vec2(15.0, 0.0) * z, 2.0 * z, c),
+                    Shape::line_segment(
+                        [top - vec2(16.0, 0.0) * z, top + vec2(5.0, 0.0) * z],
+                        stroke,
+                    ),
+                ]);
             }
         }
     }
@@ -377,6 +410,136 @@ mod clipping_tests {
                     }
                 }
                 assert!(error < 256, "clipping changed visible pixels: {error}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod batching_tests {
+    use super::*;
+
+    #[test]
+    fn node_batches_preserve_layering_arrow_text_and_opacity() {
+        let ctx = egui::Context::default();
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            ctx.set_theme(theme);
+            for kind in [
+                NodeKind::Machine,
+                NodeKind::Volume,
+                NodeKind::Egress,
+                NodeKind::Missing,
+            ] {
+                for zoom in [0.006, 0.21, 1.0, 5.5] {
+                    for active in [false, true] {
+                        for opacity in [0.35, 1.0] {
+                            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                                let bounds = Rect::from_min_size(pos2(80.25, 90.75), vec2(160.0, 80.0) * zoom);
+                                let color = Palette::of(ui).node(kind);
+                                let mut actual = ui.painter().clone().with_layer_id(egui::LayerId::new(
+                                    egui::Order::Middle, egui::Id::new("batch"),
+                                ));
+                                actual.multiply_opacity(opacity);
+                                let expected = actual.clone().with_layer_id(egui::LayerId::new(
+                                    egui::Order::Middle, egui::Id::new("individual"),
+                                ));
+                                draw_node(&actual, bounds, kind, color, active, zoom);
+                                individual_node(&expected, bounds, kind, color, active, zoom);
+                                let mut actual_shapes = Vec::new();
+                                let mut expected_shapes = Vec::new();
+                                actual.for_each_shape(|shape| actual_shapes.push(shape.clone()));
+                                expected.for_each_shape(|shape| expected_shapes.push(shape.clone()));
+                                assert_eq!(actual_shapes, expected_shapes, "{theme:?} {kind:?} zoom={zoom} active={active} opacity={opacity}");
+                            });
+                            output.textures_delta.clear();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The original individual Painter calls retain the layer-sensitive volume
+    // construction and egui's own arrow/text helpers as an independent oracle.
+    fn individual_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {
+        let colors = Palette::for_theme(p.ctx().theme());
+        let fill = if active {
+            tint(colors.panel, c, 0.08)
+        } else {
+            colors.panel
+        };
+        let stroke = Stroke::new(
+            if active { 2.3 } else { 1.2 },
+            c.gamma_multiply(if active { 1.0 } else { 0.85 }),
+        );
+        match k {
+            NodeKind::Volume => {
+                let body = Rect::from_min_max(
+                    r.left_top() + vec2(0.0, 12.0) * z,
+                    r.right_bottom() - vec2(0.0, 12.0) * z,
+                );
+                p.add(egui::Shape::ellipse_filled(
+                    r.center_bottom() - vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    fill,
+                ));
+                p.add(egui::Shape::ellipse_stroke(
+                    r.center_bottom() - vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    stroke,
+                ));
+                // Cover the rear half of the base with the opaque body.
+                p.rect_filled(body, 0.0, fill);
+                p.line_segment([body.left_top(), body.left_bottom()], stroke);
+                p.line_segment([body.right_top(), body.right_bottom()], stroke);
+                p.add(egui::Shape::ellipse_filled(
+                    r.center_top() + vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    tint(fill, c, 0.08),
+                ));
+                p.add(egui::Shape::ellipse_stroke(
+                    r.center_top() + vec2(0.0, 12.0) * z,
+                    vec2(r.width() / 2.0, 12.0 * z),
+                    stroke,
+                ));
+            }
+            NodeKind::Egress => {
+                let body = r.shrink2(vec2(4.0, 8.0) * z);
+                p.rect(
+                    body,
+                    egui::CornerRadius::same((28.0 * z).min(255.0) as u8),
+                    fill,
+                    stroke,
+                    StrokeKind::Inside,
+                );
+                let a = r.center_top() + vec2(0.0, 15.0) * z;
+                p.arrow(a + vec2(-15.0, 0.0) * z, vec2(30.0, 0.0) * z, stroke);
+            }
+            _ => {
+                p.rect(r, 5.0, fill, stroke, StrokeKind::Inside);
+                let top = r.center_top() + vec2(0.0, 17.0) * z;
+                if k == NodeKind::Missing {
+                    p.text(
+                        top,
+                        Align2::CENTER_CENTER,
+                        "!",
+                        FontId::monospace(17.0 * z),
+                        c,
+                    );
+                } else {
+                    p.rect(
+                        Rect::from_center_size(top, vec2(45.0, 12.0) * z),
+                        2.0,
+                        Color32::TRANSPARENT,
+                        stroke,
+                        StrokeKind::Inside,
+                    );
+                    p.circle_filled(top + vec2(15.0, 0.0) * z, 2.0 * z, c);
+                    p.line_segment(
+                        [top - vec2(16.0, 0.0) * z, top + vec2(5.0, 0.0) * z],
+                        stroke,
+                    );
+                }
             }
         }
     }

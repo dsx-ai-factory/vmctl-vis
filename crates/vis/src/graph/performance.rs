@@ -277,6 +277,7 @@ impl Graph {
 #[derive(Clone)]
 pub(super) struct SyncCache {
     inputs: Inputs,
+    pub(super) overview_constraints: Arc<layout::OverviewConstraints>,
     group_columns: usize,
     positions: BTreeMap<String, Pos2>,
     focus_positions: BTreeMap<String, Pos2>,
@@ -289,7 +290,22 @@ impl SyncCache {
         self.inputs.matches(t, nic_counts)
     }
 
-    pub(super) fn new(graph: &Graph, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Self {
+    pub(super) fn overview_constraints(
+        &self,
+        t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
+        group_columns: usize,
+    ) -> Option<Arc<layout::OverviewConstraints>> {
+        (self.group_columns == group_columns && self.inputs.matches(t, nic_counts))
+            .then(|| Arc::clone(&self.overview_constraints))
+    }
+
+    pub(super) fn new(
+        graph: &Graph,
+        t: &Topology,
+        nic_counts: &BTreeMap<String, usize>,
+        overview_constraints: Arc<layout::OverviewConstraints>,
+    ) -> Self {
         let inputs = graph
             .sync_cache
             .as_ref()
@@ -298,6 +314,7 @@ impl SyncCache {
             .unwrap_or_else(|| Inputs::new(graph, t, nic_counts));
         Self {
             inputs,
+            overview_constraints,
             group_columns: graph.group_columns,
             positions: graph.positions.clone(),
             focus_positions: graph.focus_positions.clone(),
@@ -413,7 +430,13 @@ impl SceneCache {
             && self.network_layout == graph.network_layout
             && self.focused == graph.focused
             && self.show_all_networks == graph.show_all_networks
-            && self.focus_set.view_eq(&graph.focus_set)
+            // Focus membership only changes geometry when it reveals selected
+            // networks in the bus overview. Compact/all-network views apply
+            // highlighting while painting; isolation changes the topology.
+            && (self.focused.is_some()
+                || self.network_layout == NetworkLayout::Compact
+                || self.show_all_networks
+                || self.focus_set.view_eq(&graph.focus_set))
             && self.positions == graph.positions
             && self.focus_positions == graph.focus_positions
             && self.bus_offsets == graph.bus_offsets

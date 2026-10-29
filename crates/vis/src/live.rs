@@ -578,7 +578,7 @@ impl EditorLive {
             ui.label("No operations");
         }
     }
-    pub fn dialogs(&mut self, ctx: &egui::Context, client: &Client, state: &State, dirty: bool) {
+    pub fn dialogs(&mut self, ctx: &egui::Context, client: &Client, state: &State, doc: &Document) {
         if let Some(operation) = self.confirm.clone() {
             egui::Modal::new(egui::Id::new("editor_live_action")).show(ctx, |ui| {
                 let target = &operation.name;
@@ -595,7 +595,7 @@ impl EditorLive {
                         Action::Down => "Delete stack VMs, disks, and owned networks. Named volumes are kept.",
                         _ => "Stop all VMs. Disks are kept.",
                     });
-                    if dirty { ui.label("Unapplied editor changes"); }
+                    if doc.dirty() { ui.label("Unapplied editor changes"); }
                 }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm = None; }

@@ -43,6 +43,147 @@ fn camera_and_selection_frames_reuse_layout_and_scene() {
 }
 
 #[test]
+fn dim_focus_changes_reuse_geometry_when_network_visibility_is_fixed() {
+    let source = Arc::new(topology());
+    let counts = source.nic_counts();
+    for (layout, show_all) in [
+        (NetworkLayout::Compact, false),
+        (NetworkLayout::Buses, true),
+    ] {
+        let mut graph = Graph::default();
+        graph.set_network_layout(layout);
+        graph.set_show_all_networks(show_all);
+        let visible = graph.cached_visible_topology_shared(&source);
+        graph.sync(&visible, &counts);
+        let scene = graph.scene(&visible, &counts);
+
+        graph.select_names("^a$", OtherNodes::Dim, false);
+        let visible = graph.cached_visible_topology_shared(&source);
+        graph.sync(&visible, &counts);
+        assert!(Arc::ptr_eq(&scene, &graph.scene(&visible, &counts)));
+        assert!(graph.node_active("vm:a", &visible));
+        assert!(!graph.node_active("vm:b", &visible));
+
+        graph
+            .select_resources(
+                &[ResourceId::new(ResourceKind::Vm, "b")],
+                OtherNodes::Dim,
+                true,
+                &source,
+            )
+            .unwrap();
+        let visible = graph.cached_visible_topology_shared(&source);
+        graph.sync(&visible, &counts);
+        assert!(Arc::ptr_eq(&scene, &graph.scene(&visible, &counts)));
+        assert!(graph.node_active("vm:a", &visible));
+        assert!(!graph.node_active("vm:b", &visible));
+
+        graph.clear_focus_set();
+        let visible = graph.cached_visible_topology_shared(&source);
+        graph.sync(&visible, &counts);
+        assert!(Arc::ptr_eq(&scene, &graph.scene(&visible, &counts)));
+        assert!(!graph.node_active("vm:a", &visible));
+
+        // Hide still changes the projected topology and must rebuild geometry.
+        graph.select_names("^a$", OtherNodes::Hide, false);
+        let visible = graph.cached_visible_topology_shared(&source);
+        graph.sync(&visible, &counts);
+        let isolated = graph.scene(&visible, &counts);
+        assert!(!Arc::ptr_eq(&scene, &isolated));
+        assert!(isolated.cards.contains_key("vm:a"));
+        assert!(!isolated.cards.contains_key("vm:b"));
+    }
+}
+
+#[test]
+fn dim_focus_rebuilds_bus_geometry_when_it_reveals_a_network() {
+    let source = Arc::new(topology());
+    let counts = source.nic_counts();
+    let mut graph = Graph::default();
+    graph.set_network_layout(NetworkLayout::Buses);
+    let visible = graph.cached_visible_topology_shared(&source);
+    graph.sync(&visible, &counts);
+    let original = graph.scene(&visible, &counts);
+    assert!(original.rect("network:spare").is_none());
+
+    graph.select_names("^spare$", OtherNodes::Dim, false);
+    let visible = graph.cached_visible_topology_shared(&source);
+    graph.sync(&visible, &counts);
+    let revealed = graph.scene(&visible, &counts);
+    assert!(!Arc::ptr_eq(&original, &revealed));
+    assert!(revealed.cards.contains_key("network:spare"));
+    assert_eq!(revealed.network_owners["network:spare"], "vm:a");
+
+    graph.select_names("^spare$", OtherNodes::Dim, true);
+    let visible = graph.cached_visible_topology_shared(&source);
+    graph.sync(&visible, &counts);
+    let inverse = graph.scene(&visible, &counts);
+    assert!(!Arc::ptr_eq(&revealed, &inverse));
+    assert!(inverse.rect("network:spare").is_none());
+    assert!(graph.node_active("vm:a", &visible));
+    assert!(!graph.node_active("network:spare", &visible));
+}
+
+#[test]
+fn overview_constraint_cache_reuses_moves_and_invalidates_for_input_mutations() {
+    fn compare_with_full_sync(graph: &mut Graph, t: &Topology, counts: &BTreeMap<String, usize>) {
+        let mut full = graph.clone();
+        full.sync_cache = None;
+        graph.sync(t, counts);
+        full.sync(t, counts);
+        assert_eq!(graph.positions, full.positions);
+        assert_eq!(graph.focus_positions, full.focus_positions);
+        assert_eq!(graph.rack_memberships, full.rack_memberships);
+        assert_eq!(graph.upstream_nodes, full.upstream_nodes);
+    }
+
+    let mut t = topology();
+    let mut counts = t.nic_counts();
+    let mut graph = Graph::default();
+    compare_with_full_sync(&mut graph, &t, &counts);
+    let original = Arc::clone(&graph.sync_cache.as_ref().unwrap().overview_constraints);
+    graph.positions.get_mut("vm:bmc").unwrap().x += 17.375;
+    compare_with_full_sync(&mut graph, &t, &counts);
+    assert!(Arc::ptr_eq(
+        &original,
+        &graph.sync_cache.as_ref().unwrap().overview_constraints
+    ));
+
+    for mutation in 0..5 {
+        let previous = Arc::clone(&graph.sync_cache.as_ref().unwrap().overview_constraints);
+        match mutation {
+            0 => {
+                // Same allocation and vector sizes must still invalidate.
+                t.nodes[0].name.push_str("-renamed");
+            }
+            1 => {
+                t.edges
+                    .iter_mut()
+                    .find(|edge| edge.kind == EdgeKind::Nic && edge.from == "vm:b")
+                    .unwrap()
+                    .to = "network:spare".into();
+            }
+            2 => {
+                counts.insert("vm:b".into(), 100);
+            }
+            3 => {
+                t.nodes.retain(|node| node.id != "vm:b");
+                t.edges
+                    .retain(|edge| edge.from != "vm:b" && edge.to != "vm:b");
+                counts = t.nic_counts();
+            }
+            4 => graph.set_group_columns(2),
+            _ => unreachable!(),
+        }
+        compare_with_full_sync(&mut graph, &t, &counts);
+        assert!(!Arc::ptr_eq(
+            &previous,
+            &graph.sync_cache.as_ref().unwrap().overview_constraints
+        ));
+    }
+}
+
+#[test]
 fn shared_visible_topology_retains_immutable_source_and_tracks_copy_on_write_edits() {
     let mut source = Arc::new(topology());
     let graph = Graph::default();

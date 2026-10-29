@@ -327,3 +327,137 @@ about 90 MB and takes approximately 2.88 seconds. Oversized PNG rejection now
 checks dimensions before generating that SVG, reducing the measured rejection
 from 1,879 ms to 24.9 ms. These are isolated export probe timings, separate from
 browser callback measurements.
+
+## October 26 follow-up: 700-pair audit
+
+This pass starts from `fce1828dfc747bb4947126398cdbd48f1f935c1f` and uses only
+the existing 700-pair fixture: 7,715 nodes and 18,218 edges. Evidence is under
+`artifacts/performance-pass-2026-10-26/`. Its `baseline-results.json` selects the
+authoritative result for each of the 26 browser cases, preserving the original
+summary paths and exclusions. `baseline-snapshot.json` and
+`after-snapshot.json` record the source/build and fixture hashes.
+
+Normal sweeps use headed Chrome 156.0.8078.47, the NVIDIA RTX 6000 Ada OpenGL
+renderer, a 1500×960 viewport, DPR 1, and 20 driver steps. The six-step Rust-scope
+captures are separate attribution runs. Each case starts in a fresh context;
+the existing request gate and exact exported-topology checks remain enabled.
+Timing runs are serialized with compilation and native probes.
+
+The harness now closes the initial connection popup after document loading.
+Camera-pan selection checks and grid-dot checks reject ambiguous background
+patches. The selected-pan workload uses a visually verified canvas origin.
+The earlier `before/navigation` and `before-navigation-verified/navigation`
+samples dragged a BMC and a device respectively, and are excluded even though
+their topology invariants passed. The accepted `before-complete/navigation`
+sample uses the corrected workload. `navigation-check/` independently confirms
+unchanged selection and no scene/synchronization rebuilds during its pan phases.
+Screenshots also verify Tor1's 1,403 expanded NICs, regex error/recovery, and
+separate card versus group movement.
+
+### Changes and causal evidence
+
+- Overview synchronization retains topology-derived placement constraints across
+  drags. Existing positions can be clamped without rebuilding grouping and
+  ordering. Missing/replaced cards and changed ordering take the full path;
+  a rejected fast path leaves positions untouched before that fallback.
+- Scene reuse distinguishes focus highlighting from geometry changes. Compact
+  views reuse geometry when regex membership changes; isolation still changes
+  the visible topology, and bus views still invalidate when focus reveals
+  selected networks.
+- Node painting submits the original ordered primitives in batches, reducing
+  repeated painter-state access. Shape-equivalence checks preserve layering,
+  arrow/text behavior, colors, opacity, and geometry across themes and zooms.
+- Properties checks resource presence through its typed collection, eliminating
+  the first of two per-frame serializations of the selected resource. Closed
+  lifecycle dialogs no longer compare the complete document against its dirty
+  baseline; a visible confirmation still evaluates the current document.
+
+`drag-constraints.json` compares cached synchronization with the complete
+algorithm on 25 cases with exactly equal resulting positions: 17 use the fast
+path and eight exercise fallback. Across the 17 fast-path cases, median native
+CPU time is **27.91 ms → 0.46 ms**. This measures synchronization alone, excluding
+routing, painting, tessellation, editor panels, and GPU submission. It is not a
+whole-frame speedup, and fallback cases retain the full algorithm's cost.
+
+The separate browser trace confirms the same path: six group-drag updates reduce
+median `graph.sync.rebuild` from **67.55 to 2.20 ms**, with 1.60 ms in cached
+constraints. Scene reconstruction remains **126.85 → 124.75 ms**. Valid-regex
+entry makes zero scene rebuilds after the change, versus one before. Expanded
+Tor scrolling makes 18 resource serializations for 18 Properties passes, versus
+36 before. These instrumented scope timings attribute the changes; the normal
+callback measurements below remain the interaction comparison.
+
+```sh
+VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/netris-700-local/vm-700.yaml" \
+  cargo test --release -p vmctl-viz-vis --lib --features profile \
+  profile_stack_drag_constraints -- --ignored --nocapture
+```
+
+The baseline instrumented inverse/Hide steady phase measured a 25.25 ms median
+edge scope, 4.5 ms for cards, and 49.0 ms for the complete UI scope. WebGL upload
+calls consumed 18.4 ms per rendered frame while submitting about 39.1 MB.
+These figures are in `before-scope-summary.json` and
+`before-scopes/focus-inverse/`; scope nesting means they must not be added as
+independent costs. Upload API time can include driver blocking and does not
+measure GPU completion. This dense view remains dominated by geometry and
+submission work.
+
+`native-interactions.json` retains 17 CPU-only graph workloads, including
+selection, focus, buses, group movement, and traffic. It separates transition
+work, painting, and tessellation. These probes exclude the full editor and
+graphics driver, and their workload-specific focus sets differ from the browser
+cases. They provide supporting path coverage rather than browser FPS estimates.
+
+### Browser comparison
+
+All 26 before and all 26 after cases passed with exact exported-topology
+preservation, no page errors, no context losses, and no backend or external
+requests. `comparison.json` selects the authoritative results and verifies the
+fixture, browser, renderer, step count, and graph size match. Values below are
+rendered animation callback
+durations, including CPU work and graphics submission. Cold maxima and steady
+medians are labeled separately; interaction wall times include driver waits and
+are not substituted for callback costs.
+
+| 700-pair operation | Baseline | After |
+| --- | ---: | ---: |
+| Valid regex entry, maximum callback | 186.5 ms | 54.8 ms |
+| Regex recovery, maximum callback | 189.8 ms | 48.5 ms |
+| Card drag, maximum callback | 240.7 ms | 172.2 ms |
+| Card drag, p95 callback | 234.6 ms | 166.7 ms |
+| Group drag, p95 callback | 231.7 ms | 164.3 ms |
+| Isolated focus, median steady callback | 16.7 ms | 12.2 ms |
+| Inverse/Hide focus, median steady callback | 85.1 ms | 84.9 ms |
+| Expanded Tor NIC scroll, median callback | 37.7 ms | 36.4 ms |
+| Fitted camera pan, median callback | 46.2 ms | 52.3 ms |
+| Selected camera pan, median callback | 30.2 ms | 28.1 ms |
+| Filtered Properties, median steady callback | 33.7 ms | 40.0 ms |
+| YAML preview, median steady callback | 11.5 ms | 14.4 ms |
+
+A separate six-case before/after repeat confirms the larger improvements:
+card-drag p95 **236.3 → 170.4 ms**, group-drag p95 **233.0 → 166.3 ms**, and
+valid-regex maximum **184.8 → 51.9 ms**. All twelve repeat cases passed;
+`repeat-comparison.json` retains their complete phase data.
+
+Steady timings varied between sweeps. The repeat's fitted-pan median was
+47.0 → 40.3 ms, filtered Properties 36.6 → 30.5 ms, and YAML 15.2 → 12.2 ms;
+their first-sweep changes went in the opposite direction. These measurements
+do not establish a consistent gain or regression for those paths. The dense
+inverse view is effectively unchanged. This pass reduces drag/focus stalls;
+it does not establish 60 FPS for the full 700-pair editor.
+
+The release visualization-library suite passed **216 tests**, with nine ignored
+probes, and native Clippy passed. The exact constraint comparison above was run
+separately. `visual-qa.json` records 102 screenshot comparisons: all 26 initial
+states and 25 final states match exactly. The remaining final image differs only
+in reference-dropdown scroll settling; options and selection match. Other small
+intermediate differences are single pixels differing by one channel level.
+The new Tor scroll screenshot shows expanded entries 102–108. No user-visible
+strings changed in this pass.
+
+The next performance targets are the remaining scene/routing reconstruction
+during drags and the dense view's repeated cable tessellation and uploads.
+Any retained geometry approach must preserve screen-space stroke widths,
+pixel snapping, clipping, highlighting, and selection hit areas. Primitive
+batching in this pass preserves the geometry volume; it does not address that
+submission cost.

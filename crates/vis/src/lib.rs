@@ -302,11 +302,16 @@ impl App {
                 .show(ui, |ui| drift::properties(ui, live));
             ui.separator();
         }
-        if let Some(id) = self
-            .selected
-            .clone()
-            .filter(|id| self.doc.resource(id).is_some())
-        {
+        if let Some(id) = self.selected.clone().filter(|id| {
+            // Presence does not need the JSON form of a potentially large resource.
+            match id.kind {
+                ResourceKind::Vm => self.doc.config.vms.contains_key(&id.name),
+                ResourceKind::Network => self.doc.config.networks.contains_key(&id.name),
+                ResourceKind::Device => self.doc.config.devices.contains_key(&id.name),
+                ResourceKind::Volume => self.doc.config.volumes.contains_key(&id.name),
+                ResourceKind::Image => self.doc.config.images.contains_key(&id.name),
+            }
+        }) {
             let mut rename = false;
             let mut delete = false;
             ui.horizontal(|ui| {
@@ -645,12 +650,8 @@ impl eframe::App for App {
         self.sync_workspace();
         self.diagram_dialog(ui.ctx());
         self.launcher.connection_dialog(ui.ctx());
-        self.live.dialogs(
-            ui.ctx(),
-            &self.launcher.client(),
-            &live_state,
-            self.doc.dirty(),
-        );
+        self.live
+            .dialogs(ui.ctx(), &self.launcher.client(), &live_state, &self.doc);
         if self.yaml_export_open {
             let mut open = true;
             egui::Window::new(if cfg!(target_arch = "wasm32") {

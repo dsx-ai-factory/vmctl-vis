@@ -222,6 +222,10 @@ def run_case(args):
                     captures.append({"phase": name, **capture})
                     (out / "rust-scopes.json").write_text(json.dumps(captures))
                     assert capture["scopes"] and not capture["dropped"], "Rust scope collector empty or overflowed"
+                    if name.endswith("-pan"):
+                        assert not any('"graph.scene.rebuild"' in scope["name"]
+                                       or '"graph.sync.rebuild"' in scope["name"]
+                                       for scope in capture["scopes"]), "Camera pan changed graph layout"
 
             def redraw(x=702, y=410):
                 for index in range(args.steps):
@@ -244,21 +248,31 @@ def run_case(args):
                 focus_popup()
                 text_at(660, 262, value)
 
-            def pan():
+            def pan(origin=None):
                 image = Image.open(BytesIO(page.screenshot())).convert("RGB")
                 candidates = [(x, y) for y in range(620, 180, -20) for x in range(1020, 340, -20)]
-                point = next(((x, y) for x, y in candidates if
-                    sum(all(abs(channel - 40) <= 1 for channel in pixel)
-                        for pixel in image.crop((x - 8, y - 8, x + 50, y + 35)).get_flattened_data())
-                    >= (58 * 43) * .98), None)
+                def background(x, y):
+                    pixels = list(image.crop((x - 8, y - 8, x + 50, y + 35)).get_flattened_data())
+                    # Unselected cards can have the same fill as the canvas.
+                    # Require visible brown grid dots as well as empty space.
+                    return (sum(all(abs(channel - 40) <= 1 for channel in pixel)
+                                for pixel in pixels) >= len(pixels) * .98
+                            and sum(42 <= b <= g <= r <= 60 and r - b >= 3
+                                    for r, g, b in pixels) >= 2)
+                point = origin or next(((x, y) for x, y in candidates if background(x, y)), None)
                 if point is None:
                     raise AssertionError("No verified background patch for camera pan")
                 x, y = point
+                summary.setdefault("pan_origins", []).append({"phase": summary["actions"][-1], "x": x, "y": y})
                 page.mouse.move(x, y); page.mouse.down()
                 for index in range(args.steps):
                     page.mouse.move(x + (index % 20) * 2, y + index % 15)
                     page.wait_for_timeout(16)
                 page.mouse.up()
+                settle()
+                after = Image.open(BytesIO(page.screenshot())).convert("RGB")
+                title = (1110, 75, 1460, 115)
+                assert image.crop(title).tobytes() == after.crop(title).tobytes(), "Camera pan changed selection"
 
             def drag(x, y, dx=100, dy=0):
                 page.mouse.move(x, y); page.mouse.down()
@@ -275,7 +289,11 @@ def run_case(args):
                 measure("zoom", lambda: scroll(702, 410, -50))
                 measure("visible-pan", pan)
                 select_vm()
-                measure("selected-pan", pan)
+                shot("selected-before-pan")
+                # This fixture's selected DPU is centered; the left canvas strip
+                # contains only click-only cables. Blank card interiors and
+                # device margins cannot reliably be distinguished by fill color.
+                measure("selected-pan", lambda: pan((350, 400)))
             elif case == "resource-scroll":
                 measure("resources-scroll", lambda: scroll(150, 600, 700))
                 measure("resources-scroll-back", lambda: scroll(150, 600, -700))
@@ -305,6 +323,7 @@ def run_case(args):
                 measure("tor-nic-expand-all", lambda: click(1230, 497))
                 shot("tor-nics-open")
                 measure("tor-nic-scroll", lambda: scroll(1310, 700, 600))
+                shot("tor-scrolled")
                 measure("tor-nic-scroll-back", lambda: scroll(1310, 700, -600))
             elif case == "edit-undo":
                 # Stack name is a simple local edit, confirmed through real JSON downloads.
@@ -429,6 +448,7 @@ def run_case(args):
                         for f in raw["frames"] if f["phase"] == name and f["rendered"]])
             summary["renderer"] = raw["renderer"]
             summary["context_losses"] = raw["contextLosses"]
+            assert not raw["contextLosses"], "WebGL context lost during audit"
             functions = {node["id"]: node["callFrame"]["functionName"] for node in profile["nodes"]}
             summary["hot_functions"] = [{"function": functions[node], "samples": count}
                 for node, count in Counter(profile.get("samples", [])).most_common(15)]

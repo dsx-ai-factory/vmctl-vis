@@ -501,7 +501,19 @@ impl Graph {
                 self.upstream_nodes = upstream;
             }
         }
-        layout::sync_overview(t, nic_counts, &mut self.positions, self.group_columns);
+        let overview_constraints = self
+            .sync_cache
+            .as_ref()
+            .and_then(|cache| cache.overview_constraints(t, nic_counts, self.group_columns))
+            .filter(|constraints| constraints.sync_existing(&mut self.positions))
+            .unwrap_or_else(|| {
+                Arc::new(layout::sync_overview(
+                    t,
+                    nic_counts,
+                    &mut self.positions,
+                    self.group_columns,
+                ))
+            });
         if self.focused.as_ref().is_some_and(|id| {
             !lookups
                 .snapshot_node(t, id)
@@ -513,7 +525,12 @@ impl Graph {
         if let Some(id) = &self.focused {
             layout::sync_focus(t, nic_counts, id, &mut self.focus_positions);
         }
-        self.sync_cache = Some(Arc::new(performance::SyncCache::new(self, t, nic_counts)));
+        self.sync_cache = Some(Arc::new(performance::SyncCache::new(
+            self,
+            t,
+            nic_counts,
+            overview_constraints,
+        )));
     }
 
     fn scene(&self, t: &Topology, nic_counts: &BTreeMap<String, usize>) -> Arc<Scene> {

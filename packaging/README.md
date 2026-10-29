@@ -20,7 +20,7 @@ session for the desktop app. ARM packages target ARM64, not 32-bit ARM.
 Linux desktop packages need the system graphics libraries. On Ubuntu/Debian:
 
 ```sh
-sudo apt-get install libx11-6 libxi6 libxrandr2 libxcursor1 libxinerama1 libxkbcommon0 libwayland-client0 libegl1 libgl1
+sudo apt-get install libx11-6 libxi6 libxrandr2 libxcursor1 libxinerama1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libegl1 libgl1
 ```
 
 The Windows executables are unsigned; the macOS app is ad-hoc signed and is not

@@ -317,10 +317,10 @@ Then launch an offline local editor in another terminal:
 ```sh
 VMCTL_VIZ_TRACY=1 VMCTL_VIZ_TRACY_WAIT_MS=10000 \
   target/release/vmctl-viz artifacts/fabric-700-local/vm-700.yaml \
-  --backend http://127.0.0.1:9 --backend-token '' --vm-bin /usr/bin/false
+  --backend http://127.0.0.1:9 --vm-bin /usr/bin/false
 ```
 
-The empty connection token prevents backend polling; no launcher is started.
+No launcher is started; connection attempts to the unused port fail.
 `VMCTL_VIZ_TRACY_WAIT_MS` optionally waits for the collector before parsing and
 layout, with a maximum of 60 seconds. Set `VMCTL_VIZ_TRACE=/tmp/trace.json` as
 well to collect the existing Chrome-format spans. The headless scenario parent

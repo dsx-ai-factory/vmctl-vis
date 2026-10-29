@@ -12,6 +12,8 @@ import tempfile
 import time
 import urllib.request
 
+from backend_connection import parse_launcher, auth_headers
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -52,12 +54,12 @@ def check_shutdown(binary, signum, group):
                     ready.register(server.stdout, selectors.EVENT_READ)
                     assert ready.select(5), "Backend did not start"
                 url = server.stdout.readline().strip().removeprefix("Launcher: ")
-                endpoint, token = url.split("/#token=", 1)
+                endpoint, token = parse_launcher(url)
 
                 def request(route, body=None):
                     req = urllib.request.Request(endpoint + "/api" + route,
                         data=None if body is None else json.dumps(body).encode(),
-                        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+                        headers={**auth_headers(token), "Content-Type": "application/json"})
                     with urllib.request.urlopen(req, timeout=3) as response:
                         return json.load(response)
 

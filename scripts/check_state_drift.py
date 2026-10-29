@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 from playwright.sync_api import sync_playwright
 
+from backend_connection import parse_launcher, auth_headers
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/state-drift-check"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -41,10 +43,10 @@ with tempfile.TemporaryDirectory(prefix="vmctl-drift-") as directory:
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         url = server.stdout.readline().strip().removeprefix("Launcher: ")
-        origin, token = url.split("/#token=")
+        origin, token = parse_launcher(url)
 
         def snapshot():
-            with urlopen(Request(origin + "/api/snapshot", headers={"Authorization": "Bearer " + token}), timeout=5) as response:
+            with urlopen(Request(origin + "/api/snapshot", headers=auth_headers(token)), timeout=5) as response:
                 return json.load(response)
 
         with sync_playwright() as p:

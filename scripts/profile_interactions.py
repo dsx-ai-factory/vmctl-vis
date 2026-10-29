@@ -92,7 +92,11 @@ def run_case(args):
 
             def gate(route):
                 request = route.request
-                if request.method == "GET" and request.url.startswith(origin + "/") and "/api/" not in request.url:
+                if request.method == "GET" and request.url == origin + "/api/snapshot":
+                    route.fulfill(json={
+                        "observed_at": 0, "age_seconds": 0, "stacks": [], "warnings": [],
+                    })
+                elif request.method == "GET" and request.url.startswith(origin + "/") and "/api/" not in request.url:
                     route.continue_()
                 else:
                     rejected.append({"url": request.url, "method": request.method})
@@ -133,8 +137,6 @@ def run_case(args):
             page.goto(origin + "/?editor" + ("&profile" if args.profile else ""))
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(200)
-            page.mouse.click(338, 33)  # Dismiss the initial local connection popup.
-            page.wait_for_timeout(100)
             data = page.evaluate_handle("""([name,text])=>{
                 const data=new DataTransfer();data.items.add(new File([text],name,{type:'application/yaml'}));return data;
             }""", [args.manifest.name, args.manifest.read_text()])

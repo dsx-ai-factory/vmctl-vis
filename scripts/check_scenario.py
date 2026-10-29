@@ -18,6 +18,8 @@ import tempfile
 import time
 import zlib
 
+from backend_connection import parse_launcher
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -77,7 +79,7 @@ def main():
         try:
             line = server.stdout.readline().strip()
             assert line.startswith("Launcher: "), line
-            origin, token = line.removeprefix("Launcher: ").split("/#token=")
+            origin, token = parse_launcher(line.removeprefix("Launcher: "))
 
             def run(name, steps, *, success=True, video=True, stop=False, ffmpeg=None,
                     source_file="vm.yaml", backend_source=None, fullscreen=False, manual=False):
@@ -87,7 +89,9 @@ def main():
                           "defaults": {"timeout": "15s", "terminal_clear": True}, "steps": steps}
                 path = fixture / f"{name}.yaml"
                 path.write_text(json.dumps(config, indent=2))
-                command = [str(args.bin), "--scenario", str(path), "--backend", origin, "--backend-token", token]
+                command = [str(args.bin), "--scenario", str(path), "--backend", origin]
+                if token:
+                    command.extend(["--backend-token", token])
                 if args.xvfb:
                     command.extend(["--scenario-headless", "--scenario-xvfb", str(args.xvfb.resolve())])
                 if ffmpeg:

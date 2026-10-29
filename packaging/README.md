@@ -41,6 +41,12 @@ press Ctrl+C to stop the server. Pass a stack path or server flags to the launch
 for example `./launch-web.sh /path/to/vm.yaml`. The server listens only on localhost
 by default.
 
+Connection tokens are off by default. Pass `--require-token` to require a session
+token, for example `./launch-web.sh --require-token`. The printed Launcher URL
+includes the token when enabled. For the desktop app, use
+`--backend http://HOST:8787 --backend-token TOKEN` to connect to an existing backend
+that requires a token.
+
 ## Live VM controls
 
 Install vmctl separately and put its `vm` executable on `PATH`, or pass

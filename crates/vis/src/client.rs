@@ -35,9 +35,12 @@ impl Client {
         } else {
             ehttp::Request::get(url)
         };
-        request
-            .headers
-            .insert("Authorization", format!("Bearer {}", self.token.trim()));
+        let token = self.token.trim();
+        if !token.is_empty() {
+            request
+                .headers
+                .insert("Authorization", format!("Bearer {token}"));
+        }
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         ehttp::fetch(request, move |result| {

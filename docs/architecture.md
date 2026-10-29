@@ -114,9 +114,11 @@ multicast, unknown peer MACs and forwarding that bypasses guest endpoints are
 outside this internal capture's coverage. Failure remains explicit and never
 falls back to unrelated device/uplink counters.
 
-The local API requires bearer authentication and explicit CORS origins. Static
-assets can be served from the same process. Registered manifest paths and jobs
-are session-only; deployed stacks persist in vmctl's own catalog.
+The local API uses explicit CORS origins. Connection tokens are optional and off
+by default. Start the server with `--require-token` to generate a session token
+and require bearer authentication; its Launcher URL carries the token in the
+fragment. Static assets can be served from the same process. Registered manifest
+paths and jobs are session-only; deployed stacks persist in vmctl's own catalog.
 
 The stack document is the source of truth. Both the properties and topology are
 projections of the same typed Rust configuration; neither owns a second mutable

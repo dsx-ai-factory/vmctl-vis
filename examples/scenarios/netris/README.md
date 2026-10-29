@@ -120,8 +120,8 @@ or an `image` path to a prepared PNG. Follow it with `hold` for reading time and
 `chapter` to return to the app. See [full-screen slides](../../../docs/scenarios.md#full-screen-slides).
 Edit `build.py` to preserve slide changes across rebuilds.
 
-Then start vis and the scenario. The launcher wrapper only reads an existing
-connection token and starts the app; it performs no infrastructure operation.
+Then start vis and the scenario. The launcher wrapper starts the app; it performs
+no infrastructure operation. Connection tokens are off by default.
 FFmpeg, Xvfb, and a Vulkan/OpenGL renderer are required on the recording host.
 The wrapper records headlessly by default on a private display. It never takes
 keyboard focus or opens a window on your desktop. Mesa software rendering works.
@@ -130,9 +130,10 @@ Use `--xvfb /path/to/Xvfb` for a custom Xvfb executable.
 ```sh
 python3 examples/scenarios/netris/run.py \
   examples/scenarios/netris/output/scenario.yaml \
-  --bin target/release/vmctl-viz \
-  --token-file /path/to/backend.token
+  --bin target/release/vmctl-viz
 ```
+
+Add `--token-file /path/to/backend.token` when the backend requires a token.
 
 Use `check.yaml` for a live rehearsal without video or timed holds. Use `live.yaml`
 with `--interactive` to start paused on the desktop for a presenter. **Break**, **Next**, and **Continue** remain

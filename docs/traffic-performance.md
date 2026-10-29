@@ -363,7 +363,7 @@ opacity, or resolution changes are involved. This is a browser graphics-backend
 workaround for the tested Linux/NVIDIA configuration, not a driver repair or a
 claim about other systems. Native Vulkan is unchanged.
 
-Build, start the backend, and open the authenticated app with one command:
+Build, start the backend, and open the app with one command:
 
 ```sh
 just web-vulkan

@@ -20,10 +20,11 @@ import gzip
 import json
 from pathlib import Path
 import time
-from urllib.parse import urlsplit, parse_qs
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import sync_playwright
+
+from backend_connection import parse_launcher, auth_headers
 
 # Keep the same callback/draw instrumentation as the navigation benchmark.
 INSTRUMENTATION = Path(__file__).with_name("profile_frames.js").read_text()
@@ -59,13 +60,11 @@ def main():
         args.record.parent.mkdir(parents=True, exist_ok=True)
     url = next(line.removeprefix("Launcher: ") for line in args.backend_log.read_text().splitlines()
                if line.startswith("Launcher: "))
-    parts = urlsplit(url)
-    origin = f"{parts.scheme}://{parts.netloc}"
-    token = parse_qs(parts.fragment)["token"][0]
+    origin, token = parse_launcher(url)
 
     def api(route, body=None):
         request = Request(origin + "/api" + route,
-                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                          headers={**auth_headers(token), "Content-Type": "application/json"},
                           data=json.dumps(body).encode() if body is not None else None)
         with urlopen(request, timeout=20) as response:
             return json.load(response)

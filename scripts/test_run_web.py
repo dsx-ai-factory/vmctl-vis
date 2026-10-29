@@ -11,7 +11,7 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LAUNCHER_URL = "http://127.0.0.1:43219/#token=fixture-token%2B123"
+LAUNCHER_URL = "http://127.0.0.1:43219/"
 STUB = r'''#!/usr/bin/env python3
 import json, os, signal, sys, time
 from pathlib import Path
@@ -147,7 +147,7 @@ class RunnerTests(unittest.TestCase):
         self.assert_stopped("build")
         self.assertFalse((self.root / "backend.pid").exists())
 
-    def test_vulkan_waits_for_launcher_and_opens_authenticated_app(self):
+    def test_vulkan_waits_for_launcher_and_opens_app(self):
         args = ["/fixture/path with spaces.yaml", "--listen", "127.0.0.1:0"]
         self.start("--vulkan", *args, WAIT_LAUNCHER="1")
         self.ready("backend")
@@ -166,6 +166,14 @@ class RunnerTests(unittest.TestCase):
         self.assert_stopped("backend", "browser")
         self.log.seek(0)
         self.assertIn("Backend is ready.", self.log.read())
+
+    def test_vulkan_preserves_opt_in_token(self):
+        url = LAUNCHER_URL + "#token=fixture-token%2B123"
+        self.start("--vulkan", "--require-token", LAUNCHER_URL=url)
+        self.ready("browser")
+        self.assertEqual(json.loads((self.root / "backend.args").read_text()),
+                         ["--dist", str(ROOT / "dist"), "--require-token"])
+        self.assertIn("--app=" + url, json.loads((self.root / "browser.args").read_text()))
 
     def test_vulkan_custom_browser(self):
         self.start("--vulkan", "--browser", "chromium")

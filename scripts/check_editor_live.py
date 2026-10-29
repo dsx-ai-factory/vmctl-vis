@@ -18,6 +18,8 @@ from urllib.request import Request, urlopen
 
 from playwright.sync_api import sync_playwright
 
+from backend_connection import parse_launcher, auth_headers, browser_url
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/editor-live-check"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -42,9 +44,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line
-        origin, token = line.removeprefix("Launcher: ").split("/#token=")
+        origin, token = parse_launcher(line.removeprefix("Launcher: "))
         def snapshot():
-            with urlopen(Request(origin + "/api/snapshot", headers={"Authorization": "Bearer " + token}), timeout=5) as response:
+            with urlopen(Request(origin + "/api/snapshot", headers=auth_headers(token)), timeout=5) as response:
                 return json.load(response)
         def until(predicate):
             deadline = time.monotonic() + 12
@@ -70,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                     output.extend(r.json()["data"])
                     shell_output.setdefault(r.url.split("/terminals/")[1].split("?")[0], bytearray()).extend(r.json()["data"])
             page.on("response", response)
-            page.goto(origin + "/#token=" + token)
+            page.goto(browser_url(origin, token))
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(2000)
             def click(x, y):

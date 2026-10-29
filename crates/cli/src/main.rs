@@ -76,9 +76,9 @@ struct Args {
     #[arg(long, hide = true)]
     editor: bool,
     /// Connect to an existing launcher backend instead of starting one.
-    #[arg(long, requires = "backend_token")]
+    #[arg(long)]
     backend: Option<String>,
-    /// Connection token printed by the backend.
+    /// Optional connection token printed by the backend.
     #[arg(long, requires = "backend")]
     backend_token: Option<String>,
 }
@@ -225,6 +225,22 @@ fn run(args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn backend_token_is_optional() {
+        let args = Args::try_parse_from(["vis", "--backend", "http://localhost:8787"]).unwrap();
+        assert!(args.backend_token.is_none());
+        let args = Args::try_parse_from([
+            "vis",
+            "--backend",
+            "http://localhost:8787",
+            "--backend-token",
+            "test-token",
+        ])
+        .unwrap();
+        assert_eq!(args.backend_token.as_deref(), Some("test-token"));
+        assert!(Args::try_parse_from(["vis", "--backend-token", "test-token"]).is_err());
+    }
+
     #[test]
     fn private_display_requires_a_scenario() {
         assert!(Args::try_parse_from(["vis", "--scenario-headless"]).is_err());

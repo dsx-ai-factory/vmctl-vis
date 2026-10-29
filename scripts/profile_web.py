@@ -78,6 +78,11 @@ with sync_playwright() as p:
         ),
     )
     page.add_init_script(path=Path(__file__).with_name("profile_frames.js"))
+    # Navigation profiling uses a fixed empty inventory.
+    page.route("**/api/snapshot", lambda route: route.fulfill(
+        headers={"Access-Control-Allow-Origin": "*"},
+        json={"observed_at": 0, "age_seconds": 0, "stacks": [], "warnings": []},
+    ))
     page.goto(
         args.url
         + ("&" if "?" in args.url else "?")
@@ -87,7 +92,6 @@ with sync_playwright() as p:
     page.bring_to_front()
     page.wait_for_selector("#loading", state="detached")
     page.wait_for_timeout(500)
-    page.mouse.click(338, 33)  # Close the offline connection dialog.
     page.mouse.click(1062, 722)  # Hide activity panel so gestures stay in the graph.
     page.wait_for_timeout(300)
     data = page.evaluate_handle(

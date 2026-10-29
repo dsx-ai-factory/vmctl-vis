@@ -8,6 +8,7 @@ pub(super) struct Launcher {
     token: String,
     draft_endpoint: String,
     draft_token: String,
+    draft_use_token: bool,
     connected: bool,
     settings: bool,
     snapshot: Option<Snapshot>,
@@ -25,6 +26,7 @@ impl Default for Launcher {
             token: String::new(),
             draft_endpoint: "http://127.0.0.1:8787".into(),
             draft_token: String::new(),
+            draft_use_token: false,
             connected: false,
             settings: true,
             snapshot: None,
@@ -39,11 +41,12 @@ impl Default for Launcher {
 }
 impl Launcher {
     pub fn connect(&mut self, endpoint: String, token: String) {
-        self.endpoint = endpoint.trim_end_matches('/').into();
-        self.token = token;
+        self.endpoint = endpoint.trim().trim_end_matches('/').into();
+        self.token = token.trim().into();
         self.draft_endpoint = self.endpoint.clone();
         self.draft_token = self.token.clone();
-        self.connected = !self.token.trim().is_empty();
+        self.draft_use_token = !self.token.is_empty();
+        self.connected = !self.endpoint.is_empty();
         self.settings = !self.connected;
         self.snapshot = None;
         self.poll = None;
@@ -140,20 +143,28 @@ impl Launcher {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.draft_endpoint).desired_width(430.),
                     );
-                    ui.label("Connection token");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.draft_token)
-                            .password(true)
-                            .desired_width(430.),
-                    );
+                    ui.checkbox(&mut self.draft_use_token, "Connection token");
+                    if self.draft_use_token {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.draft_token)
+                                .password(true)
+                                .desired_width(430.),
+                        );
+                    }
                     if ui
                         .add_enabled(
-                            !self.draft_token.trim().is_empty(),
+                            !self.draft_endpoint.trim().is_empty()
+                                && (!self.draft_use_token || !self.draft_token.trim().is_empty()),
                             egui::Button::new("Connect"),
                         )
                         .clicked()
                     {
-                        self.connect(self.draft_endpoint.clone(), self.draft_token.clone());
+                        let token = if self.draft_use_token {
+                            self.draft_token.clone()
+                        } else {
+                            String::new()
+                        };
+                        self.connect(self.draft_endpoint.clone(), token);
                     }
                 });
             self.settings &= open;
@@ -172,64 +183,108 @@ mod tests {
     use vmctl_viz_api::Action;
 
     #[test]
-    fn json_mutations_send_one_content_type_over_native_http() {
-        let mut cases = vec![("/stacks", serde_json::json!({"path": "/tmp/toy/vm.yaml"}))];
+    fn token_is_off_by_default_and_follows_explicit_connections() {
+        let mut launcher = Launcher::default();
+        assert!(!launcher.draft_use_token);
+        launcher.connect("http://127.0.0.1:8787".into(), "test-token".into());
+        assert!(launcher.draft_use_token);
+        launcher.connect("http://127.0.0.1:8787".into(), String::new());
+        assert!(!launcher.draft_use_token);
+        assert!(launcher.draft_token.is_empty());
+        assert!(launcher.connected);
+        assert!(!launcher.settings);
+    }
+
+    #[test]
+    fn native_requests_support_optional_auth_and_json_content_type() {
+        let mut cases = vec![
+            ("/snapshot", None),
+            (
+                "/stacks",
+                Some(serde_json::json!({"path": "/tmp/toy/vm.yaml"})),
+            ),
+        ];
         for action in [Action::Up, Action::Stop, Action::Restart, Action::Down] {
-            cases.push(("/stacks/toy/actions", serde_json::json!({"action": action})));
+            cases.push((
+                "/stacks/toy/actions",
+                Some(serde_json::json!({"action": action})),
+            ));
         }
-        for (route, body) in cases {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let endpoint = format!("http://{}", listener.local_addr().unwrap());
-            let capture = std::thread::spawn(move || {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut start = String::new();
-                reader.read_line(&mut start).unwrap();
-                let mut headers = Vec::new();
-                loop {
-                    let mut line = String::new();
-                    assert_ne!(reader.read_line(&mut line).unwrap(), 0);
-                    if line == "\r\n" {
-                        break;
+        for token in ["test-token", "", "   "] {
+            for (route, body) in cases.iter().cloned() {
+                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+                let endpoint = format!("http://{}", listener.local_addr().unwrap());
+                let capture = std::thread::spawn(move || {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut start = String::new();
+                    reader.read_line(&mut start).unwrap();
+                    let mut headers = Vec::new();
+                    loop {
+                        let mut line = String::new();
+                        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        let (key, value) = line.split_once(':').unwrap();
+                        headers.push((key.to_ascii_lowercase(), value.trim().to_owned()));
                     }
-                    let (key, value) = line.split_once(':').unwrap();
-                    headers.push((key.to_ascii_lowercase(), value.trim().to_owned()));
-                }
-                let length: usize = headers
-                    .iter()
-                    .find(|(key, _)| key == "content-length")
+                    let length: usize = headers
+                        .iter()
+                        .find(|(key, _)| key == "content-length")
+                        .map_or(0, |(_, value)| value.parse().unwrap());
+                    let mut bytes = vec![0; length];
+                    reader.read_exact(&mut bytes).unwrap();
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+                    (start, headers, bytes)
+                });
+                let mut launcher = Launcher::default();
+                launcher.connect(endpoint, token.into());
+                let ctx = egui::Context::default();
+                let reply = if body.is_some() {
+                    launcher.request(&ctx, route, body.clone())
+                } else {
+                    launcher.tick(&ctx);
+                    launcher
+                        .poll
+                        .take()
+                        .expect("connected launcher polls without a token")
+                };
+                reply
+                    .recv_timeout(Duration::from_secs(10))
                     .unwrap()
-                    .1
-                    .parse()
                     .unwrap();
-                let mut bytes = vec![0; length];
-                reader.read_exact(&mut bytes).unwrap();
-                stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
-                (start, headers, bytes)
-            });
-            let mut launcher = Launcher::default();
-            launcher.connect(endpoint, "test-token".into());
-            let reply = launcher.request(&egui::Context::default(), route, Some(body.clone()));
-            reply
-                .recv_timeout(Duration::from_secs(10))
-                .unwrap()
-                .unwrap();
-            let (start, headers, bytes) = capture.join().unwrap();
-            assert_eq!(start, format!("POST /api{route} HTTP/1.1\r\n"));
-            let content_types: Vec<_> = headers
-                .iter()
-                .filter(|(key, _)| key == "content-type")
-                .map(|(_, value)| value.as_str())
-                .collect();
-            assert_eq!(content_types, ["application/json"], "body: {body}");
-            assert!(headers.contains(&("authorization".into(), "Bearer test-token".into())));
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
-                body
-            );
+                let (start, headers, bytes) = capture.join().unwrap();
+                let method = if body.is_some() { "POST" } else { "GET" };
+                assert_eq!(start, format!("{method} /api{route} HTTP/1.1\r\n"));
+                let content_types: Vec<_> = headers
+                    .iter()
+                    .filter(|(key, _)| key == "content-type")
+                    .map(|(_, value)| value.as_str())
+                    .collect();
+                let auth: Vec<_> = headers
+                    .iter()
+                    .filter(|(key, _)| key == "authorization")
+                    .map(|(_, value)| value.as_str())
+                    .collect();
+                if token.trim().is_empty() {
+                    assert!(auth.is_empty());
+                } else {
+                    assert_eq!(auth, ["Bearer test-token"]);
+                }
+                if let Some(body) = body {
+                    assert_eq!(content_types, ["application/json"], "body: {body}");
+                    assert_eq!(
+                        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+                        body
+                    );
+                } else {
+                    assert!(bytes.is_empty());
+                }
+            }
         }
     }
 }

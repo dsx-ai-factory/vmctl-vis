@@ -21,7 +21,10 @@ struct Args {
     /// Serve a Trunk build from this directory.
     #[arg(long)]
     dist: Option<PathBuf>,
-    /// Extra browser origin allowed to access the token-protected API.
+    /// Require a generated connection token.
+    #[arg(long)]
+    require_token: bool,
+    /// Extra browser origin allowed to access the API.
     #[arg(long)]
     allow_origin: Vec<String>,
 }
@@ -48,6 +51,11 @@ async fn run(args: Args) -> Result<()> {
         capture_bin: args.capture_bin,
         stacks: args.input.into_iter().chain(args.stack).collect(),
         dist: args.dist,
+        token: if args.require_token {
+            uuid::Uuid::new_v4().to_string()
+        } else {
+            String::new()
+        },
         ..Config::default()
     };
     config.origins.extend(args.allow_origin);
@@ -55,11 +63,9 @@ async fn run(args: Args) -> Result<()> {
     let service = Service::new(config)?;
     service.initialize().await?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
-    println!("Launcher: http://{}/#token={token}", listener.local_addr()?);
-    println!(
-        "Development UI: http://127.0.0.1:8080/#token={token}&backend=http://{}",
-        listener.local_addr()?
-    );
+    let (launcher, development) = connection_urls(listener.local_addr()?, &token);
+    println!("Launcher: {launcher}");
+    println!("Development UI: {development}");
     let shutdown = service.clone();
     tokio::spawn(async move {
         signals.wait().await;
@@ -69,9 +75,53 @@ async fn run(args: Args) -> Result<()> {
     service.serve(listener).await
 }
 
+fn connection_urls(address: SocketAddr, token: &str) -> (String, String) {
+    let backend = format!("http://{address}");
+    if token.is_empty() {
+        (
+            format!("{backend}/"),
+            format!("http://127.0.0.1:8080/#backend={backend}"),
+        )
+    } else {
+        (
+            format!("{backend}/#token={token}"),
+            format!("http://127.0.0.1:8080/#token={token}&backend={backend}"),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connection_token_requires_opt_in() {
+        assert!(!Args::try_parse_from(["server"]).unwrap().require_token);
+        assert!(
+            Args::try_parse_from(["server", "--require-token"])
+                .unwrap()
+                .require_token
+        );
+    }
+
+    #[test]
+    fn connection_urls_include_token_only_when_enabled() {
+        let address = "127.0.0.1:8787".parse().unwrap();
+        assert_eq!(
+            connection_urls(address, ""),
+            (
+                "http://127.0.0.1:8787/".into(),
+                "http://127.0.0.1:8080/#backend=http://127.0.0.1:8787".into(),
+            )
+        );
+        assert_eq!(
+            connection_urls(address, "test-token"),
+            (
+                "http://127.0.0.1:8787/#token=test-token".into(),
+                "http://127.0.0.1:8080/#token=test-token&backend=http://127.0.0.1:8787".into(),
+            )
+        );
+    }
 
     #[test]
     fn positional_stack_works_before_or_after_backend_options() {

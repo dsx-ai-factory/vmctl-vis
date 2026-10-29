@@ -19,6 +19,8 @@ from urllib.request import Request, urlopen
 
 from playwright.sync_api import sync_playwright
 
+from backend_connection import parse_launcher, auth_headers, browser_url
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/terminal-clipboard"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -54,12 +56,12 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-") as directory:
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line
-        origin, token = line.removeprefix("Launcher: ").split("/#token=")
+        origin, token = parse_launcher(line.removeprefix("Launcher: "))
 
         def api(path):
             with urlopen(
                 Request(
-                    origin + "/api" + path, headers={"Authorization": "Bearer " + token}
+                    origin + "/api" + path, headers=auth_headers(token)
                 ),
                 timeout=5,
             ) as response:
@@ -154,7 +156,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-") as directory:
                 page.wait_for_timeout(250)
                 assert not received(first, start), inputs[start:]
 
-            page.goto(origin + "/?editor#token=" + token)
+            page.goto(browser_url(origin, token, editor=True))
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(2000)
             click(446, 63)

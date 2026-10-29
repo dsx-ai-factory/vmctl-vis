@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from backend_connection import parse_launcher, auth_headers
+
 from PIL import Image
 from Xlib import X, display
 
@@ -130,13 +132,13 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line
-        origin, token = line.removeprefix("Launcher: ").split("/#token=")
+        origin, token = parse_launcher(line.removeprefix("Launcher: "))
 
         def stacks_ready():
             with urlopen(
                 Request(
                     origin + "/api/snapshot",
-                    headers={"Authorization": "Bearer " + token},
+                    headers=auth_headers(token),
                 ),
                 timeout=5,
             ) as response:
@@ -150,9 +152,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
                     "--editor",
                     "--backend",
                     origin,
-                    "--backend-token",
-                    token,
-                ],
+                ] + (["--backend-token", token] if token else []),
                 env={
                     **env,
                     "XDG_DATA_HOME": str(fixture / "data"),

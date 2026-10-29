@@ -48,8 +48,11 @@ For a remote backend, keep a local copy of its manifest as the scenario's
 
 ```sh
 vmctl-viz --scenario scenario.yaml --backend http://HOST:8787 \
-  --backend-token TOKEN --scenario-backend-source /remote/path/vm.yaml
+  --scenario-backend-source /remote/path/vm.yaml
 ```
+
+Connection tokens are off by default. Add `--backend-token TOKEN` when connecting
+to a server started with `--require-token`.
 
 The local copy is retained in the run artifacts. The explicit backend path
 identifies the live stack and supplies the base for relative resource paths;

@@ -149,14 +149,16 @@ script verifies that address and the DPU gateway before each workload.
 The route-target ASN defaults to the coworker's `4266030000`; it is checked in
 the live switch configuration.
 
-Use the existing launcher with the backend connection token:
+Use the existing launcher:
 
 ```sh
 python3 examples/scenarios/netris/run.py \
   examples/scenarios/netris-spark5/output/check.yaml \
-  --bin target/release/vmctl-viz \
-  --token-file /path/to/backend.token
+  --bin target/release/vmctl-viz
 ```
+
+Connection tokens are off by default. Add `--token-file /path/to/backend.token`
+when the backend requires a token.
 
 Then use `scenario.yaml` to record, or `live.yaml --interactive` to present.
 The launcher defaults to the retained Spark5 backend and registered manifest;

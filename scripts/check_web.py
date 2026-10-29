@@ -52,7 +52,8 @@ server = ThreadingHTTPServer(
     ("127.0.0.1", 0), partial(QuietHandler, directory=args.dist.parent)
 )
 Thread(target=server.serve_forever, daemon=True).start()
-url = f"http://127.0.0.1:{server.server_port}/{quote(args.dist.name)}/?editor"
+origin = f"http://127.0.0.1:{server.server_port}"
+url = f"{origin}/{quote(args.dist.name)}/?editor"
 try:
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -73,13 +74,14 @@ try:
         )
         requests = []
         page.on("request", lambda request: requests.append(request))
+        # Keep file editing isolated from live infrastructure while permitting
+        # the default connection's read-only snapshot polling.
+        page.route(origin + "/api/snapshot", lambda route: route.fulfill(json={
+            "observed_at": 0, "age_seconds": 0, "stacks": [], "warnings": [],
+        }))
         page.goto(url)
         page.wait_for_selector("#loading", state="detached")
         page.wait_for_timeout(300)
-        # The offline editor starts with connection settings available; dismiss
-        # them to exercise file editing without a backend.
-        page.mouse.click(338, 33)
-        page.wait_for_timeout(200)
 
         def click(x, y):
             page.mouse.click(x, y, delay=50)
@@ -212,7 +214,10 @@ try:
         print("errors", errors)
         assert not errors, errors
         assert all(
-            request.method == "GET" and request.url.startswith(url.split("?")[0])
+            request.method == "GET" and (
+                request.url.startswith(url.split("?")[0])
+                or request.url == origin + "/api/snapshot"
+            )
             for request in requests
         ), "Unexpected network access"
         print(

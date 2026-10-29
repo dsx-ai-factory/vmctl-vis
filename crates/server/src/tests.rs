@@ -18,6 +18,108 @@ fn assert_api_error(
 }
 
 #[tokio::test]
+async fn connection_token_is_optional_and_enforced_only_when_configured() {
+    assert!(Config::default().token.is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("lab.yaml");
+    std::fs::write(&manifest, "version: '0.6'\nname: lab\n").unwrap();
+    for token in ["", "test-token"] {
+        let service = Service::new(Config {
+            token: token.into(),
+            ..Default::default()
+        })
+        .unwrap();
+        for authorization in [None, Some("Bearer wrong-token"), Some("Bearer test-token")] {
+            let expected = if token.is_empty() || authorization == Some("Bearer test-token") {
+                StatusCode::OK
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
+            for (method, path, body) in [
+                ("GET", "/api/snapshot", String::new()),
+                (
+                    "POST",
+                    "/api/stacks",
+                    serde_json::json!({"path": manifest}).to_string(),
+                ),
+            ] {
+                let mut request = HttpRequest::builder()
+                    .method(method)
+                    .uri(path)
+                    .header(header::CONTENT_TYPE, "application/json");
+                if let Some(authorization) = authorization {
+                    request = request.header(header::AUTHORIZATION, authorization);
+                }
+                let response = service
+                    .router()
+                    .unwrap()
+                    .oneshot(request.body(Body::from(body)).unwrap())
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    response.status(),
+                    expected,
+                    "{method} {path}, token={token:?}, authorization={authorization:?}"
+                );
+            }
+        }
+        service.request_shutdown();
+        let response = service
+            .router()
+            .unwrap()
+            .oneshot(
+                HttpRequest::builder()
+                    .uri("/api/snapshot")
+                    .header(header::AUTHORIZATION, "Bearer test-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+#[tokio::test]
+async fn cors_origin_allowlist_applies_with_or_without_a_connection_token() {
+    for token in ["", "test-token"] {
+        let service = Service::new(Config {
+            token: token.into(),
+            ..Default::default()
+        })
+        .unwrap();
+        for (origin, allowed) in [
+            ("http://127.0.0.1:8080", true),
+            ("https://untrusted.example", false),
+        ] {
+            let response = service
+                .router()
+                .unwrap()
+                .oneshot(
+                    HttpRequest::builder()
+                        .method("OPTIONS")
+                        .uri("/api/stacks")
+                        .header(header::ORIGIN, origin)
+                        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(
+                            header::ACCESS_CONTROL_REQUEST_HEADERS,
+                            "authorization,content-type",
+                        )
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                allowed.then_some(&HeaderValue::from_static(origin)),
+                "token={token:?}, origin={origin}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn http_errors_distinguish_invalid_input_conflicts_missing_resources_and_outages() {
     let f = Fixture::new().await;
     let stack = f.service.stack(&id("lab")).await.unwrap();

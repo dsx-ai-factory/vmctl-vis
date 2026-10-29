@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from backend_connection import parse_launcher, auth_headers
+
 ROOT = Path(__file__).resolve().parents[1]
 if "--inside" not in sys.argv:
     subprocess.run(["unshare", "--user", "--map-root-user", "--net", "--", sys.executable, __file__, "--inside", *sys.argv[1:]], check=True)
@@ -68,9 +70,9 @@ try:
         processes.append(server)
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line
-        origin, token = line.removeprefix("Launcher: ").split("/#token=")
+        origin, token = parse_launcher(line.removeprefix("Launcher: "))
         def api(route, body=None):
-            request = Request(origin + "/api" + route, headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}, data=None if body is None else json.dumps(body).encode())
+            request = Request(origin + "/api" + route, headers={**auth_headers(token), "Content-Type": "application/json"}, data=None if body is None else json.dumps(body).encode())
             with urlopen(request, timeout=5) as response: return json.load(response)
         deadline = time.monotonic() + 10
         while not (stacks := api("/snapshot")["stacks"]):

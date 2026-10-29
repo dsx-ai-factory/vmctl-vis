@@ -35,6 +35,7 @@ just web /path/to/vm.yaml
 ```
 
 Open the **Launcher** URL printed in the terminal.
+Connection tokens are off by default. Use `just web --require-token` to require one.
 
 [Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)
 

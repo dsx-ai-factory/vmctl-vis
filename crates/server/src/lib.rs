@@ -42,6 +42,7 @@ pub struct Config {
     pub vm_bin: PathBuf,
     pub capture_bin: Option<PathBuf>,
     pub stacks: Vec<PathBuf>,
+    /// An empty token disables API authentication.
     pub token: String,
     pub dist: Option<PathBuf>,
     pub origins: Vec<String>,
@@ -55,7 +56,7 @@ impl Default for Config {
             vm_bin: "vm".into(),
             capture_bin: None,
             stacks: vec![],
-            token: uuid::Uuid::new_v4().to_string(),
+            token: String::new(),
             dist: None,
             origins: vec![
                 "http://127.0.0.1:8080".into(),
@@ -109,7 +110,6 @@ fn document(path: &Path) -> Result<Document> {
 
 impl Service {
     pub fn new(mut config: Config) -> Result<Arc<Self>> {
-        ensure!(!config.token.is_empty(), "a nonempty API token is required");
         if config.vm_bin.components().count() > 1 {
             config.vm_bin =
                 std::fs::canonicalize(&config.vm_bin).context("cannot resolve vm executable")?;
@@ -739,18 +739,17 @@ async fn authenticate(
     next: Next,
 ) -> Response {
     let _request = service.tasks.token();
-    let expected = format!("Bearer {}", service.config.token);
-    if request
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        != Some(expected.as_str())
-    {
-        return ApiError::new(
-            ErrorCode::Unauthorized,
-            "Enter the connection token printed by the launcher service.",
-        )
-        .into_response();
+    if !service.config.token.is_empty() {
+        let expected = format!("Bearer {}", service.config.token);
+        if request
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            != Some(expected.as_str())
+        {
+            return ApiError::new(ErrorCode::Unauthorized, "Enter a valid connection token.")
+                .into_response();
+        }
     }
     if service.stop.is_cancelled() {
         return ApiError::unavailable("Backend is shutting down.").into_response();

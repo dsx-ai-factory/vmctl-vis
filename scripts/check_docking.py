@@ -17,6 +17,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright
 
+from backend_connection import parse_launcher, auth_headers, browser_url
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/docking-check"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -40,9 +42,9 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line
-        origin, token = line.removeprefix("Launcher: ").split("/#token=")
+        origin, token = parse_launcher(line.removeprefix("Launcher: "))
         def api(route):
-            with urlopen(Request(origin + "/api" + route, headers={"Authorization": "Bearer " + token}), timeout=5) as r: return json.load(r)
+            with urlopen(Request(origin + "/api" + route, headers=auth_headers(token)), timeout=5) as r: return json.load(r)
         deadline = time.monotonic() + 10
         while not api("/snapshot")["stacks"]:
             assert time.monotonic() < deadline
@@ -70,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             def finished(request):
                 response(request.response())
             page.on("requestfinished", finished)
-            page.goto(origin + "/?editor#token=" + token)
+            page.goto(browser_url(origin, token, editor=True))
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(2000)
             def click(x,y):
@@ -220,7 +222,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             assert set(shells) == {"app", "worker"}, shells
             assert not errors, errors
             page.remove_listener("requestfinished", finished)
-            page.goto(origin + "/?editor#token=" + token)
+            page.goto(browser_url(origin, token, editor=True))
             page.reload()
             page.wait_for_selector("#loading", state="detached")
             page.wait_for_timeout(1200)

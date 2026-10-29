@@ -13,6 +13,10 @@ extern "C" {
     fn download_file(name: &str, bytes: &[u8], mime: &str) -> std::result::Result<(), JsValue>;
     #[wasm_bindgen(js_name = setDirty)]
     fn set_dirty(dirty: bool);
+    #[wasm_bindgen(js_name = selectedStack)]
+    fn selected_stack() -> Option<String>;
+    #[wasm_bindgen(js_name = setSelectedStack)]
+    fn set_selected_stack(id: Option<&str>);
 }
 
 #[derive(Default)]
@@ -20,6 +24,7 @@ pub(crate) struct Browser {
     picking: bool,
     picked: Rc<RefCell<Option<Result<Option<Document>>>>>,
     replacement: Option<Document>,
+    pending_stack: Option<String>,
 }
 
 pub async fn start(canvas: web_sys::HtmlCanvasElement) -> std::result::Result<(), JsValue> {
@@ -42,6 +47,7 @@ pub async fn start(canvas: web_sys::HtmlCanvasElement) -> std::result::Result<()
                 }
                 app.output = "stack.yaml".into();
                 app.diagram_path = "stack.svg".into();
+                app.browser.pending_stack = selected_stack().filter(|id| !id.is_empty());
                 Ok(Box::new(app))
             }),
         )
@@ -119,6 +125,25 @@ impl App {
     }
 
     pub(super) fn browser_input(&mut self, ctx: &egui::Context) {
+        // Wait for the backend's first observation, including after connecting
+        // through the dialog. Its initial snapshot has no inventory yet.
+        if !self.doc.dirty()
+            && self
+                .launcher
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.observed_at != 0)
+            && let Some(id) = self.browser.pending_stack.take()
+        {
+            if self
+                .launcher
+                .snapshot()
+                .is_some_and(|snapshot| snapshot.stacks.iter().any(|stack| stack.id == id))
+            {
+                self.launcher.open_manifest(ctx, &id);
+            } else {
+                self.report(Err(anyhow::anyhow!("Live stack not found: {id}")), "");
+            }
+        }
         let picked = self.browser.picked.borrow_mut().take();
         if let Some(result) = picked {
             self.browser.picking = false;
@@ -169,6 +194,8 @@ impl App {
     }
 
     fn open_document(&mut self, doc: Document) {
+        self.browser.pending_stack = None;
+        set_selected_stack(None);
         let filename = doc
             .source
             .as_ref()
@@ -196,6 +223,11 @@ impl App {
         self.property_filter.clear();
         self.workspace.open(crate::workspace::Panel::Topology);
         self.diagram_open = false;
+    }
+
+    pub(super) fn browser_live_stack_opened(&mut self, id: &str) {
+        self.browser.pending_stack = None;
+        set_selected_stack(Some(id));
     }
 
     pub(super) fn start_work(&mut self, _export: bool) {

@@ -37,6 +37,10 @@ just web /path/to/vm.yaml
 Open the **Launcher** URL printed in the terminal.
 Connection tokens are off by default. Use `just web --require-token` to require one.
 
+Selecting **File → Open live stack** adds `?stack=<stack-id>` to the browser URL.
+Bookmark or copy this URL to reopen that config after connecting to its backend.
+If the backend requires a token, append the launcher's `#token=…` fragment.
+
 [Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)
 
 ## Recorded desktop scenarios

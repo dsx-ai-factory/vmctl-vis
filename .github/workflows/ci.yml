@@ -182,19 +182,19 @@ jobs:
       - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }} -- --test-threads=1
       # Match the test feature set so normal CI reuses its compiled dependencies.
       - name: Build development executables
-        if: ${{ !inputs.release }}
+        if: ${{ !inputs.release && matrix.platform != 'linux-x64' }}
         run: cargo build --locked --workspace --all-features --target ${{ matrix.target }}
       - name: Build release executables
-        if: inputs.release
+        # The desktop scenario check measures rendering throughput; exercise the
+        # optimized application even when CI is not producing release archives.
+        if: inputs.release || matrix.platform == 'linux-x64'
         run: cargo build --locked --release -p vmctl-viz-cli -p vmctl-viz-server --target ${{ matrix.target }}
       - name: Check desktop scenarios
         if: matrix.platform == 'linux-x64'
-        env:
-          SCENARIO_PROFILE: ${{ inputs.release && 'release' || 'debug' }}
         run: |
           python scripts/check_scenario.py \
-            --bin "target/${{ matrix.target }}/$SCENARIO_PROFILE/vmctl-viz" \
-            --server "target/${{ matrix.target }}/$SCENARIO_PROFILE/vmctl-viz-server" \
+            --bin "target/${{ matrix.target }}/release/vmctl-viz" \
+            --server "target/${{ matrix.target }}/release/vmctl-viz-server" \
             --xvfb /usr/bin/Xvfb --capture-fps 30
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: failure() && matrix.platform == 'linux-x64'

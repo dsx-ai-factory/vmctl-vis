@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "740f6a42ebaf39cc7e96a9d8e203b2e1583e1e31e5e128308bd9555537c4869d",
+  "cargo_lock_sha256": "3943800f027426da81742ded6ed97437b8a2b2d398ef1d87029388616bb19b81",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -1357,59 +1357,6 @@
     },
     {
       "name": "base64",
-      "version": "0.22.1",
-      "purl": "pkg:cargo/base64@0.22.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6",
-      "download_url": "https://static.crates.io/crates/base64/base64-0.22.1.crate",
-      "repository": "https://github.com/marshallpierce/rust-base64",
-      "source_revision": "e14400697453bcc85997119b874bc03d9601d0af",
-      "authors": [
-        "Marshall Pierce <marshall@mpierce.org>"
-      ],
-      "license_expression": "MIT OR Apache-2.0",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/base64/0.22.1/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/base64/0.22.1/source/LICENSE-APACHE",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "0dd882e53de11566d50f8e8e2d5a651bcf3fabee4987d70f306233cf39094ba7",
-          "url": "https://docs.rs/crate/base64/0.22.1/source/LICENSE-MIT",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "usvg@0.47.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "bench",
-        "example",
-        "lib",
-        "test"
-      ],
-      "features": [
-        "alloc",
-        "default",
-        "std"
-      ]
-    },
-    {
-      "name": "base64",
       "version": "0.23.1",
       "purl": "pkg:cargo/base64@0.23.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1453,6 +1400,12 @@
           "workspace": false,
           "kind": "normal",
           "target": null
+        },
+        {
+          "from": "usvg@0.49.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
         }
       ],
       "cargo_target_kinds": [
@@ -1463,6 +1416,8 @@
       ],
       "features": [
         "alloc",
+        "default",
+        "simd-unsafe",
         "std"
       ]
     },
@@ -1759,6 +1714,12 @@
           "target": null
         },
         {
+          "from": "nix@0.31.3",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
           "from": "notify-types@2.1.0",
           "workspace": false,
           "kind": "normal",
@@ -1903,12 +1864,6 @@
           "target": null
         },
         {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
           "from": "smithay-client-toolkit@0.19.2",
           "workspace": false,
           "kind": "normal",
@@ -1927,7 +1882,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -2425,13 +2380,13 @@
           "target": null
         },
         {
-          "from": "rgb@0.8.53",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "rustybuzz@0.20.1",
+          "from": "rgb@0.8.53",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -2700,7 +2655,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -3091,6 +3046,12 @@
           "target": null
         },
         {
+          "from": "nix@0.31.3",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
           "from": "parking_lot_core@0.9.12",
           "workspace": false,
           "kind": "normal",
@@ -3239,6 +3200,12 @@
         },
         {
           "from": "naga@30.0.1",
+          "workspace": false,
+          "kind": "build",
+          "target": null
+        },
+        {
+          "from": "nix@0.31.3",
           "workspace": false,
           "kind": "build",
           "target": null
@@ -4075,52 +4042,6 @@
       ]
     },
     {
-      "name": "core_maths",
-      "version": "0.1.1",
-      "purl": "pkg:cargo/core_maths@0.1.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "77745e017f5edba1a9c1d854f6f3a52dac8a12dd5af5d2f54aecf61e43d80d30",
-      "download_url": "https://static.crates.io/crates/core_maths/core_maths-0.1.1.crate",
-      "repository": "https://github.com/robertbastian/core_maths",
-      "source_revision": "d8ea96acac3893ad9a7e16cd7526936fbfc51021",
-      "authors": [
-        "Robert Bastian <me@robertbastian.dev"
-      ],
-      "license_expression": "MIT",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/core_maths/0.1.1/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "9ebf8c4cc0b735ca13a766451f7b8097db3185975ceb2ba94b5abf439156a91f",
-          "url": "https://docs.rs/crate/core_maths/0.1.1/source/LICENSE",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "ttf-parser@0.25.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "lib"
-      ],
-      "features": []
-    },
-    {
       "name": "cpufeatures",
       "version": "0.2.17",
       "purl": "pkg:cargo/cpufeatures@0.2.17",
@@ -4474,7 +4395,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -6300,12 +6221,6 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
-        {
-          "from": "usvg@0.47.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
         }
       ],
       "cargo_target_kinds": [
@@ -6474,30 +6389,30 @@
     },
     {
       "name": "fontdb",
-      "version": "0.23.0",
-      "purl": "pkg:cargo/fontdb@0.23.0",
+      "version": "0.24.0",
+      "purl": "pkg:cargo/fontdb@0.24.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "457e789b3d1202543297a350643cf459f836cade38934e7a4cf6a39e7cde2905",
-      "download_url": "https://static.crates.io/crates/fontdb/fontdb-0.23.0.crate",
+      "crate_sha256": "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f",
+      "download_url": "https://static.crates.io/crates/fontdb/fontdb-0.24.0.crate",
       "repository": "https://github.com/RazrFalcon/fontdb",
-      "source_revision": "62cfd96671eba4debe73eeecf541b1a3a051d223",
+      "source_revision": "ecb707e6096b59146b750f66a32c125a43515192",
       "authors": [
         "Yevhenii Reizner <razrfalcon@gmail.com>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/fontdb/0.23.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/fontdb/0.24.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
           "sha256": "59a1fdac3bd550043599bd159fd70f09a1108c2b09e3751d39b11e1ff8e51f00",
-          "url": "https://docs.rs/crate/fontdb/0.23.0/source/LICENSE",
+          "url": "https://docs.rs/crate/fontdb/0.24.0/source/LICENSE",
           "origin": "crate"
         },
         {
           "path": "tests/fonts/LICENSE.txt",
           "sha256": "b84fdd2c3da5db56385cdbb639795e90aa3e035c53bc3591135f18df3331451f",
-          "url": "https://docs.rs/crate/fontdb/0.23.0/source/tests/fonts/LICENSE.txt",
+          "url": "https://docs.rs/crate/fontdb/0.24.0/source/tests/fonts/LICENSE.txt",
           "origin": "crate"
         }
       ],
@@ -6507,7 +6422,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -6824,7 +6739,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -7038,7 +6953,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -7282,7 +7197,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7291,12 +7205,6 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
-        {
-          "from": "tempfile@3.27.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         }
       ],
       "cargo_target_kinds": [
@@ -7339,6 +7247,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7349,7 +7258,13 @@
           "target": "cfg(windows)"
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "tempfile@3.27.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
+        },
+        {
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(not(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"))))"
@@ -7966,6 +7881,12 @@
           "workspace": false,
           "kind": "normal",
           "target": null
+        },
+        {
+          "from": "usvg@0.49.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
         }
       ],
       "cargo_target_kinds": [
@@ -8293,7 +8214,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8375,7 +8296,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8430,7 +8351,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8470,7 +8391,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8581,7 +8502,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8768,24 +8689,24 @@
     },
     {
       "name": "imagesize",
-      "version": "0.14.0",
-      "purl": "pkg:cargo/imagesize@0.14.0",
+      "version": "0.15.0",
+      "purl": "pkg:cargo/imagesize@0.15.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "09e54e57b4c48b40f7aec75635392b12b3421fa26fe8b4332e63138ed278459c",
-      "download_url": "https://static.crates.io/crates/imagesize/imagesize-0.14.0.crate",
+      "crate_sha256": "65b27460c2c92b037f3f94c538ed9a3342f3fdf923606781629ccb35f82d042a",
+      "download_url": "https://static.crates.io/crates/imagesize/imagesize-0.15.0.crate",
       "repository": "https://github.com/Roughsketch/imagesize",
-      "source_revision": "672f2a61dddb3cb8e42c15c4c4dd11cb5d970abd",
+      "source_revision": "7dba0c7ae38ee1b90024f82cbb8fab12d6b1b4eb",
       "authors": [
         "Maid Dog <maiddogsrl@gmail.com>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/imagesize/0.14.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/imagesize/0.15.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
-          "sha256": "436637bd4909fde7e14c899e9ff2cdd440b5968df12d431f1651f11db19bc2ef",
-          "url": "https://docs.rs/crate/imagesize/0.14.0/source/LICENSE",
+          "sha256": "fa0d694967d5c279e70a5c7b7e4b9929e4c1c8c1b8506998e66fc2f1547b200a",
+          "url": "https://docs.rs/crate/imagesize/0.15.0/source/LICENSE",
           "origin": "crate"
         }
       ],
@@ -8795,7 +8716,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8807,9 +8728,13 @@
       ],
       "features": [
         "aesprite",
+        "astc",
+        "atc",
         "bmp",
         "dds",
         "default",
+        "eac",
+        "etc2",
         "exr",
         "farbfeld",
         "gif",
@@ -8824,6 +8749,7 @@
         "png",
         "pnm",
         "psd",
+        "pvrtc",
         "qoi",
         "tga",
         "tiff",
@@ -9167,7 +9093,7 @@
           "target": null
         },
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -9540,7 +9466,7 @@
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"), target_feature = \"atomics\"))"
@@ -9846,7 +9772,7 @@
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -10221,6 +10147,12 @@
           "target": null
         },
         {
+          "from": "nix@0.31.3",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
           "from": "notify@8.2.0",
           "workspace": false,
           "kind": "normal",
@@ -10502,12 +10434,6 @@
         "normal"
       ],
       "dependency_edges": [
-        {
-          "from": "core_maths@0.1.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
         {
           "from": "naga@30.0.1",
           "workspace": false,
@@ -10975,7 +10901,7 @@
           "target": null
         },
         {
-          "from": "fontdb@0.23.0",
+          "from": "fontdb@0.24.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11041,19 +10967,13 @@
           "target": null
         },
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
         },
         {
           "from": "rustls@0.23.46",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "rustybuzz@0.20.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11107,7 +11027,7 @@
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11520,7 +11440,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11561,7 +11481,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -12177,7 +12097,45 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
+        }
+      ],
+      "cargo_target_kinds": [
+        "custom-build",
+        "lib",
+        "test"
+      ],
+      "features": [
+        "default",
+        "fs",
+        "term"
+      ]
+    },
+    {
+      "name": "nix",
+      "version": "0.31.3",
+      "purl": "pkg:cargo/nix@0.31.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "crate_sha256": "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d",
+      "download_url": "https://static.crates.io/crates/nix/nix-0.31.3.crate",
+      "repository": "https://github.com/nix-rust/nix",
+      "source_revision": "b5933ca178802b558a667514f717a86b3a1cedcc",
+      "authors": [],
+      "license_expression": "MIT",
+      "declared_license_file": null,
+      "license_url": "https://docs.rs/crate/nix/0.31.3/source/Cargo.toml",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70",
+          "url": "https://docs.rs/crate/nix/0.31.3/source/LICENSE",
+          "origin": "crate"
+        }
+      ],
+      "notice_status": "texts-collected-review-pending",
+      "usage_scopes": [
+        "normal"
+      ],
+      "dependency_edges": [
         {
           "from": "vmctl-viz-cli@0.1.0",
           "workspace": true,
@@ -12199,10 +12157,8 @@
       "features": [
         "default",
         "feature",
-        "fs",
         "process",
         "signal",
-        "term",
         "user"
       ]
     },
@@ -15040,7 +14996,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -15096,13 +15052,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -15296,7 +15252,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -16669,7 +16625,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -16710,6 +16665,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -17473,28 +17429,28 @@
     },
     {
       "name": "resvg",
-      "version": "0.47.0",
-      "purl": "pkg:cargo/resvg@0.47.0",
+      "version": "0.49.0",
+      "purl": "pkg:cargo/resvg@0.49.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "9be183ad6a216aa96f33e4c8033b0988b8b3ea6fd2359d19af5bac4643fd8e81",
-      "download_url": "https://static.crates.io/crates/resvg/resvg-0.47.0.crate",
+      "crate_sha256": "1572844b6727a1bf842190e9947641a68ac44bed83f50afb4bd1407a2564bee8",
+      "download_url": "https://static.crates.io/crates/resvg/resvg-0.49.0.crate",
       "repository": "https://github.com/linebender/resvg",
-      "source_revision": "3a0fdba53ccf2d346b54cc53ba7adf0ee60d0707",
+      "source_revision": "66ee0dc7d787d7e0b0ab3085b7849f78838cf2ba",
       "authors": [],
       "license_expression": "Apache-2.0 OR MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/resvg/0.47.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/resvg/0.49.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
           "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
-          "url": "https://docs.rs/crate/resvg/0.47.0/source/LICENSE-APACHE",
+          "url": "https://docs.rs/crate/resvg/0.49.0/source/LICENSE-APACHE",
           "origin": "crate"
         },
         {
           "path": "LICENSE-MIT",
           "sha256": "f5d934dc281b44e0003ee461ac740b18b6629a454decd872c774d34e4ee0b21d",
-          "url": "https://docs.rs/crate/resvg/0.47.0/source/LICENSE-MIT",
+          "url": "https://docs.rs/crate/resvg/0.49.0/source/LICENSE-MIT",
           "origin": "crate"
         }
       ],
@@ -17555,7 +17511,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -17749,7 +17705,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -18370,59 +18326,6 @@
         "test"
       ],
       "features": []
-    },
-    {
-      "name": "rustybuzz",
-      "version": "0.20.1",
-      "purl": "pkg:cargo/rustybuzz@0.20.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "fd3c7c96f8a08ee34eff8857b11b49b07d71d1c3f4e88f8a88d4c9e9f90b1702",
-      "download_url": "https://static.crates.io/crates/rustybuzz/rustybuzz-0.20.1.crate",
-      "repository": "https://github.com/harfbuzz/rustybuzz",
-      "source_revision": "8c52723ff75e91a33ae36e527baed871097e64bf",
-      "authors": [
-        "Caleb Maclennan <caleb@alerque.com>",
-        "Laurenz Stampfl <laurenz.stampfl@gmail.com>",
-        "Yevhenii Reizner <razrfalcon@gmail.com>",
-        "خالد حسني (Khaled Hosny) <khaled@aliftype.com>"
-      ],
-      "license_expression": "MIT",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/rustybuzz/0.20.1/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE",
-          "sha256": "3a7c3f0b887abb7c638faf022d29257418458614c6724b120ceeffb279f9c7d2",
-          "url": "https://docs.rs/crate/rustybuzz/0.20.1/source/LICENSE",
-          "origin": "crate"
-        },
-        {
-          "path": "scripts/ms-use/COPYING",
-          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
-          "url": "https://docs.rs/crate/rustybuzz/0.20.1/source/scripts/ms-use/COPYING",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "usvg@0.47.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "example",
-        "lib"
-      ],
-      "features": [
-        "default",
-        "std"
-      ]
     },
     {
       "name": "ryu",
@@ -19084,7 +18987,7 @@
           "target": null
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -19999,7 +19902,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20062,7 +19965,7 @@
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20116,6 +20019,12 @@
         },
         {
           "from": "glifo@0.2.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20209,7 +20118,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "fontdb@0.23.0",
+          "from": "fontdb@0.24.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20309,12 +20218,6 @@
         },
         {
           "from": "peniko@0.6.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "rustybuzz@0.20.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20758,7 +20661,7 @@
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -20897,13 +20800,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -21738,7 +21641,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -21791,7 +21694,7 @@
           "target": null
         },
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -21846,7 +21749,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "fontdb@0.23.0",
+          "from": "fontdb@0.24.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -21916,7 +21819,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22053,7 +21956,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22280,24 +22183,24 @@
     },
     {
       "name": "tower-http",
-      "version": "0.6.11",
-      "purl": "pkg:cargo/tower-http@0.6.11",
+      "version": "0.7.1",
+      "purl": "pkg:cargo/tower-http@0.7.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840",
-      "download_url": "https://static.crates.io/crates/tower-http/tower-http-0.6.11.crate",
+      "crate_sha256": "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c",
+      "download_url": "https://static.crates.io/crates/tower-http/tower-http-0.7.1.crate",
       "repository": "https://github.com/tower-rs/tower-http",
-      "source_revision": "1d082ef7bdb6d80a2964698804a46c338b4c6a99",
+      "source_revision": "c9414514a421b07b6520e040a3fd6a579b0c5e1b",
       "authors": [
         "Tower Maintainers <team@tower-rs.com>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/tower-http/0.6.11/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/tower-http/0.7.1/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
           "sha256": "5049cf464977eff4b4fcfa7988d84e74116956a3eb9d5f1d451b3f828f945233",
-          "url": "https://docs.rs/crate/tower-http/0.6.11/source/LICENSE",
+          "url": "https://docs.rs/crate/tower-http/0.7.1/source/LICENSE",
           "origin": "crate"
         }
       ],
@@ -22325,7 +22228,6 @@
         "httpdate",
         "mime",
         "mime_guess",
-        "percent-encoding",
         "set-status",
         "tokio-util"
       ]
@@ -22372,7 +22274,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22437,7 +22339,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -23055,85 +22957,6 @@
       ]
     },
     {
-      "name": "ttf-parser",
-      "version": "0.25.1",
-      "purl": "pkg:cargo/ttf-parser@0.25.1",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31",
-      "download_url": "https://static.crates.io/crates/ttf-parser/ttf-parser-0.25.1.crate",
-      "repository": "https://github.com/harfbuzz/ttf-parser",
-      "source_revision": "56c33b910b03ca152f78363ec471c5dfd97c3069",
-      "authors": [
-        "Caleb Maclennan <caleb@alerque.com>",
-        "Laurenz Stampfl <laurenz.stampfl@gmail.com>",
-        "Yevhenii Reizner <razrfalcon@gmail.com>",
-        "خالد حسني (Khaled Hosny) <khaled@aliftype.com>"
-      ],
-      "license_expression": "MIT OR Apache-2.0",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/ttf-parser/0.25.1/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/ttf-parser/0.25.1/source/LICENSE-APACHE",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "f3c9fe731c701ed77fd5fbaac573872af04dc5869385eb9bd5e3c73c42713814",
-          "url": "https://docs.rs/crate/ttf-parser/0.25.1/source/LICENSE-MIT",
-          "origin": "crate"
-        },
-        {
-          "path": "tests/fonts/colr_1_LICENSE",
-          "sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
-          "url": "https://docs.rs/crate/ttf-parser/0.25.1/source/tests/fonts/colr_1_LICENSE",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "fontdb@0.23.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "usvg@0.47.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "example",
-        "lib",
-        "test"
-      ],
-      "features": [
-        "apple-layout",
-        "core_maths",
-        "default",
-        "glyph-names",
-        "gvar-alloc",
-        "no-std-float",
-        "opentype-layout",
-        "std",
-        "variable-fonts"
-      ]
-    },
-    {
       "name": "type-map",
       "version": "0.5.1",
       "purl": "pkg:cargo/type-map@0.5.1",
@@ -23384,7 +23207,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -23398,98 +23221,6 @@
         "hardcoded-data",
         "std"
       ]
-    },
-    {
-      "name": "unicode-bidi-mirroring",
-      "version": "0.4.0",
-      "purl": "pkg:cargo/unicode-bidi-mirroring@0.4.0",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "5dfa6e8c60bb66d49db113e0125ee8711b7647b5579dc7f5f19c42357ed039fe",
-      "download_url": "https://static.crates.io/crates/unicode-bidi-mirroring/unicode-bidi-mirroring-0.4.0.crate",
-      "repository": "https://github.com/RazrFalcon/unicode-bidi-mirroring",
-      "source_revision": "ba8e39b2a3b90d18d1dc2a1ddd1ee3a4a48fd63e",
-      "authors": [
-        "Yevhenii Reizner <razrfalcon@gmail.com>"
-      ],
-      "license_expression": "MIT/Apache-2.0",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/unicode-bidi-mirroring/0.4.0/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/unicode-bidi-mirroring/0.4.0/source/LICENSE-APACHE",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "59a1fdac3bd550043599bd159fd70f09a1108c2b09e3751d39b11e1ff8e51f00",
-          "url": "https://docs.rs/crate/unicode-bidi-mirroring/0.4.0/source/LICENSE-MIT",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "lib"
-      ],
-      "features": []
-    },
-    {
-      "name": "unicode-ccc",
-      "version": "0.4.0",
-      "purl": "pkg:cargo/unicode-ccc@0.4.0",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "ce61d488bcdc9bc8b5d1772c404828b17fc481c0a582b5581e95fb233aef503e",
-      "download_url": "https://static.crates.io/crates/unicode-ccc/unicode-ccc-0.4.0.crate",
-      "repository": "https://github.com/RazrFalcon/unicode-ccc",
-      "source_revision": "cd2218002fe159d0c01dc084fb6eef883d0cd553",
-      "authors": [
-        "Yevhenii Reizner <razrfalcon@gmail.com>"
-      ],
-      "license_expression": "MIT/Apache-2.0",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/unicode-ccc/0.4.0/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/unicode-ccc/0.4.0/source/LICENSE-APACHE",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "59a1fdac3bd550043599bd159fd70f09a1108c2b09e3751d39b11e1ff8e51f00",
-          "url": "https://docs.rs/crate/unicode-ccc/0.4.0/source/LICENSE-MIT",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "lib"
-      ],
-      "features": []
     },
     {
       "name": "unicode-general-category",
@@ -23619,62 +23350,6 @@
       "features": []
     },
     {
-      "name": "unicode-properties",
-      "version": "0.1.4",
-      "purl": "pkg:cargo/unicode-properties@0.1.4",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "7df058c713841ad818f1dc5d3fd88063241cc61f49f5fbea4b951e8cf5a8d71d",
-      "download_url": "https://static.crates.io/crates/unicode-properties/unicode-properties-0.1.4.crate",
-      "repository": "https://github.com/unicode-rs/unicode-properties",
-      "source_revision": "5397cff4305ae3783a0770ac71c2e160fb137082",
-      "authors": [
-        "Charles Lew <crlf0710@gmail.com>",
-        "Manish Goregaokar <manishsmail@gmail.com>"
-      ],
-      "license_expression": "MIT/Apache-2.0",
-      "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/unicode-properties/0.1.4/source/Cargo.toml",
-      "notice_files": [
-        {
-          "path": "COPYRIGHT",
-          "sha256": "23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d",
-          "url": "https://docs.rs/crate/unicode-properties/0.1.4/source/COPYRIGHT",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-APACHE",
-          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/unicode-properties/0.1.4/source/LICENSE-APACHE",
-          "origin": "crate"
-        },
-        {
-          "path": "LICENSE-MIT",
-          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
-          "url": "https://docs.rs/crate/unicode-properties/0.1.4/source/LICENSE-MIT",
-          "origin": "crate"
-        }
-      ],
-      "notice_status": "texts-collected-review-pending",
-      "usage_scopes": [
-        "normal"
-      ],
-      "dependency_edges": [
-        {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        }
-      ],
-      "cargo_target_kinds": [
-        "lib",
-        "test"
-      ],
-      "features": [
-        "general-category"
-      ]
-    },
-    {
       "name": "unicode-script",
       "version": "0.5.8",
       "purl": "pkg:cargo/unicode-script@0.5.8",
@@ -23709,13 +23384,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "rustybuzz@0.20.1",
-          "workspace": false,
-          "kind": "normal",
-          "target": null
-        },
-        {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -23828,7 +23497,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -23887,7 +23556,7 @@
           "target": null
         },
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24099,28 +23768,28 @@
     },
     {
       "name": "usvg",
-      "version": "0.47.0",
-      "purl": "pkg:cargo/usvg@0.47.0",
+      "version": "0.49.0",
+      "purl": "pkg:cargo/usvg@0.49.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "d46cf96c5f498d36b7a9693bc6a7075c0bb9303189d61b2249b0dc3d309c07de",
-      "download_url": "https://static.crates.io/crates/usvg/usvg-0.47.0.crate",
+      "crate_sha256": "d09b73ee83641d390ad7ffd9000f347b16eb128e437675b6ff277ea5c7fcf22c",
+      "download_url": "https://static.crates.io/crates/usvg/usvg-0.49.0.crate",
       "repository": "https://github.com/linebender/resvg",
-      "source_revision": "3a0fdba53ccf2d346b54cc53ba7adf0ee60d0707",
+      "source_revision": "66ee0dc7d787d7e0b0ab3085b7849f78838cf2ba",
       "authors": [],
       "license_expression": "Apache-2.0 OR MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/usvg/0.47.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/usvg/0.49.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
           "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
-          "url": "https://docs.rs/crate/usvg/0.47.0/source/LICENSE-APACHE",
+          "url": "https://docs.rs/crate/usvg/0.49.0/source/LICENSE-APACHE",
           "origin": "crate"
         },
         {
           "path": "LICENSE-MIT",
           "sha256": "f5d934dc281b44e0003ee461ac740b18b6629a454decd872c774d34e4ee0b21d",
-          "url": "https://docs.rs/crate/usvg/0.47.0/source/LICENSE-MIT",
+          "url": "https://docs.rs/crate/usvg/0.49.0/source/LICENSE-MIT",
           "origin": "crate"
         }
       ],
@@ -24130,7 +23799,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "resvg@0.47.0",
+          "from": "resvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24141,13 +23810,16 @@
         "lib"
       ],
       "features": [
+        "base64",
         "fontdb",
-        "rustybuzz",
+        "harfrust",
+        "skrifa",
         "text",
-        "ttf-parser",
         "unicode-bidi",
         "unicode-script",
-        "unicode-vo"
+        "unicode-vo",
+        "writer",
+        "xmlwriter"
       ]
     },
     {
@@ -24259,13 +23931,13 @@
     },
     {
       "name": "uuid",
-      "version": "1.28.0",
-      "purl": "pkg:cargo/uuid@1.28.0",
+      "version": "1.29.0",
+      "purl": "pkg:cargo/uuid@1.29.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606",
-      "download_url": "https://static.crates.io/crates/uuid/uuid-1.28.0.crate",
+      "crate_sha256": "4a0e2d11620c50695fe12bbbfde96b3477fe606e7284c22d505c12ce51214514",
+      "download_url": "https://static.crates.io/crates/uuid/uuid-1.29.0.crate",
       "repository": "https://github.com/uuid-rs/uuid",
-      "source_revision": "276c23628a669ca9fca637f3326c21b114e88049",
+      "source_revision": "4643e607d0ded1f2f95c1c427456e17bd5edf708",
       "authors": [
         "Ashley Mannix<ashleymannix@live.com.au>",
         "Dylan DPC<dylan.dpc@gmail.com>",
@@ -24273,18 +23945,18 @@
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/uuid/1.28.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/uuid/1.29.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/uuid/1.28.0/source/LICENSE-APACHE",
+          "url": "https://docs.rs/crate/uuid/1.29.0/source/LICENSE-APACHE",
           "origin": "crate"
         },
         {
           "path": "LICENSE-MIT",
           "sha256": "436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d",
-          "url": "https://docs.rs/crate/uuid/1.28.0/source/LICENSE-MIT",
+          "url": "https://docs.rs/crate/uuid/1.29.0/source/LICENSE-MIT",
           "origin": "crate"
         }
       ],
@@ -24531,24 +24203,24 @@
     },
     {
       "name": "vt100",
-      "version": "0.16.2",
-      "purl": "pkg:cargo/vt100@0.16.2",
+      "version": "0.18.1",
+      "purl": "pkg:cargo/vt100@0.18.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "054ff75fb8fa83e609e685106df4faeffdf3a735d3c74ebce97ec557d5d36fd9",
-      "download_url": "https://static.crates.io/crates/vt100/vt100-0.16.2.crate",
+      "crate_sha256": "eb05cdd19ae8707bf6a0a269972c07e6358103a7079faec749dec318a5b3dc23",
+      "download_url": "https://static.crates.io/crates/vt100/vt100-0.18.1.crate",
       "repository": "https://github.com/doy/vt100-rust",
-      "source_revision": "eb66ffaf7d771c13303ef73b29f6f2a56fdacecf",
+      "source_revision": "fb0f54ec7222f4805f33cd3ca530229e0a0fe6ad",
       "authors": [
         "Jesse Luehrs <doy@tozt.net>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/vt100/0.16.2/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/vt100/0.18.1/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
           "sha256": "53a04b0a11073f3d0183c31a4b7bdf9a3f68d453adeec136e59e5a9d9a554370",
-          "url": "https://docs.rs/crate/vt100/0.16.2/source/LICENSE",
+          "url": "https://docs.rs/crate/vt100/0.18.1/source/LICENSE",
           "origin": "crate"
         }
       ],
@@ -24567,7 +24239,10 @@
       "cargo_target_kinds": [
         "lib"
       ],
-      "features": []
+      "features": [
+        "default",
+        "std"
+      ]
     },
     {
       "name": "vte",
@@ -24605,7 +24280,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24616,7 +24291,6 @@
         "lib"
       ],
       "features": [
-        "default",
         "std"
       ]
     },
@@ -24770,7 +24444,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -24858,7 +24531,7 @@
           "target": null
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\")))"
@@ -29158,7 +28831,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -29577,7 +29249,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "usvg@0.47.0",
+          "from": "usvg@0.49.0",
           "workspace": false,
           "kind": "normal",
           "target": null

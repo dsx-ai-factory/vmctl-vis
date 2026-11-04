@@ -47,10 +47,10 @@ pub(super) fn position(
     let (rows, cols) = screen.size();
     let row = ((pointer.y - area.top()) / cell.y)
         .floor()
-        .clamp(0., (rows - 1) as f32) as u16;
+        .clamp(0., (rows.get() - 1) as f32) as u16;
     let mut col = ((pointer.x - area.left()) / cell.x)
         .round()
-        .clamp(0., cols as f32) as u16;
+        .clamp(0., cols.get() as f32) as u16;
     // A wide glyph and its combining marks must be selected as one unit.
     if screen
         .cell(row, col)

@@ -208,7 +208,7 @@ try:
         assert b"name: browser-edited" in saved
         page.wait_for_timeout(500)
         controller = json.loads(download_json("controllers.json"))
-        assert controller["name"] == "nico-fabric-demo-controllers"
+        assert controller["name"] == "fabric-controllers"
         drop("nico-dpf.yaml", (ROOT / "tests/fixtures/large-topology.yaml").read_text())
         large = json.loads(download_json("nico-dpf.json"))
         assert len(large["nodes"]) > len(controller["nodes"])

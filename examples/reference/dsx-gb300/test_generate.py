@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 
 class ProvenanceTests(unittest.TestCase):
-    def test_ignored_deployment_does_not_change_exported_provenance(self):
+    def setUp(self):
         # Serialization is outside this test; the generator's dependency need not
         # be installed to exercise its selection of source provenance.
         serializer = ModuleType('yaml')
@@ -24,10 +24,20 @@ class ProvenanceTests(unittest.TestCase):
         generator = importlib.util.module_from_spec(spec)
         with patch.dict('sys.modules', {'yaml': serializer}):
             spec.loader.exec_module(generator)
+        self.generator = generator
+
+    def test_service_roles_have_documented_sources(self):
+        self.generator.build()
+        for name, role in self.generator.inventory['service_roles'].items():
+            with self.subTest(role=name):
+                self.assertIn(role['source'], self.generator.SOURCES)
+
+    def test_ignored_deployment_does_not_change_exported_provenance(self):
+        generator = self.generator
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'examples/reference/dsx-gb300'
             root.mkdir(parents=True)
-            private_source = root.parents[1] / 'scenarios/fabric-demo/output/source.yaml'
+            private_source = root.parents[1] / 'scenarios/local-deployment/output/source.yaml'
             private_source.parent.mkdir(parents=True)
             private_source.write_text('private deployment input\n')
             with patch.object(generator, 'ROOT', root), \

@@ -29,7 +29,7 @@
   },
   "nvlink_logical_links": 20736,
   "stack_resources": {
-    "vms": 1510,
+    "vms": 1509,
     "devices": 4234,
     "networks": 4468
   },

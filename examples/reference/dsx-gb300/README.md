@@ -23,11 +23,11 @@ That document's cluster-scale BOM is not substituted for the SuperPOD BOM.
 
 | File | Contents |
 | --- | --- |
-| `vm.yaml` | Full format 0.6 topology projection: 1,510 VM-shaped resources, 4,234 device-shaped resources, and 4,468 network-shaped resources |
+| `vm.yaml` | Full format 0.6 topology projection: 1,509 VM-shaped resources, 4,234 device-shaped resources, and 4,468 network-shaped resources |
 | `rack.yaml` | Primary inspection view: all 18 host/BlueField/BMC groups in SU 1, rack 1, with eight local fabric switches |
 | `rack.py`, `rack-inventory.json` | Rack-view derivation, input hashes, and mapping back to the detailed links |
 | `dpu-detail.yaml` | Connected subset of the first two host/DPU groups and their seven upstream switches |
-| `overview.yaml` | Rack overview retaining all 16 racks, 74 individual fabric switches and 12 logical service roles; 4,464 links grouped into 368 bundles |
+| `overview.yaml` | Rack overview retaining all 16 racks, 74 individual fabric switches and 11 logical service roles; 4,464 links grouped into 368 bundles |
 | `overview-inventory.json` | Every overview bundle mapped to its full-model links, plus input hashes and aggregation checks |
 | `tray.yaml` | SU 1, rack 1, compute tray 1 subset; cable peers remain in `vm.yaml` |
 | `inventory.json` | Enumerated hardware, source identifiers, logical link endpoints and rates, GPU-to-NVSwitch-chip links, service roles, assumptions, and unresolved details |
@@ -51,8 +51,8 @@ because generated endpoint IDs are not vendor faceplate port numbers.
 Tray storage, power-shelf PSU and NVLink switch counts are also available as
 resource annotations in Properties.
 
-`rack.yaml` follows the local fabric grouping: host, BlueField-3, host BMC,
-BlueField BMC, and one shared BlueField device per compute tray. Shared NVLink
+`rack.yaml` groups each compute tray into a host, BlueField-3, host BMC,
+BlueField BMC, and one shared BlueField device. Shared NVLink
 attachments would join all 18 tray groups into one graph component, so this view
 keeps rack-wide NVLink membership in Properties. The full inventory retains its
 GPU-to-switch-chip topology. The rack view aggregates each tray's two OOB BMC
@@ -134,9 +134,9 @@ The PDF also uses “NVL32” once when describing the 72-GPU NVLink domain; the
 modeled domain is NVL72. The principal resolutions are recorded in
 `inventory.json.source_resolutions`; they do not establish factory P2P wiring.
 
-## DSX and the local fabric model
+## Logical service roles and model inputs
 
-Mission Control, BCM, UFM, NMX, workload orchestration, NICo, RMS, fabric,
+Mission Control, BCM, UFM, NMX, workload orchestration, NICo, RMS,
 LaunchLayer, VMaaS, HPS and user NFS appear as logical service roles. Their
 placement and instance counts remain `null`. NICo and RMS roles follow their
 [NICo](https://docs.nvidia.com/infra-controller/documentation/overview/what-is-nico)
@@ -148,12 +148,10 @@ or a mandatory part of the SuperPOD baseline. UFM's physical InfiniBand
 attachment still needs the vendor P2P plan; the model enumerates its logical
 management role, not a qualified UFM deployment.
 
-The local fabric stack supplies the representation of shared host/BlueField
-devices, device-to-network bindings, and BMC `power_target` relationships.
-The generator uses only its checked-in inputs and does not read ignored deployment
-snapshots. The local stack's two-ToR topology, HPE BMC profile, temporary boot
-links, IP addresses, tenant identities, and VNIs are not copied.
-The existing 700-host fabric stress fixture is not used as a physical reference.
+The model represents host/BlueField relationships with shared devices,
+device-to-network bindings, and BMC `power_target` relationships. The generator
+uses only its checked-in inputs and does not read ignored deployment snapshots.
+Site-specific IP addresses, tenant identities, and VNIs remain unspecified.
 
 ## Remaining site inputs
 
@@ -193,7 +191,7 @@ target/release/vmctl-viz examples/reference/dsx-gb300/overview.yaml
 target/release/vmctl-viz examples/reference/dsx-gb300/tray.yaml
 ```
 
-The full `vm.yaml` also opens directly, but its 10,212 graph nodes and 23,282
+The full `vm.yaml` also opens directly, but its 10,211 graph nodes and 23,280
 edges make initial layout expensive. A native screenshot attempt exceeded the
 30-second frame deadline. Use `rack.yaml` to inspect the host/DPU groups,
 the overview for whole-system inventory, and the tray view for component detail.

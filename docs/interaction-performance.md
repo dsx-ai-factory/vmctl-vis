@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Large-stack interaction performance audit
 
-The local fabric audit uses 100, 350, and 700 machine/DPU pairs. Each pair includes
+The local scale audit uses 100, 350, and 700 machine/DPU pairs. Each pair includes
 its associated BMCs, devices, and networks, so the resulting graphs have
 `11 × pairs + 15` nodes and `26 × pairs + 18` edges. The 700-pair document contains
 7,715 nodes and 18,218 edges. Fixtures retain the original stack's shared networks
@@ -393,7 +393,7 @@ Tor scrolling makes 18 resource serializations for 18 Properties passes, versus
 callback measurements below remain the interaction comparison.
 
 ```sh
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/fabric-700-local/vm-700.yaml" \
+VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
   cargo test --release -p vmctl-viz-vis --lib --features profile \
   profile_stack_drag_constraints -- --ignored --nocapture
 ```

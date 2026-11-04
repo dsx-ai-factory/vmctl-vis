@@ -37,46 +37,10 @@ fn long_video_finalization_survives_old_watchdog_but_remains_bounded() {
 }
 
 #[test]
-fn demo_live_preset_opens_paused_and_resizable_without_recording() {
+fn live_scenario_opens_paused_and_resizable_without_recording() {
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("vm.yaml");
-    fs::write(&source, "version: '0.6'\nname: demo-check\nvms: {}\n").unwrap();
-    let builder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/scenarios/fabric-demo/build.py");
-    let output = temp.path().join("generated");
-    let result = Command::new("python3")
-        .arg(builder)
-        .arg("--source")
-        .arg(&source)
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    let recording =
-        Config::parse(&fs::read_to_string(output.join("scenario.yaml")).unwrap()).unwrap();
-    assert!(recording.recording.enabled);
-    let selections = recording
-        .steps
-        .iter()
-        .filter_map(|step| match &step.action {
-            Action::Select(selection) => Some(selection),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert!(!selections.is_empty());
-    assert!(selections.iter().all(|selection| !selection.inverse));
-    assert!(recording.presentation.fullscreen);
-    assert_eq!(recording.presentation.viewport, [2560, 1440]);
-    let launch = Launch::load(
-        &output.join("live.yaml"),
-        temp.path().join("missing-ffmpeg"),
-    )
-    .unwrap();
+    let path = write_launch_fixture(temp.path());
+    let launch = Launch::load(&path, temp.path().join("missing-ffmpeg")).unwrap();
     assert!(launch.config.presentation.start_paused);
     assert!(!launch.config.recording.enabled);
     let options = launch.into_options().unwrap();
@@ -85,13 +49,18 @@ fn demo_live_preset_opens_paused_and_resizable_without_recording() {
     assert_eq!(options.viewport, [1500, 960]);
 
     // The same windowed scenario must lock its dimensions if recording is enabled.
-    let mut launch = Launch::load(
-        &output.join("live.yaml"),
-        temp.path().join("missing-ffmpeg"),
-    )
-    .unwrap();
+    let mut launch = Launch::load(&path, temp.path().join("missing-ffmpeg")).unwrap();
     launch.config.recording.enabled = true;
     assert!(!launch.into_options().unwrap().resizable);
+
+    let mut launch = Launch::load(&path, temp.path().join("missing-ffmpeg")).unwrap();
+    launch.config.recording.enabled = true;
+    launch.config.presentation.fullscreen = true;
+    launch.config.presentation.viewport = [2560, 1440];
+    let options = launch.into_options().unwrap();
+    assert!(!options.resizable);
+    assert!(options.fullscreen);
+    assert_eq!(options.viewport, [2560, 1440]);
 }
 
 #[test]
@@ -127,47 +96,24 @@ fn focus_set_example_covers_both_modes_and_inversion_with_valid_resources() {
 
 #[cfg(unix)]
 #[test]
-fn every_generated_fabric_variant_loads_scripts_slides_and_chapters() {
+fn scenario_pacing_variants_load_scripts_slides_and_chapters() {
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("vm.yaml");
-    fs::write(&source, "version: '0.6'\nname: fabric-check\nvms: {}\n").unwrap();
-    let builder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scenarios/fabric/build.py");
-    let output = temp.path().join("generated");
-    let result = Command::new("python3")
-        .arg(builder)
-        .arg("--source")
-        .arg(&source)
-        .arg("--output")
-        .arg(&output)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    for (name, paused, test) in [
-        ("scenario.yaml", false, false),
-        ("live.yaml", true, false),
-        ("check.yaml", false, true),
-    ] {
-        let path = output.join(name);
-        let mut value: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        let original = Config::parse(&value.to_string()).unwrap();
-        assert_eq!(original.presentation.start_paused, paused);
-        assert_eq!(
-            original.presentation.pacing == crate::config::Pacing::Test,
-            test
-        );
-        assert_eq!(original.recording.enabled, !test);
-        // Asset preparation is identical without an encoder or any live operations.
-        value["recording"]["enabled"] = json!(false);
+    let path = write_launch_fixture(temp.path());
+    let mut value: Value = serde_yaml_ng::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (paused, pacing) in [(false, "demo"), (true, "demo"), (false, "test")] {
+        value["presentation"]["start_paused"] = json!(paused);
+        value["presentation"]["pacing"] = json!(pacing);
         fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         let launch = Launch::load(&path, temp.path().join("missing-ffmpeg")).unwrap();
+        assert_eq!(launch.config.presentation.start_paused, paused);
+        assert_eq!(
+            launch.config.presentation.pacing == crate::config::Pacing::Test,
+            pacing == "test"
+        );
         let mut chapters = 0;
         let mut slides = 0;
-        for step in &launch.config.steps {
+        let mut scripts = 0;
+        for (index, step) in launch.config.steps.iter().enumerate() {
             match &step.action {
                 Action::Chapter(chapter) => {
                     assert!(
@@ -189,7 +135,18 @@ fn every_generated_fabric_variant_loads_scripts_slides_and_chapters() {
                 }
                 Action::RunTerminal(run) => {
                     assert!(run.file.is_none());
-                    assert!(run.script.as_ref().or(run.command.as_ref()).is_some());
+                    let expected = include_str!("../../testdata/launch/workload.py");
+                    assert_eq!(run.script.as_deref(), Some(expected));
+                    assert_eq!(
+                        fs::read_to_string(
+                            launch
+                                .directory
+                                .join(format!("scripts/step-{}.txt", index + 1))
+                        )
+                        .unwrap(),
+                        expected
+                    );
+                    scripts += 1;
                 }
                 Action::ExpectNetwork(expect) => assert!(expect.since.is_some()),
                 Action::ExpectTerminal(expect) => assert!(matches!(
@@ -199,7 +156,25 @@ fn every_generated_fabric_variant_loads_scripts_slides_and_chapters() {
                 _ => {}
             }
         }
-        assert_eq!(chapters, 5);
+        assert_eq!(chapters, 2);
         assert_eq!(slides, 2);
+        assert_eq!(scripts, 1);
     }
+}
+
+fn write_launch_fixture(directory: &Path) -> PathBuf {
+    for (name, contents) in [
+        ("vm.yaml", include_str!("../../testdata/launch/vm.yaml")),
+        (
+            "scenario.yaml",
+            include_str!("../../testdata/launch/scenario.yaml"),
+        ),
+        (
+            "workload.py",
+            include_str!("../../testdata/launch/workload.py"),
+        ),
+    ] {
+        fs::write(directory.join(name), contents).unwrap();
+    }
+    directory.join("scenario.yaml")
 }

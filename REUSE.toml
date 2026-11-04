@@ -6,8 +6,6 @@ version = 1
 # Generated records and binary assets cannot carry source comment headers.
 [[annotations]]
 path = [
-    "examples/scenarios/fabric/*.json",
-    "examples/scenarios/fabric-demo/*.json",
     "Cargo.lock",
     "LICENSE",
     ".codex/environments/environment.toml",

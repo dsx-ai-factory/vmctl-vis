@@ -342,7 +342,7 @@ def main():
             assert "FIRST_SESSION" in result["terminal_sessions"][0]["transcript"], result
             assert "SECOND_SESSION" in result["terminal_sessions"][1]["transcript"], result
             assert all(text in result["terminal_transcripts"]["shell"] for text in ("FIRST_SESSION", "SECOND_SESSION"))
-            # The fabric workloads prepare concurrently, then await separate
+            # The workloads prepare concurrently, then await separate
             # scenario inputs before producing output and completing.
             handshakes = []
             for alias, vm in (("host1", "app"), ("host2", "worker")):
@@ -359,7 +359,7 @@ def main():
                     {"terminal.wait": alias},
                     {"terminal.expect": {"terminal": alias, "contains": "PASS", "source": "command"}},
                 ])
-            run("fabric-workload-handshakes", handshakes, video=False)
+            run("workload-handshakes", handshakes, video=False)
             if args.xvfb:
                 slow_encoder = fixture / "slow-ffmpeg"
                 slow_encoder.write_text(f"#!{sys.executable}\nimport os, sys, time\n"

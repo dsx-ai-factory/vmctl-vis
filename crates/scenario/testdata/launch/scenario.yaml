@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+version: 1
+name: launch-assets
+source: vm.yaml
+presentation:
+  viewport: [1500, 960]
+  fullscreen: false
+  start_paused: true
+  pacing: demo
+recording:
+  enabled: false
+  output: recordings
+steps:
+  - slide:
+      title: Network traffic
+      body: Observe application traffic during a bounded workload.
+  - chapter:
+      title: Workload
+      subtitle: Application traffic
+  - terminal.open:
+      resource: {kind: vm, name: app}
+      as: shell
+  - terminal.run:
+      terminal: shell
+      file: workload.py
+      interpreter: [python3, -c]
+  - terminal.expect:
+      terminal: shell
+      contains: workload-ready
+      source: command
+  - network.capture.start: {as: traffic}
+  - network.snapshot: {capture: traffic, name: before}
+  - network.expect: {capture: traffic, since: before}
+  - network.capture.stop: traffic
+  - chapter: {title: Complete}
+  - slide: {title: Results, body: The workload has finished.}

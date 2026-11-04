@@ -22,7 +22,7 @@ adding them to the public source tree.
 | --- | --- |
 | `LICENSE`, `NOTICE`, `LICENSES/`, `REUSE.toml` | MIT grant, preserved Apache files, file-specific licensing and attribution |
 | `Cargo.lock` | Exact dependency versions and registry integrity checksums |
-| `compliance/dependencies.csv` | Dante-compatible ten-column OSRB inventory |
+| `compliance/dependencies.csv` | Ten-column OSRB inventory |
 | `compliance/dependencies.json` | All-target/all-feature graph, scopes, source URLs, license declarations and notice hashes |
 | `THIRD_PARTY_NOTICE` | Collected upstream license, copyright and bundled-font texts |
 | `compliance/license-supplements.json` | Pinned upstream texts omitted from crate archives |
@@ -55,8 +55,6 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features -- --test-threads=1
 python3 -m unittest discover -s scripts -p 'test_*.py'
-python3 -m unittest discover -s examples/scenarios/fabric -p 'test_*.py'
-python3 -m unittest discover -s examples/scenarios/fabric-demo -p 'test_*.py'
 python3 -m unittest discover -s examples/reference/dsx-gb300 -p 'test_*.py'
 ```
 
@@ -84,7 +82,6 @@ and cleanup; ordinary unit tests do not validate real virtualization.
 | vmctl and its plugins | Separately installed external runtime | Confirm public availability, supported interface and its independent release approval |
 | Ubuntu images and apt-installed packages in examples | Downloaded/built when a user runs examples | Review recipes and third-party sources; built VM images are outside this release |
 | FFmpeg and Linux graphics/capture tools | Optional external runtime tools | Keep external installation and redistribution scope explicit |
-| fabric/NICO integrations | Repository-authored source implementing documented API workflows | Keep external workflow references and independently installed service requirements clear |
 | DSX/GB300 reference models and screenshots | Generated source/data and recorded images | Review cited public documents and local model provenance; inspect images for private data |
 | Gruvbox palette | Copied/adapted source values | Preserve upstream MIT declaration, author attribution and complete MIT terms in the manual inventory |
 
@@ -97,7 +94,7 @@ bindings are listed in the dependency review file.
 
 1. Confirm the product owner, proposed public repository, release version,
    intended audience, MIT terms, and exact source scope in a project-specific
-   OSRB request. Dante's review records do not cover this project.
+   OSRB request. Review records for other projects do not cover this project.
 2. Preserve the licensing and attribution material in `NOTICE` and the compliance
    inventories. Distinguish material included in the source tree from dependencies
    downloaded by recipients; a downstream dependency review item does not itself

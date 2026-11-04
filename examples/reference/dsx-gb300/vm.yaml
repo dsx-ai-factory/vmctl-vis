@@ -110171,18 +110171,6 @@ vms:
         value: Rack management
       PLACEMENT:
         value: Unspecified
-  fabric:
-    image: reference.invalid/dsx/logical-service:reference
-    nics:
-    - network: inband-services
-    - network: site-oob
-    allow_egress: false
-    wait_ready: false
-    env:
-      ROLE:
-        value: Network automation
-      PLACEMENT:
-        value: Unspecified
   launchlayer:
     image: reference.invalid/dsx/logical-service:reference
     nics:

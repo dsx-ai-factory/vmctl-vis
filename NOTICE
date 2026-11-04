@@ -24,14 +24,6 @@ These files retain their original NVIDIA copyright and Apache-2.0 identifiers:
 The Apache-2.0 license text is included at LICENSES/Apache-2.0.txt. The project
 MIT license does not replace these file-specific terms.
 
-fabric scenario workflow references
------------------------------------
-The fabric scenarios are maintained in this repository and use its MIT license.
-Their documentation identifies a separate vmctl-nico-fabric checkout as the
-reference for lab preparation workflows, controller API paths, authentication
-behavior and test ordering. Those external scripts are not distributed here.
-These workflow references do not grant rights to external software or services.
-
 Gruvbox palette attribution
 ---------------------------
 crates/vis/src/theme.rs copies and adapts numeric palette values from Gruvbox.

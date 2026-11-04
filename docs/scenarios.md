@@ -12,13 +12,6 @@ the desktop app:
 cargo run --release -- --scenario examples/scenarios/editor.yaml
 ```
 
-The [fabric isolation example](../examples/scenarios/fabric/README.md) preserves
-a complete remote-lab demo with controller checks, two NFS traffic tests,
-VNI-colored traffic, context slides, timed chapters, and a headless recording launcher.
-The [demo configuration demo](../examples/scenarios/fabric-demo/README.md)
-shows live NICo and fabric `curl | jq` queries, applied switch policy, and a
-positive → negative → positive storage test on the prepared lab.
-
 Install FFmpeg with the `libx264` encoder on the desktop host. An alternate binary
 can be selected with `--scenario-ffmpeg /path/to/ffmpeg`. Set
 `recording.enabled: false` for screenshots and reports without video or FFmpeg.
@@ -312,8 +305,8 @@ audience should see the whole test.
     body: |
       Host 1 and Storage 2 share VNI 3. Host 2 uses VNI 8.
 
-      NICo assigns compute. fabric attaches storage.
-      Each VPC uses the same VNI in both controllers.
+      Each host and storage endpoint belongs to one VPC.
+      Each VPC uses a distinct VNI.
 
       Same VPC: reads succeed.
       Different VPC: connections are blocked.
@@ -362,7 +355,7 @@ deltas, matching flows, baseline timestamp, and eviction count in the step resul
 Evicted rows can reduce the observed packet count; they cannot satisfy an assertion.
 Optional `source_vm` and `destination_vm` match the VM attributed at the capture
 point, not the inner IP's eventual owner. For example, `network: tor-link` with
-`destination_vm: nico-fabric-demo-tor2` requires actual receipt at ToR 2.
+`destination_vm: demo-tor2` requires actual receipt at ToR 2.
 Capture readiness
 does not prove that a matching packet arrived; the assertion does. Only one
 stack-wide capture can run at a time. View filters affect display, not assertions
@@ -534,6 +527,6 @@ fixtures. It verifies multiline/file scripts, alternate interpreters, interactiv
 input, asynchronous commands, property edits, capture visualization, video
 decoding, timeout/nonzero-exit/cancellation/encoder failures, and release of
 sessions on an external backend. It does not change real infrastructure.
-Linux x64 CI runs this check with 30 FPS capture. Rust tests also generate and
-load all three fabric variants, including their scripts, slides, and captions;
-the desktop check exercises their concurrent prepare/start/wait terminal pattern.
+Linux x64 CI runs this check with 30 FPS capture. Rust tests also load
+self-contained scenarios with scripts, slides, and captions; the desktop check
+exercises the concurrent prepare/start/wait terminal pattern.

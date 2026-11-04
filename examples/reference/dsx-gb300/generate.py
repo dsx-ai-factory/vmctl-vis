@@ -131,7 +131,7 @@ def port(node, role):
 def cable(a, ap, b, bp, fabric, gbps, a_device=None, b_device=None):
     name = f"{fabric}-{len(inventory['links']) + 1:05d}"
     domain(name)
-    # Host HCAs/BF3 use a shared device, like the local fabric stack.
+    # Host HCAs/BF3 use a shared device for their network bindings.
     # Switch ports use a per-switch device to avoid fake ordinary VM NIC limits.
     bind(a, ap, a_device or a + "-ports", ap, name)
     bind(b, bp, b_device or b + "-ports", bp, name)
@@ -286,7 +286,6 @@ def build():
         "runai-slurm": ("Workload orchestration", "superpod", ["inband-services"]),
         "dsx-nico": ("Bare-metal lifecycle", "nico", ["inband-services", "site-oob"]),
         "dsx-rms": ("Rack management", "rms", ["inband-services", "site-oob"]),
-        "fabric": ("Network automation", "local_fabric", ["inband-services", "site-oob"]),
         "launchlayer": ("Optional compute service", "dsx_iaas", ["inband-services"]),
         "vmaas": ("Optional VM service", "dsx_iaas", ["inband-services"]),
         "hps": ("RoCEv2 storage", "superpod", ["hps-rocev2"]),

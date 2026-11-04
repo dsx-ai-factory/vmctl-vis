@@ -155,7 +155,7 @@ health checks are observations, not automatic repair.
 
 ## Replacing the former examples
 
-The old launcher toy, x86 fabric, and NICo/fabric example paths have been removed.
+The former launcher, x86 fabric, and controller integration examples have been removed.
 Synthetic documents needed for layout/export regression tests now live under
 [`tests/fixtures`](../tests/fixtures/README.md). They are not runnable labs.
 

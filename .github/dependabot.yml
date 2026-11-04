@@ -14,3 +14,7 @@ updates:
     groups:
       actions:
         patterns: ['*']
+        # Keep actions requiring NVIDIA revision approval in separate PRs.
+        exclude-patterns:
+          - dtolnay/rust-toolchain
+          - swatinem/rust-cache

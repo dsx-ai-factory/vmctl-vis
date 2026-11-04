@@ -1,7 +1,7 @@
 {
   "rack": "s01-r01",
-  "source_sha256": "d5e9cf828e46cc4132eb0a39d807044c2057151cf34d6d4a23502063156a3efe",
-  "inventory_sha256": "66d37aebe6369bac94d4ff473d615d351955dbd321f37593edee45b3e405655d",
+  "source_sha256": "6d70a8a7c461a5ea45713789502f5961dd872b1594859f4b01dbd7800a928985",
+  "inventory_sha256": "75e809dfff36885fe56dec22ffe5d716ddf5c4cf60856545d4698c7071327c28",
   "compute_tray_groups": 18,
   "local_fabric_switches": 8,
   "links_by_fabric": {

@@ -248,11 +248,11 @@ timings and optimized timings must be reported separately.
 
 ## October 26: 700 host/DPU pairs and Tracy
 
-The local scale fixture expands the demo fabric manifest into 700 hosts,
+The local scale fixture contains 700 hosts,
 700 DPUs, their 1,400 BMCs, 1,400 shared devices, and the retained fabric,
 controllers and storage. The resulting desired topology has 7,715 nodes and
 18,218 edges. The manifest, generator, screenshots, timing data and traces are
-under the ignored `artifacts/fabric-700-local/` directory. No stack was deployed.
+under the ignored `artifacts/scale-700-local/` directory. No stack was deployed.
 
 This fixture preserves the demo's wiring: both uplinks from each DPU terminate
 on `tor1`, while `tor2` connects storage. Expanding that pattern gives `tor1`
@@ -314,14 +314,14 @@ Build with `cargo build --release --features profile-tracy`. This lockfile uses
 Tracy 0.14.0; use a matching collector/viewer. Start the collector in one terminal:
 
 ```sh
-tracy-capture -a 127.0.0.1 -p 8086 -o /tmp/fabric-700.tracy -s 20
+tracy-capture -a 127.0.0.1 -p 8086 -o /tmp/scale-700.tracy -s 20
 ```
 
 Then launch an offline local editor in another terminal:
 
 ```sh
 VMCTL_VIZ_TRACY=1 VMCTL_VIZ_TRACY_WAIT_MS=10000 \
-  target/release/vmctl-viz artifacts/fabric-700-local/vm-700.yaml \
+  target/release/vmctl-viz artifacts/scale-700-local/vm-700.yaml \
   --backend http://127.0.0.1:9 --vm-bin /usr/bin/false
 ```
 
@@ -335,10 +335,10 @@ Two ignored CPU benchmarks accept an explicit local manifest and never invoke
 vmctl or start a backend:
 
 ```sh
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/fabric-700-local/vm-700.yaml" \
+VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
   cargo test --release -p vmctl-viz-vis --lib profile_stack_layout \
   -- --ignored --nocapture
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/fabric-700-local/vm-700.yaml" \
+VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
   VMCTL_VIZ_PROFILE_FRAMES=8 \
   cargo test --release -p vmctl-viz-vis --lib profile_stack_navigation \
   -- --ignored --nocapture
@@ -396,7 +396,7 @@ The local fixture can be opened at `http://127.0.0.1:8897/` while the artifact
 server is running. Restart it with:
 
 ```sh
-python3 artifacts/fabric-700-local/serve.py
+python3 artifacts/scale-700-local/serve.py
 ```
 
 ### Interaction audit after checkpoint ac506ad

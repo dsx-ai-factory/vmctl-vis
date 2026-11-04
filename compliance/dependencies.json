@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "740f6a42ebaf39cc7e96a9d8e203b2e1583e1e31e5e128308bd9555537c4869d",
+  "cargo_lock_sha256": "5c59dfa96cd41da74cc03aa771c79379b00d90982c94e0e0bf60986bfc065dd8",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -1927,7 +1927,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -2700,7 +2700,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -6824,7 +6824,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -7038,7 +7038,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -7282,7 +7282,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7291,12 +7290,6 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
-        {
-          "from": "tempfile@3.27.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         }
       ],
       "cargo_target_kinds": [
@@ -7339,6 +7332,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7347,6 +7341,12 @@
           "workspace": false,
           "kind": "normal",
           "target": "cfg(windows)"
+        },
+        {
+          "from": "tempfile@3.27.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         },
         {
           "from": "uuid@1.28.0",
@@ -8293,7 +8293,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8375,7 +8375,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8430,7 +8430,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8470,7 +8470,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -8581,7 +8581,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11520,7 +11520,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -11561,7 +11561,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -15040,7 +15040,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -15296,7 +15296,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -16669,7 +16669,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -16710,6 +16709,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -21916,7 +21916,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22053,7 +22053,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22280,24 +22280,24 @@
     },
     {
       "name": "tower-http",
-      "version": "0.6.11",
-      "purl": "pkg:cargo/tower-http@0.6.11",
+      "version": "0.7.1",
+      "purl": "pkg:cargo/tower-http@0.7.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840",
-      "download_url": "https://static.crates.io/crates/tower-http/tower-http-0.6.11.crate",
+      "crate_sha256": "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c",
+      "download_url": "https://static.crates.io/crates/tower-http/tower-http-0.7.1.crate",
       "repository": "https://github.com/tower-rs/tower-http",
-      "source_revision": "1d082ef7bdb6d80a2964698804a46c338b4c6a99",
+      "source_revision": "c9414514a421b07b6520e040a3fd6a579b0c5e1b",
       "authors": [
         "Tower Maintainers <team@tower-rs.com>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/tower-http/0.6.11/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/tower-http/0.7.1/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
           "sha256": "5049cf464977eff4b4fcfa7988d84e74116956a3eb9d5f1d451b3f828f945233",
-          "url": "https://docs.rs/crate/tower-http/0.6.11/source/LICENSE",
+          "url": "https://docs.rs/crate/tower-http/0.7.1/source/LICENSE",
           "origin": "crate"
         }
       ],
@@ -22325,7 +22325,6 @@
         "httpdate",
         "mime",
         "mime_guess",
-        "percent-encoding",
         "set-status",
         "tokio-util"
       ]
@@ -22372,7 +22371,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -22437,7 +22436,7 @@
           "target": null
         },
         {
-          "from": "tower-http@0.6.11",
+          "from": "tower-http@0.7.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24770,7 +24769,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -29158,7 +29156,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [

@@ -219749,9 +219749,5 @@
     },
     "structural_checks": "passed",
     "site_exact": false
-  },
-  "local_model_source": {
-    "path": "examples/scenarios/fabric-demo/output/source.yaml",
-    "sha256": "12ab5c7c29a3bbe65d543c1b4152ceb620ce37515c56373f8308794660f87149"
   }
 }

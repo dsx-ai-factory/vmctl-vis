@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Build a fully enumerated, non-deployable GB300 reference visualization.
 
 Published quantities and generated cable assignments have separate provenance.
@@ -6,7 +9,6 @@ No vendor physical port numbers, addresses, VFs, or PCI addresses are fabricated
 """
 from collections import Counter
 from pathlib import Path
-import hashlib
 import json
 import yaml
 
@@ -355,10 +357,6 @@ def main():
     build()
     report = verify()
     inventory["summary"] = report
-    local = ROOT.parents[1] / "scenarios/fabric-demo/output/source.yaml"
-    if local.exists():
-        inventory["local_model_source"] = {"path": local.relative_to(ROOT.parents[2]).as_posix(),
-                                           "sha256": hashlib.sha256(local.read_bytes()).hexdigest()}
     (ROOT / "vm.yaml").write_text(HEADER + yaml.safe_dump(stack, sort_keys=False, width=120))
     (ROOT / "inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
     (ROOT / "validation.json").write_text(json.dumps(report, indent=2) + "\n")

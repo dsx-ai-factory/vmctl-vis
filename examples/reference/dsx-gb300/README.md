@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # DSX / DGX SuperPOD GB300 NVL72 reference model
 
 This model enumerates the **two-scalable-unit, 16-rack GB300 NVL72 reference
@@ -145,9 +150,9 @@ management role, not a qualified UFM deployment.
 
 The local fabric stack supplies the representation of shared host/BlueField
 devices, device-to-network bindings, and BMC `power_target` relationships.
-When the retained demo source exists, its repository-relative path and SHA-256
-are recorded in `inventory.json.local_model_source`. Its two-ToR lab topology, HPE BMC profile,
-temporary boot links, IP addresses, tenant identities, and VNIs are not copied.
+The generator uses only its checked-in inputs and does not read ignored deployment
+snapshots. The local stack's two-ToR topology, HPE BMC profile, temporary boot
+links, IP addresses, tenant identities, and VNIs are not copied.
 The existing 700-host fabric stress fixture is not used as a physical reference.
 
 ## Remaining site inputs

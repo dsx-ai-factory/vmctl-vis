@@ -22,7 +22,7 @@ ehttp = { version = "0.7", features = ["json"] }
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 serde_json.workspace = true
 serde.workspace = true
-vt100 = "0.16"
+vt100 = "0.18"
 vmctl-viz-core.workspace = true
 vmctl-viz-api.workspace = true
 egui_dock = { version = "0.21.1", features = ["serde"] }

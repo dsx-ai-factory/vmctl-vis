@@ -32,6 +32,41 @@ fn select(terminal: &mut Terminal) {
 }
 
 #[test]
+fn terminal_resize_and_selection_preserve_nonzero_screen_bounds() {
+    let ctx = egui::Context::default();
+    let mut terminal = Terminal::default();
+    for size in [vec2(40., 20.), vec2(600., 300.)] {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| terminal.show(ui, 0),
+        );
+        output.textures_delta.clear();
+        let (rows, cols) = terminal.parser.screen().size();
+        assert_eq!(
+            (rows.get(), cols.get()),
+            (terminal.dimensions.rows, terminal.dimensions.cols)
+        );
+        assert!(rows.get() >= 2 && cols.get() >= 20);
+        let position = selection::position(
+            egui::pos2(10_000., 10_000.),
+            egui::Rect::from_min_size(egui::Pos2::ZERO, size),
+            vec2(8., 17.),
+            terminal.parser.screen(),
+        );
+        assert_eq!(
+            position,
+            Position {
+                row: rows.get() - 1,
+                col: cols.get()
+            }
+        );
+    }
+}
+
+#[test]
 fn clipboard_shortcuts_never_leak_control_bytes_with_a_selection() {
     let ctx = egui::Context::default();
     let mut terminal = terminal();
@@ -134,7 +169,8 @@ fn large_pastes_queue_whole_or_report_failure_without_dropping_existing_input() 
 
 #[test]
 fn selection_preserves_wrapped_text_wide_glyphs_and_output_snapshot() {
-    let mut parser = vt100::Parser::new(5, 8, 20);
+    let (rows, cols) = nonzero_dimensions(TerminalSize { rows: 5, cols: 8 });
+    let mut parser = vt100::Parser::new(rows, cols, 20);
     parser.process("abcdef界e\u{301}f\r\nlast".as_bytes());
     let mut selection = Selection::new(parser.screen(), Position { row: 0, col: 0 });
     selection.end = Position { row: 2, col: 4 };
@@ -150,7 +186,8 @@ fn selection_preserves_wrapped_text_wide_glyphs_and_output_snapshot() {
 
 #[test]
 fn selection_can_copy_scrollback() {
-    let mut parser = vt100::Parser::new(2, 20, 20);
+    let (rows, cols) = nonzero_dimensions(TerminalSize { rows: 2, cols: 20 });
+    let mut parser = vt100::Parser::new(rows, cols, 20);
     parser.process(b"old\r\nnew\r\nlatest");
     parser.screen_mut().set_scrollback(1);
     let mut selection = Selection::new(parser.screen(), Position { row: 0, col: 0 });

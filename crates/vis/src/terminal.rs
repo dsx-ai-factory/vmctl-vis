@@ -9,6 +9,7 @@ use eframe::egui::{self, Color32, FontId, RichText, vec2};
 use egui_dock::{DockState, Node, Split};
 use std::{
     collections::{BTreeMap, VecDeque},
+    num::NonZeroU16,
     sync::mpsc::Receiver,
 };
 use vmctl_viz_api::{
@@ -25,6 +26,13 @@ use selection::Selection;
 const MAX_QUEUED_INPUT: usize = 1024 * 1024;
 const BACKGROUND: Color32 = Color32::from_rgb(18, 21, 25);
 type TerminalId = u64;
+
+fn nonzero_dimensions(dimensions: TerminalSize) -> (NonZeroU16, NonZeroU16) {
+    (
+        NonZeroU16::new(dimensions.rows).expect("terminal rows must be nonzero"),
+        NonZeroU16::new(dimensions.cols).expect("terminal columns must be nonzero"),
+    )
+}
 
 struct Group {
     id: u64,
@@ -301,7 +309,11 @@ impl Default for Terminal {
             failed: false,
             running: false,
             drained: false,
-            parser: vt100::Parser::new(24, 80, 2000),
+            parser: vt100::Parser::new(
+                vt100::Parser::DEFAULT_ROWS,
+                vt100::Parser::DEFAULT_COLS,
+                2000,
+            ),
             offset: 0,
             input: VecDeque::new(),
             dimensions: TerminalSize { rows: 24, cols: 80 },
@@ -442,8 +454,8 @@ impl Terminal {
                         observation.append(&output.data, output.truncated);
                     }
                     if output.truncated {
-                        self.parser =
-                            vt100::Parser::new(self.dimensions.rows, self.dimensions.cols, 2000);
+                        let (rows, cols) = nonzero_dimensions(self.dimensions);
+                        self.parser = vt100::Parser::new(rows, cols, 2000);
                         self.notice = "Earlier output expired while disconnected.".into();
                     }
                     self.parser.process(&output.data);
@@ -558,9 +570,8 @@ impl Terminal {
         if dimensions != self.dimensions {
             self.selection = None;
             self.dimensions = dimensions;
-            self.parser
-                .screen_mut()
-                .set_size(dimensions.rows, dimensions.cols);
+            let (rows, cols) = nonzero_dimensions(dimensions);
+            self.parser.screen_mut().set_size(rows, cols);
         }
         if focus.hovered() {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
@@ -1171,7 +1182,8 @@ mod tests {
             encode(&egui::Event::Paste("one\ntwo".into()), false, true),
             b"\x1b[200~one\rtwo\x1b[201~"
         );
-        let mut parser = vt100::Parser::new(4, 40, 0);
+        let (rows, cols) = nonzero_dimensions(TerminalSize { rows: 4, cols: 40 });
+        let mut parser = vt100::Parser::new(rows, cols, 0);
         parser.process(b"\x1b[32mready\x1b[0m\r\n");
         assert_eq!(
             parser.screen().cell(0, 0).unwrap().fgcolor(),

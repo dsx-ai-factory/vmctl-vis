@@ -1,8 +1,12 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Save the reviewed editor model before the existing restart workflow.
 use super::{ApiError, Service};
 use anyhow::{Context, Result, ensure};
 use std::{io::Write, path::Path};
 use vmctl_viz_api::{ApplyRequest, Stack};
+use vmctl_viz_core::document::read_manifest;
 use vmctl_viz_core::{Document, comparison, schema};
 
 impl Service {
@@ -11,11 +15,7 @@ impl Service {
             "Connect a host manifest before applying",
         ))?);
         let path = std::fs::canonicalize(path).map_err(|e| ApiError::manifest(e.into()))?;
-        let original = std::fs::read(&path).map_err(|e| ApiError::manifest(e.into()))?;
-        ensure!(
-            original.len() <= 16 * 1024 * 1024,
-            ApiError::conflict("manifest exceeds 16 MiB")
-        );
+        let original = read_manifest(&path).map_err(ApiError::manifest)?;
         let current = Document::new(
             schema::from_yaml(
                 std::str::from_utf8(&original)
@@ -82,7 +82,7 @@ impl Service {
             ApiError::unavailable(super::shutdown::INTERRUPTED)
         );
         ensure!(
-            std::fs::read(&path).map_err(|e| ApiError::manifest(e.into()))? == original,
+            read_manifest(&path).map_err(ApiError::manifest)? == original,
             ApiError::conflict("Host file changed during validation; no changes were saved")
         );
         file.persist(path)

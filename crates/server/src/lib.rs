@@ -1,5 +1,9 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Local host service for the shared launcher UI.
 mod apply;
+mod browser_security;
 mod error;
 mod network;
 mod observe;
@@ -98,18 +102,14 @@ fn id(name: &str) -> String {
     format!("{:016x}", hash.finish())
 }
 fn document(path: &Path) -> Result<Document> {
-    ensure!(
-        std::fs::metadata(path)
-            .map_err(|e| ApiError::manifest(e.into()))?
-            .len()
-            <= 16 * 1024 * 1024,
-        ApiError::invalid("manifest exceeds 16 MiB")
-    );
     Document::load(path).map_err(|e| ApiError::manifest(e).into())
 }
 
 impl Service {
     pub fn new(mut config: Config) -> Result<Arc<Self>> {
+        for origin in &config.origins {
+            browser_security::validate_origin(origin)?;
+        }
         if config.vm_bin.components().count() > 1 {
             config.vm_bin =
                 std::fs::canonicalize(&config.vm_bin).context("cannot resolve vm executable")?;
@@ -176,7 +176,10 @@ impl Service {
         if let Some(dist) = &self.config.dist {
             router = router.fallback_service(ServeDir::new(dist));
         }
-        Ok(router)
+        Ok(router.layer(middleware::from_fn_with_state(
+            self.clone(),
+            browser_security::guard,
+        )))
     }
 
     pub async fn poll(self: Arc<Self>) {
@@ -782,7 +785,11 @@ async fn manifest(
         .context(ApiError::not_found("stack has no recorded manifest"))?;
     document(Path::new(&path))?;
     Ok(Json(Manifest {
-        yaml: std::fs::read_to_string(&path).map_err(|e| ApiError::manifest(e.into()))?,
+        yaml: String::from_utf8(
+            vmctl_viz_core::document::read_manifest(Path::new(&path))
+                .map_err(ApiError::manifest)?,
+        )
+        .map_err(ApiError::invalid)?,
         path,
     }))
 }

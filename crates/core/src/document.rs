@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use crate::schema::*;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
@@ -6,9 +9,67 @@ use std::{
     path::{Path, PathBuf},
 };
 #[cfg(not(target_arch = "wasm32"))]
-use std::{io::Write, time::Duration};
+use std::{
+    io::{Read, Write},
+    time::Duration,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::{process::Command, time::timeout};
+
+const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Read a local manifest without trusting its reported size or special-file type.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_manifest(path: &Path) -> Result<Vec<u8>> {
+    // Reject special paths before opening them (notably Windows devices/pipes).
+    ensure!(
+        std::fs::metadata(path)?.is_file(),
+        "manifest must be a regular file"
+    );
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // A path can become a FIFO between metadata and open. Nonblocking open lets
+    // the descriptor check reject that replacement without waiting for a writer.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    ensure!(metadata.is_file(), "manifest must be a regular file");
+    ensure!(
+        metadata.len() <= MAX_MANIFEST_BYTES,
+        "manifest exceeds 16 MiB"
+    );
+    read_manifest_bytes(file)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_manifest_bytes(reader: impl Read) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_MANIFEST_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_MANIFEST_BYTES,
+        "manifest exceeds 16 MiB"
+    );
+    Ok(bytes)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod file_read_tests {
+    use super::*;
+
+    #[test]
+    fn actual_read_limit_stops_a_growing_file_or_unbounded_source() {
+        let mut source = std::io::repeat(b' ').take(MAX_MANIFEST_BYTES + 128);
+        let error = read_manifest_bytes(&mut source).unwrap_err();
+        assert_eq!(error.to_string(), "manifest exceeds 16 MiB");
+        assert_eq!(source.limit(), 127, "read beyond the manifest limit");
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ResourceKind {
@@ -93,7 +154,8 @@ impl Document {
         profiling::scope!("document.load");
         let source = std::fs::canonicalize(file)
             .with_context(|| format!("cannot open {}", file.display()))?;
-        let config = from_yaml(&std::fs::read_to_string(&source)?)
+        let bytes = read_manifest(&source)?;
+        let config = from_yaml(std::str::from_utf8(&bytes).context("manifest must be UTF-8 text")?)
             .context("unsupported or invalid stack schema")?;
         let mut doc = Self::new(
             config,
@@ -107,7 +169,7 @@ impl Document {
     pub fn from_upload(filename: &str, bytes: &[u8]) -> Result<Self> {
         profiling::scope!("document.from_upload");
         ensure!(
-            bytes.len() <= 16 * 1024 * 1024,
+            bytes.len() as u64 <= MAX_MANIFEST_BYTES,
             "YAML files must be 16 MiB or smaller"
         );
         let filename = filename.rsplit(['/', '\\']).next().unwrap_or("stack.yaml");

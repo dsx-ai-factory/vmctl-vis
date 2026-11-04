@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use super::*;
 use axum::{
     body::{Body, to_bytes},
@@ -15,6 +18,62 @@ fn assert_api_error(
     let error: ErrorResponse = serde_json::from_value(response.1).unwrap();
     assert_eq!(error.code, code);
     assert!(!error.error.is_empty());
+}
+
+#[tokio::test]
+async fn browser_requests_reject_rebound_hosts_and_untrusted_origins_before_mutation() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("lab.yaml");
+    std::fs::write(&manifest, "version: '0.6'\nname: lab\n").unwrap();
+    for token in ["", "test-token"] {
+        for (host, origin) in [
+            ("rebound.example:8787", None),
+            ("rebound.example:8787", Some("http://rebound.example:8787")),
+            ("127.0.0.1:8787", Some("https://untrusted.example")),
+            ("127.0.0.1:8787", Some("http://127.0.0.1:4444")),
+            ("localhost:8787", Some("http://localhost:4444")),
+            ("localhost:8787", Some("https://localhost:8787")),
+            ("127.0.0.1:8787", Some("null")),
+        ] {
+            let service = Service::new(Config {
+                token: token.into(),
+                ..Default::default()
+            })
+            .unwrap();
+            for method in ["GET", "POST", "OPTIONS"] {
+                let mut request = HttpRequest::builder()
+                    .method(method)
+                    .uri(if method == "GET" {
+                        "/api/snapshot"
+                    } else {
+                        "/api/stacks"
+                    })
+                    .header(header::HOST, host)
+                    .header(header::AUTHORIZATION, "Bearer test-token")
+                    .header(header::CONTENT_TYPE, "application/json");
+                if let Some(origin) = origin {
+                    request = request.header(header::ORIGIN, origin);
+                }
+                let response = service
+                    .router()
+                    .unwrap()
+                    .oneshot(
+                        request
+                            .body(Body::from(
+                                serde_json::json!({"path": manifest}).to_string(),
+                            ))
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(
+                    response.status().is_client_error(),
+                    "accepted {method}, host={host}, origin={origin:?}, token={token:?}"
+                );
+                assert!(service.data.lock().await.paths.is_empty());
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -46,6 +105,7 @@ async fn connection_token_is_optional_and_enforced_only_when_configured() {
                 let mut request = HttpRequest::builder()
                     .method(method)
                     .uri(path)
+                    .header(header::HOST, "127.0.0.1:8787")
                     .header(header::CONTENT_TYPE, "application/json");
                 if let Some(authorization) = authorization {
                     request = request.header(header::AUTHORIZATION, authorization);
@@ -69,6 +129,7 @@ async fn connection_token_is_optional_and_enforced_only_when_configured() {
             .unwrap()
             .oneshot(
                 HttpRequest::builder()
+                    .header(header::HOST, "127.0.0.1:8787")
                     .uri("/api/snapshot")
                     .header(header::AUTHORIZATION, "Bearer test-token")
                     .body(Body::empty())
@@ -97,6 +158,7 @@ async fn cors_origin_allowlist_applies_with_or_without_a_connection_token() {
                 .unwrap()
                 .oneshot(
                     HttpRequest::builder()
+                        .header(header::HOST, "127.0.0.1:8787")
                         .method("OPTIONS")
                         .uri("/api/stacks")
                         .header(header::ORIGIN, origin)
@@ -983,6 +1045,7 @@ impl Fixture {
         token: bool,
     ) -> (StatusCode, serde_json::Value) {
         let mut request = HttpRequest::builder()
+            .header(header::HOST, "127.0.0.1:8787")
             .method(method)
             .uri(path)
             .header("content-type", "application/json");
@@ -1111,6 +1174,7 @@ async fn authenticated_api_rejects_unknown_actions_and_cross_origin_calls() {
         .unwrap()
         .oneshot(
             HttpRequest::builder()
+                .header(header::HOST, "127.0.0.1:8787")
                 .method("OPTIONS")
                 .uri("/api/stacks")
                 .header("Origin", "https://untrusted.example")

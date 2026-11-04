@@ -1,8 +1,10 @@
-name: Release
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+name: Binary release (separate approval)
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +16,9 @@ concurrency:
 jobs:
   version:
     name: Validate release tag
+    # The current release scope is public source only. Enable this repository
+    # variable only after separate approval for binary distribution.
+    if: vars.BINARY_RELEASE_APPROVED == 'true' && github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -33,11 +38,16 @@ jobs:
     with:
       release: true
 
+  security:
+    needs: version
+    uses: ./.github/workflows/security.yml
+
   publish:
     name: Publish release
-    needs: build
+    needs: [build, security]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    environment: public-release
     permissions:
       contents: write
     steps:

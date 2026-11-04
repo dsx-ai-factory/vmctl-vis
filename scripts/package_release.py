@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Build portable release ZIPs using only the Python standard library."""
 
 import argparse
@@ -18,6 +21,7 @@ PLATFORMS = (
     "windows-x64", "windows-arm64",
 )
 VERSION_PATTERN = r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?"
+LEGAL_FILES = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICE")
 
 
 def version():
@@ -44,15 +48,47 @@ def copy_executable(source, destination):
     destination.chmod(0o755)
 
 
+def legal_files(root):
+    """Validate and enumerate the complete legal bundle relative to its root."""
+    files = [root / name for name in LEGAL_FILES]
+    licenses = root / "LICENSES"
+    if licenses.is_symlink():
+        raise ValueError(f"Release legal paths must not be symlinks: {licenses}")
+    if not licenses.is_dir():
+        raise ValueError(f"Missing required release license directory: {licenses}")
+    inherited = []
+    for path in sorted(licenses.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"Release legal paths must not be symlinks: {path}")
+        if not path.is_dir():
+            inherited.append(path)
+    if not inherited:
+        raise ValueError(f"Release license directory contains no files: {licenses}")
+    files.extend(inherited)
+    for path in files:
+        if path.is_symlink():
+            raise ValueError(f"Release legal paths must not be symlinks: {path}")
+        if not path.is_file():
+            raise ValueError(f"Missing required release legal file: {path}")
+        if path.stat().st_size == 0:
+            raise ValueError(f"Empty required release legal file: {path}")
+    return [path.relative_to(root) for path in files]
+
+
 def build(platform, binaries, dist, output):
     if not (dist / "index.html").is_file() or not list(dist.glob("*.wasm")):
         raise ValueError(f"Missing browser build in {dist}; run trunk build --release")
+    notices = legal_files(ROOT)
     output.mkdir(parents=True, exist_ok=True)
     name = archive_name(platform)
     suffix = ".exe" if platform.startswith("windows") else ""
     with tempfile.TemporaryDirectory() as directory:
         package = Path(directory) / name
         package.mkdir()
+        for relative in notices:
+            destination = package / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / relative, destination)
         desktop = package / f"vmctl-viz{suffix}"
         if platform.startswith("macos"):
             app = package / "vmctl-viz.app"

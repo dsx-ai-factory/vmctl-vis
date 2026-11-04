@@ -1,4 +1,14 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # CI and releases
+
+The current public release scope is **source only**. Follow
+[source release preparation](source-release.md) for the OSRB/security handoff.
+Tags do not publish binaries. The packaging jobs below remain available for
+internal validation and a separately approved future binary distribution.
 
 Pull requests and pushes to `main` run formatting, workflow lint, Python tests,
 example validation, Clippy with warnings denied, Rust tests, and debug executable
@@ -7,7 +17,7 @@ headless Chromium tests run alongside the native jobs. Browser tests cover file
 imports, YAML/JSON/diagram downloads, invalid input, unsaved changes, undo/redo,
 and large topologies.
 
-Release tags enable all six native platforms and optimized executables. A separate
+The manual release build enables all six native platforms and optimized executables. A separate
 packaging stage combines the native artifacts with the single browser build,
 extracts each ZIP, and smoke-tests its executables, browser launcher, and static
 assets on the matching OS and CPU. ZIP artifacts remain available for seven days.
@@ -56,7 +66,13 @@ Hardware-backed VM operations are not exercised by hosted CI.
 Example YAML is checked against the app's Rust schema and topology model. The
 additional `python3 examples/check.py` validation needs vmctl and is a local check.
 
-## Publish a release
+## Binary publication (separate approval)
+
+Binary publication is disabled unless the repository variable
+`BINARY_RELEASE_APPROVED` is exactly `true`. Enable it only after approval covers
+all six native ZIPs, browser assets, dependency notices, and signing policy.
+Configure required reviewers on the `public-release` environment first; adding
+the environment name to a workflow does not configure its protection settings.
 
 1. Update `[workspace.package].version` in `Cargo.toml` and refresh `Cargo.lock`
    with `cargo check --workspace`. Commit and merge the version change.
@@ -67,14 +83,16 @@ additional `python3 examples/check.py` validation needs vmctl and is a local che
    git push origin v0.1.0
    ```
 
-The Release workflow checks the tag against the workspace version, runs the
-entire CI workflow on the tagged commit, and waits for every check and all six
+After separate approval, manually dispatch **Binary release (separate approval)**
+on the version tag. The workflow checks the tag against the workspace version, runs the
+entire CI and Security workflows on the tagged commit, and waits for every check and all six
 ZIPs. It creates a draft GitHub Release, uploads the ZIPs and `SHA256SUMS`, then
 publishes it with generated release notes. A version such as `0.2.0-rc.1` produces
 a prerelease. A failed upload leaves a draft that a rerun can finish; already
 published releases are not overwritten. Do not move a published tag.
 
-No personal access token is needed. Only the publish job receives
+Creating or pushing a tag alone does not start publication. No personal access
+token is needed. Only the publish job receives
 `contents: write` through the built-in `GITHUB_TOKEN`; build jobs have read access.
 The repository/organization must allow Actions, the pinned actions used here,
 GitHub-hosted runners, and release creation. These runner labels are available for
@@ -110,6 +128,7 @@ python3 scripts/smoke_release.py artifacts/release/*.zip
 Packaging scripts need Python 3.11+; end users do not. Use the matching platform
 name and native machine when packaging macOS or Windows. Packages contain one
 top-level folder, the desktop executable (an `.app` on macOS), server, complete
-`dist` tree, browser launcher, and installation instructions. ZIPs preserve Unix
+`dist` tree, browser launcher, installation instructions, `LICENSE`, `NOTICE`,
+`THIRD_PARTY_NOTICE`, and the `LICENSES` directory. ZIPs preserve Unix
 executable permissions. Each release asset is named
 `vmctl-viz-v<version>-<os>-<architecture>.zip`.

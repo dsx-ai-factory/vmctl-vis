@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Extract a release ZIP and exercise its executables and bundled browser assets."""
 
 import argparse
@@ -13,6 +16,17 @@ import urllib.error
 import urllib.request
 import zipfile
 
+import package_release
+
+
+def verify_legal_notices(package):
+    packaged = set(package_release.legal_files(package))
+    for relative in package_release.legal_files(package_release.ROOT):
+        if relative not in packaged:
+            raise ValueError(f"Missing packaged legal file: {relative}")
+        if (package / relative).read_bytes() != (package_release.ROOT / relative).read_bytes():
+            raise ValueError(f"Packaged legal file differs from source: {relative}")
+
 
 def smoke(archive):
     # Spaces catch path quoting errors in launchers and distribution paths.
@@ -25,6 +39,7 @@ def smoke(archive):
                 if mode:
                     (root / entry.filename).chmod(mode)
         package, = root.iterdir()
+        verify_legal_notices(package)
         windows = os.name == "nt"
         suffix = ".exe" if windows else ""
         desktop = package / f"vmctl-viz{suffix}"

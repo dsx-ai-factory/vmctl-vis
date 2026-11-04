@@ -11,9 +11,11 @@ Tags do not publish binaries. The packaging jobs below remain available for
 internal validation and a separately approved future binary distribution.
 
 Pull requests and pushes to `main` run formatting, workflow lint, Python tests,
-example validation, Clippy with warnings denied, Rust tests, and debug executable
-builds on Linux x64, Windows x64, and Apple Silicon. The browser release build and
-headless Chromium tests run alongside the native jobs. Browser tests cover file
+example validation, Clippy with warnings denied, and Rust tests on Linux x64,
+Windows x64, and Apple Silicon. Linux x64 builds optimized executables for the
+desktop scenario and frame-rate checks; Windows and Apple Silicon build debug
+executables. The browser release build and headless Chromium tests run alongside
+the native jobs. Browser tests cover file
 imports, YAML/JSON/diagram downloads, invalid input, unsaved changes, undo/redo,
 and large topologies.
 

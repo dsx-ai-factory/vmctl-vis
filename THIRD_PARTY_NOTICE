@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 740f6a42ebaf39cc7e96a9d8e203b2e1583e1e31e5e128308bd9555537c4869d
+Cargo.lock SHA-256: fc35be8c957418bffd722909ad3cb3f11f50378ad6e7ddc9469dd7c25a7851f1
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.
@@ -2992,11 +2992,11 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e
   https://docs.rs/crate/version_check/0.9.5/source/LICENSE-MIT
 
-vt100 0.16.2
+vt100 0.18.1
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 53a04b0a11073f3d0183c31a4b7bdf9a3f68d453adeec136e59e5a9d9a554370
-  https://docs.rs/crate/vt100/0.16.2/source/LICENSE
+  https://docs.rs/crate/vt100/0.18.1/source/LICENSE
 
 vte 0.15.0
 Declared license: Apache-2.0 OR MIT
@@ -10074,7 +10074,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 53a04b0a11073f3d0183c31a4b7bdf9a3f68d453adeec136e59e5a9d9a554370
-vt100@0.16.2: LICENSE
+vt100@0.18.1: LICENSE
 
 The MIT License (MIT)
 

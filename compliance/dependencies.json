@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "740f6a42ebaf39cc7e96a9d8e203b2e1583e1e31e5e128308bd9555537c4869d",
+  "cargo_lock_sha256": "fc35be8c957418bffd722909ad3cb3f11f50378ad6e7ddc9469dd7c25a7851f1",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -7282,7 +7282,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7291,12 +7290,6 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
-        {
-          "from": "tempfile@3.27.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         }
       ],
       "cargo_target_kinds": [
@@ -7339,6 +7332,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7347,6 +7341,12 @@
           "workspace": false,
           "kind": "normal",
           "target": "cfg(windows)"
+        },
+        {
+          "from": "tempfile@3.27.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         },
         {
           "from": "uuid@1.28.0",
@@ -9167,7 +9167,7 @@
           "target": null
         },
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -16669,7 +16669,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -16710,6 +16709,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -23887,7 +23887,7 @@
           "target": null
         },
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24531,24 +24531,24 @@
     },
     {
       "name": "vt100",
-      "version": "0.16.2",
-      "purl": "pkg:cargo/vt100@0.16.2",
+      "version": "0.18.1",
+      "purl": "pkg:cargo/vt100@0.18.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "054ff75fb8fa83e609e685106df4faeffdf3a735d3c74ebce97ec557d5d36fd9",
-      "download_url": "https://static.crates.io/crates/vt100/vt100-0.16.2.crate",
+      "crate_sha256": "eb05cdd19ae8707bf6a0a269972c07e6358103a7079faec749dec318a5b3dc23",
+      "download_url": "https://static.crates.io/crates/vt100/vt100-0.18.1.crate",
       "repository": "https://github.com/doy/vt100-rust",
-      "source_revision": "eb66ffaf7d771c13303ef73b29f6f2a56fdacecf",
+      "source_revision": "fb0f54ec7222f4805f33cd3ca530229e0a0fe6ad",
       "authors": [
         "Jesse Luehrs <doy@tozt.net>"
       ],
       "license_expression": "MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/vt100/0.16.2/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/vt100/0.18.1/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE",
           "sha256": "53a04b0a11073f3d0183c31a4b7bdf9a3f68d453adeec136e59e5a9d9a554370",
-          "url": "https://docs.rs/crate/vt100/0.16.2/source/LICENSE",
+          "url": "https://docs.rs/crate/vt100/0.18.1/source/LICENSE",
           "origin": "crate"
         }
       ],
@@ -24567,7 +24567,10 @@
       "cargo_target_kinds": [
         "lib"
       ],
-      "features": []
+      "features": [
+        "default",
+        "std"
+      ]
     },
     {
       "name": "vte",
@@ -24605,7 +24608,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vt100@0.16.2",
+          "from": "vt100@0.18.1",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24616,7 +24619,6 @@
         "lib"
       ],
       "features": [
-        "default",
         "std"
       ]
     },
@@ -24770,7 +24772,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -29158,7 +29159,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [

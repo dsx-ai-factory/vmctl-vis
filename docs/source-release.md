@@ -21,6 +21,7 @@ adding them to the public source tree.
 | Evidence | Purpose |
 | --- | --- |
 | `LICENSE`, `NOTICE`, `LICENSES/`, `REUSE.toml` | MIT grant, preserved Apache files, file-specific licensing and attribution |
+| [License material index](../compliance/README.md) | Included license texts, upstream notices and pinned provenance |
 | `Cargo.lock` | Exact dependency versions and registry integrity checksums |
 | `compliance/dependencies.csv` | Ten-column OSRB inventory |
 | `compliance/dependencies.json` | All-target/all-feature graph, scopes, source URLs, license declarations and notice hashes |

@@ -23,6 +23,7 @@ from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright
 
 from backend_connection import parse_launcher, auth_headers, browser_url
+from editor_actions import open_selected_terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/terminal-clipboard"
@@ -166,6 +167,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-") as directory:
             click(411, 91)
             page.wait_for_timeout(1400)
             click(100, 285)
+            open_selected_terminal(page)
             until(
                 lambda: opened and b"Fixture shell ready" in outputs.get(opened[0], b"")
             )

@@ -66,9 +66,11 @@ Buffers are bounded; stale cursors report truncation; sessions expire after ten
 idle minutes. There is no fixed terminal-count limit. Closing a session hangs up
 the PTY process group and reaps the child. The frontend uses the pure Rust `vt100` parser and an
 egui terminal canvas, so native and Wasm share rendering and keyboard behavior.
-The editor retains one session/parser per terminal instance; the resource tree
-and graph VM selection open or focus a shell inside the Terminal panel without
-replacing other sessions. Terminal groups use the same `egui_dock` split tree,
+The editor retains one session/parser per terminal instance. Resource tree and
+graph selection inspect the resource without opening or focusing a shell.
+**Open terminal** in Properties, or Ctrl/Cmd+Enter with a VM selected, opens or
+focuses its shell inside the Terminal panel without replacing other sessions.
+The action requires a fresh observation of a running VM. Terminal groups use the same `egui_dock` split tree,
 with hidden tab bars and a compact session list. Moving a session between groups
 only changes placement, not its parser or HTTP session. Each instance has a stable
 terminal focus ID, independent of its VM name or dock
@@ -230,6 +232,11 @@ remap layout/focus IDs, and removing the focused network returns to the overview
 
 The canvas uses different silhouettes/icons for non-network kinds and distinct
 directed relationship edges. It stores only layout/selection, not resource configuration.
+Selected NIC routes show network and NIC labels outside cards and other labels;
+the focused network view retains its existing labeled ports. Narrow property
+panels place scalar labels above their editors, and layout controls wrap as groups.
+The header reports backend connection health separately from stack runtime state;
+stale observations never display a healthy runtime color.
 It uses egui geometry through eframe's forced wgpu renderer; a custom GPU pipeline
 is unnecessary for this prototype's graph sizes. Node positions survive edits
 within a session. Layout resets the active view; adding resources preserves

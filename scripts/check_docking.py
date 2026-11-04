@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright
 
 from backend_connection import parse_launcher, auth_headers, browser_url
+from editor_actions import open_selected_terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/docking-check"
@@ -86,8 +87,10 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             page.wait_for_timeout(1400)
             page.screenshot(path=str(OUT / "editor.png"))
             click(100,285)
+            open_selected_terminal(page)
             page.wait_for_timeout(800)
             click(100,309)
+            open_selected_terminal(page)
             page.wait_for_timeout(800)
             page.screenshot(path=str(OUT / "terminal-sessions.png"))
             # The right-hand session list switches the shell in Terminal. Drag an
@@ -180,6 +183,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             # Hide/reopen a terminal and keep the original session and history.
             click(464,518)
             click(100,309)
+            open_selected_terminal(page)
             page.wait_for_timeout(500)
             page.screenshot(path=str(OUT / "shell-reopened.png"))
             # Reset layout remains recoverable after panels have been moved/hidden.
@@ -190,6 +194,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             page.screenshot(path=str(OUT / "reset-layout.png"))
             assert len(starts) == 1 and not closes
             click(100,285)
+            open_selected_terminal(page)
             type_in(500,"reset-app")
             terminal_text("app",b"fixture:reset-app")
             sizes = [body["size"] for url,body in inputs if shells["app"] in url and body.get("size")]

@@ -266,11 +266,39 @@ impl App {
         self.property_filter.clear();
     }
     fn open_selected_vm_shell(&mut self, ctx: &egui::Context, state: &live::State) {
+        if !self.can_open_selected_terminal(state) {
+            return;
+        }
         if let Some(id) = &self.selected
             && id.kind == ResourceKind::Vm
         {
             self.live
                 .open_terminal(ctx, self.launcher.client(), state, &id.name);
+        }
+    }
+    fn can_open_selected_terminal(&self, state: &live::State) -> bool {
+        self.selected.as_ref().is_some_and(|id| {
+            id.kind == ResourceKind::Vm
+                && terminal::Terminals::can_open(state.stack.as_ref(), &id.name, state.fresh)
+        })
+    }
+    fn terminal_button(&mut self, ui: &mut egui::Ui, state: &live::State) {
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|id| id.kind == ResourceKind::Vm)
+        {
+            let shortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Enter);
+            if ui
+                .add_enabled(
+                    self.can_open_selected_terminal(state),
+                    egui::Button::new("Open terminal"),
+                )
+                .on_hover_text(ui.ctx().format_shortcut(&shortcut))
+                .clicked()
+            {
+                self.open_selected_vm_shell(ui.ctx(), state);
+            }
         }
     }
     fn report(&mut self, result: Result<()>, success: &str) {
@@ -285,7 +313,7 @@ impl App {
             }
         }
     }
-    fn properties(&mut self, ui: &mut egui::Ui, t: &mut Arc<Topology>) {
+    fn properties(&mut self, ui: &mut egui::Ui, t: &mut Arc<Topology>, state: &live::State) {
         profiling::scope!("editor.properties");
         let colors = Palette::of(ui);
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
@@ -298,6 +326,7 @@ impl App {
             if !live.in_draft {
                 ui.heading(&live.resource.name);
                 drift::properties(ui, live);
+                self.terminal_button(ui, state);
                 return;
             }
             egui::CollapsingHeader::new("Runtime comparison")
@@ -348,6 +377,7 @@ impl App {
                     );
                 });
             });
+            self.terminal_button(ui, state);
             if rename {
                 match self.doc.rename(&id, &self.rename) {
                     Ok(next) => {
@@ -594,6 +624,12 @@ impl eframe::App for App {
         let mut live_state = live::State::new(&self.launcher, &self.doc, ui);
         // A current snapshot must not authorize overwriting unseen host edits.
         live_state.host_file_changed = self.host_file.changed;
+        if !self.live.terminal_has_focus(ui.ctx())
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+        {
+            self.open_selected_vm_shell(ui.ctx(), &live_state);
+        }
         self.graph.live = live_state.resources.clone();
         self.runtime_topology.apply(&mut t, &self.graph.live);
         self.graph

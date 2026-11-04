@@ -184,6 +184,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
             click(411, 91)
             time.sleep(1.4)
             click(100, 285)
+            key("ctrl+Return")
             until(lambda: (fixture / "shell-pid").exists())
             first = (fixture / "shell-pid").read_text()
             time.sleep(0.5)

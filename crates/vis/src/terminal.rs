@@ -197,7 +197,7 @@ impl Terminals {
         self.active = Some(id);
         id
     }
-    fn can_open(stack: Option<&Stack>, name: &str, fresh: bool) -> bool {
+    pub(super) fn can_open(stack: Option<&Stack>, name: &str, fresh: bool) -> bool {
         fresh
             && stack.is_some_and(|s| {
                 s.resources
@@ -232,7 +232,7 @@ impl Terminals {
         name: &str,
         fresh: bool,
     ) {
-        // Opening a VM from Resources focuses its most recent live shell. The +
+        // The explicit Open terminal action focuses the most recent live shell. The +
         // and Split controls explicitly create independent terminal instances.
         let existing =
             self.active

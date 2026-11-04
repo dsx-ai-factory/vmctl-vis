@@ -21,6 +21,7 @@ from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright
 
 from backend_connection import parse_launcher, auth_headers, browser_url
+from editor_actions import open_selected_terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/terminal-lifecycle"
@@ -100,6 +101,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             click(411, 91)
             page.wait_for_timeout(1400)
             click(100, 285)
+            open_selected_terminal(page)
             first = ready(0)
             # The inline split button starts another independent shell for the same VM.
             click(1055, 793)
@@ -126,6 +128,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             # A failed exit keeps its diagnostic output, but releases its PTY slot.
             previous = len(opened)
             click(100, 285)
+            open_selected_terminal(page)
             failed = ready(previous)
             type_line("exit 7", 500)
             contains(failed, b"fixture exit 7")
@@ -141,12 +144,14 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             # Keyboard Delete also closes a running row; the toolbar remains available.
             previous = len(opened)
             click(100, 285)
+            open_selected_terminal(page)
             keyboard = ready(previous)
             click(950, 793)
             page.keyboard.press("Delete")
             until(lambda: keyboard in closes, "Delete closes selected row")
             previous = len(opened)
             click(100, 285)
+            open_selected_terminal(page)
             toolbar = ready(previous)
             click(1031, 753)
             until(lambda: toolbar in closes, "toolbar closes shell")
@@ -155,6 +160,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             page.route("**/api/stacks/*/terminals", fail)
             count = len(create_statuses)
             click(100, 285)
+            open_selected_terminal(page)
             until(lambda: len(create_statuses) > count, "failed connection")
             click(950, 793)
             page.wait_for_timeout(300)
@@ -172,11 +178,13 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 pending.append((route, reply, reply.json()["id"]))
             page.route("**/api/stacks/*/terminals", hold)
             click(100, 285)
+            open_selected_terminal(page)
             until(lambda: pending, "held creation response")
             delayed = pending[0][2]
             click(1078, 793)
             previous = len(opened)
             click(100, 285)
+            open_selected_terminal(page)
             current = ready(previous)
             pending[0][0].fulfill(response=pending[0][1])
             page.unroute("**/api/stacks/*/terminals", hold)
@@ -191,6 +199,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
                 until(lambda: current in closes, "exit frees slot")
                 previous = len(opened)
                 click(100, 285)
+                open_selected_terminal(page)
                 current = ready(previous)
             # Relaunch an exited instance explicitly and retain its position.
             type_line("exit 7", 500)
@@ -207,7 +216,11 @@ with tempfile.TemporaryDirectory(prefix="vmctl-network-ui-") as directory:
             simultaneous = []
             for index in range(8):
                 previous = len(opened)
-                click(100, 285) if index == 0 else click(869, 753)  # + creates a new instance.
+                if index == 0:
+                    click(100, 285)
+                    open_selected_terminal(page)
+                else:
+                    click(869, 753)  # + creates a new instance.
                 sid = ready(previous)
                 simultaneous.append(sid)
                 type_line(f"simultaneous-{index}", 500)

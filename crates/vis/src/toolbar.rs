@@ -3,6 +3,8 @@
 
 //! A single application bar; infrequent commands live in conventional menus.
 use super::*;
+#[cfg(test)]
+mod tests;
 
 impl App {
     pub(super) fn toolbar(
@@ -52,6 +54,8 @@ impl App {
                             ui.separator();
                             ui.add_space(8.0);
                             self.live.stack_actions(ui, &self.doc, state);
+                            ui.add_space(8.0);
+                            runtime_status(ui, state);
                             ui.add_space(16.0);
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width().max(0.0), 28.0),
@@ -151,7 +155,7 @@ impl App {
         let colors = Palette::of(ui);
         let name = self.doc.name();
         let dirty = self.doc.dirty();
-        // Reserve room only for the draft indicator; runtime status lives in the connection button.
+        // Reserve room for the draft indicator; runtime status has its own label.
         let reserved = if dirty { 108.0 } else { 48.0 };
         let title = RichText::new(&name).strong();
         let text_width = egui::WidgetText::from(title.clone())
@@ -192,26 +196,9 @@ impl App {
         let colors = Palette::of(ui);
         let error = self.launcher.connection_error();
         let (label, color) = if state.fresh {
-            let status = state
-                .stack
-                .as_ref()
-                .map(|stack| stack.state.as_str())
-                .unwrap_or("not deployed");
-            let label = status
-                .split_whitespace()
-                .map(|word| {
-                    let mut chars = word.chars();
-                    match chars.next() {
-                        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                        None => String::new(),
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ");
-            (label, colors.green)
+            ("Connected", colors.green)
         } else {
-            let gray = if ui.visuals().dark_mode { 160 } else { 100 };
-            ("No Connection".to_owned(), egui::Color32::from_gray(gray))
+            ("Disconnected", colors.muted)
         };
         let hint = if error.is_empty() {
             "Open connection settings".to_owned()
@@ -231,4 +218,17 @@ impl App {
             self.launcher.open_connection();
         }
     }
+}
+
+fn runtime_status(ui: &mut egui::Ui, state: &live::State) {
+    let status = match &state.stack {
+        Some(_) if !state.fresh => "stale",
+        Some(stack) => stack.state.as_str(),
+        None => "no stack",
+    };
+    let mut chars = status.chars();
+    let label = chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().collect::<String>() + chars.as_str()
+    });
+    ui.colored_label(live::state_color(Palette::of(ui), status), label);
 }

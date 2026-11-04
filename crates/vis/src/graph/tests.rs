@@ -4,6 +4,90 @@
 use super::*;
 use vmctl_vis_core::{Document, ResourceId, ResourceKind, manifest, schema};
 
+#[test]
+fn wrapped_layout_controls_keep_group_columns_and_value_together() {
+    for width in [260., 360., 600., 900.] {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut graph = Graph::default();
+        let mut labels = Vec::new();
+        for _ in 0..3 {
+            labels = crate::test_support::frame(&ctx, vec2(width, 400.), vec![], |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    graph.layout_control(ui);
+                });
+            });
+        }
+        let heading = labels.iter().find(|l| l.text == "Group columns").unwrap();
+        let value = labels.iter().find(|l| l.text == "3").unwrap();
+        assert!(
+            (heading.rect.center().y - value.rect.center().y).abs() < 2.,
+            "split group at {width}: {:?} vs {:?}",
+            heading.rect,
+            value.rect
+        );
+        assert!(value.rect.right() < width, "clipped group at {width}");
+    }
+}
+
+#[test]
+fn selected_nic_labels_include_network_and_avoid_cards_and_each_other() {
+    let topology = manifest::topology(&crate::test_support::document());
+    for size in [vec2(600., 480.), vec2(1400., 900.)] {
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut graph = Graph::default();
+        graph.select_resource(
+            Some(&ResourceId::new(ResourceKind::Vm, "controller")),
+            &topology,
+        );
+        graph.fit = true;
+        let mut canvas = Rect::NOTHING;
+        let mut labels = Vec::new();
+        for _ in 0..3 {
+            labels = crate::test_support::frame(&ctx, size, vec![], |ui| {
+                canvas = ui.available_rect_before_wrap();
+                graph.show(ui, &topology, &topology.nic_counts(), "");
+            });
+        }
+        let view = View {
+            zoom: graph.zoom,
+            center: canvas.center() + graph.pan,
+        };
+        let scene = graph.scene(&topology, &topology.nic_counts());
+        let labels: Vec<_> = ["admin · NIC 0", "fabric · NIC 1"]
+            .into_iter()
+            .map(|expected| {
+                labels
+                    .iter()
+                    .find(|l| l.text == expected)
+                    .unwrap_or_else(|| panic!("Missing {expected}"))
+            })
+            .collect();
+        for label in &labels {
+            assert!(canvas.contains_rect(label.rect), "label outside canvas");
+            assert!(
+                scene
+                    .cards
+                    .values()
+                    .all(|card| !view.rect(*card).intersects(label.rect)),
+                "label overlaps a card"
+            );
+        }
+        assert!(!labels[0].rect.intersects(labels[1].rect));
+        graph
+            .set_resources_links_visible(&[ResourceId::new(ResourceKind::Vm, "controller")], false);
+        let labels = crate::test_support::frame(&ctx, size, vec![], |ui| {
+            graph.show(ui, &topology, &topology.nic_counts(), "");
+        });
+        assert!(
+            !labels
+                .iter()
+                .any(|l| l.text == "admin · NIC 0" || l.text == "fabric · NIC 1")
+        );
+    }
+}
+
 fn demo() -> Topology {
     manifest::topology(&crate::test_support::document())
 }

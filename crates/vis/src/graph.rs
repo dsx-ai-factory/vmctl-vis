@@ -9,6 +9,7 @@ pub use focus_set::OtherNodes;
 #[cfg(test)]
 mod interaction_bench;
 mod name_filter;
+mod nic_labels;
 mod paint;
 mod performance;
 #[cfg(test)]
@@ -422,9 +423,31 @@ impl Graph {
                 ui.selectable_value(&mut layout, NetworkLayout::Buses, "Network buses");
             });
         self.set_network_layout(layout);
-        ui.label("Group columns");
         let mut group_columns = self.group_columns;
-        ui.add(egui::DragValue::new(&mut group_columns).range(1..=12));
+        let label = "Group columns";
+        let label_width = ui
+            .painter()
+            .layout_no_wrap(
+                label.into(),
+                egui::TextStyle::Body.resolve(ui.style()),
+                Palette::of(ui).text,
+            )
+            .size()
+            .x;
+        let control_height = ui.spacing().interact_size.y.max(
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y,
+        );
+        ui.allocate_ui_with_layout(
+            vec2(
+                label_width + ui.spacing().item_spacing.x + ui.spacing().interact_size.x,
+                control_height,
+            ),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.add(egui::Label::new(label).wrap_mode(egui::TextWrapMode::Extend));
+                ui.add(egui::DragValue::new(&mut group_columns).range(1..=12));
+            },
+        );
         self.set_group_columns(group_columns);
         if layout == NetworkLayout::Buses && self.focused.is_none() {
             let mut show_all = self.show_all_networks;
@@ -1104,6 +1127,7 @@ impl Graph {
                 hit.on_hover_ui(|ui| edge_tooltip(ui, e, t));
             }
         }
+        self.draw_nic_labels(ui, &painter, t, &scene, &edge_visibility, view);
         if t.nodes.is_empty() {
             painter.text(
                 rect.center(),
@@ -1259,16 +1283,6 @@ impl Graph {
                 continue;
             };
             if !view.path_intersects(points, p.clip_rect(), 6.0) {
-                if active {
-                    edge_label(
-                        ui,
-                        p,
-                        e,
-                        t,
-                        view.point(points[0]) + vec2(0.0, 11.0),
-                        scene.network_color(colors, &e.to),
-                    );
-                }
                 continue;
             }
             let points: Vec<_> = points.iter().map(|q| view.point(*q)).collect();
@@ -1319,9 +1333,6 @@ impl Graph {
                         hovered = Some((distance, e, hit));
                     }
                 }
-            }
-            if active {
-                edge_label(ui, &p, e, t, start + vec2(0.0, 11.0), accent);
             }
         }
         if let Some((_, edge, hit)) = hovered {

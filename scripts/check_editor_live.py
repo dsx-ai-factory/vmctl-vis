@@ -22,6 +22,7 @@ from urllib.request import Request, urlopen
 from playwright.sync_api import sync_playwright
 
 from backend_connection import parse_launcher, auth_headers, browser_url
+from editor_actions import open_selected_terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "artifacts/editor-live-check"
@@ -128,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 click(705, 506)
                 until(lambda s: s["stacks"][0]["state"] == "running" and s["stacks"][0]["job"].get("resource") is None and s["stacks"][0]["job"]["action"] == "up" and s["stacks"][0]["job"]["state"] == "succeeded")
                 page.wait_for_timeout(1600)
-                # VM selection opens sessions inside Terminal; moving and splitting
+                # Explicit terminal actions open sessions; moving and splitting
                 # them is covered more extensively by check_docking.py.
                 def terminal_text(text, vm):
                     for _ in range(80):
@@ -137,6 +138,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                     raise AssertionError((vm, shell_output))
                 for y, name in [(233, "app"), (257, "worker")]:
                     click(100, y)
+                    open_selected_terminal(page)
                     terminal_text(b"Fixture shell ready", name)
                     click(600, 820)
                     page.keyboard.type("hello " + name)
@@ -144,6 +146,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                     terminal_text(("fixture:hello " + name).encode(), name)
                 app_session = shells["app"]
                 click(100, 233)
+                open_selected_terminal(page)
                 click(600, 820)
                 page.keyboard.press("Control+c")
                 terminal_text(b"^C", "app")
@@ -154,6 +157,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
                 # Close uses the session controls, independently of hiding tabs.
                 click(1031, 739)
                 click(100, 257)
+                open_selected_terminal(page)
                 click(1031, 739)
                 page.wait_for_timeout(500)
                 assert sum(url.endswith("/close") for url, _, _ in mutations) == 2

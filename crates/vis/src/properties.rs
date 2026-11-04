@@ -508,7 +508,7 @@ fn edit(
             .inner
                 || changed
         };
-        return if compact {
+        return if compact && ui.available_width() >= 240.0 {
             ui.horizontal(draw).inner
         } else {
             draw(ui)
@@ -819,6 +819,25 @@ fn edit(
                         let colors = Palette::of(ui);
                         let label = field_label(key);
                         if !structured_value(field, root, value.get(key)) {
+                            if ui.available_width() < 340.0 {
+                                ui.horizontal(|ui| {
+                                    ui.label(&label).on_hover_text(key);
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            changed |= presence_actions(
+                                                ui, value, key, field, root, required,
+                                            );
+                                        },
+                                    );
+                                });
+                                if let Some(v) = value.get_mut(key).filter(|v| !v.is_null()) {
+                                    changed |=
+                                        form(ui, v, field, root, &format!("{path}/{key}"), "", doc);
+                                }
+                                ui.add_space(4.0);
+                                return;
+                            }
                             ui.horizontal(|ui| {
                                 let label_width = (ui.available_width() * 0.34).clamp(90.0, 128.0);
                                 ui.allocate_ui_with_layout(
@@ -1087,6 +1106,67 @@ fn reference_options(kind: ResourceKind, doc: &Document) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn narrow_property_forms_keep_labels_above_readable_values() {
+        let doc = crate::test_support::document();
+        let root = vmctl_vis_core::schema::json_schema();
+        for (definition, original, label, text, path) in [
+            (
+                "VmConfig",
+                json!({"image":"library/ubuntu:latest"}),
+                "Image",
+                "library/ubuntu:latest",
+                "vms/controller",
+            ),
+            (
+                "Nic",
+                json!({"network":"admin", "ip":"10.10.0.2/24"}),
+                "IP address",
+                "10.10.0.2/24",
+                "vms/controller/nics/0",
+            ),
+        ] {
+            let schema = if definition == "VmConfig" {
+                &root["$defs"][ResourceKind::Vm.schema_name()]
+            } else {
+                &root["$defs"][definition]
+            };
+            assert!(!schema.is_null(), "Missing schema {definition}");
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            let mut value = original.clone();
+            for width in [220., 420., 220.] {
+                let mut found = Vec::new();
+                for _ in 0..3 {
+                    found =
+                        crate::test_support::frame(&ctx, egui::vec2(width, 1200.), vec![], |ui| {
+                            assert!(!panel_form(ui, &mut value, schema, &root, path, "", &doc));
+                        });
+                }
+                let label = found.iter().find(|l| l.text == label).unwrap();
+                let input = found.iter().find(|l| l.text == text).unwrap();
+                if width < 300. {
+                    assert!(
+                        input.rect.top() > label.rect.bottom(),
+                        "{definition}: value must be below label"
+                    );
+                    assert!(
+                        input.rect.right() <= width - 8.,
+                        "{definition}: value clipped at {width}"
+                    );
+                } else {
+                    assert!(
+                        (input.rect.center().y - label.rect.center().y).abs() < 12.,
+                        "Wide form should retain inline labels"
+                    );
+                }
+            }
+            for (key, expected) in original.as_object().unwrap() {
+                assert_eq!(&value[key], expected);
+            }
+        }
+    }
 
     #[test]
     fn reference_collections_preserve_default_and_empty_collection_behavior() {

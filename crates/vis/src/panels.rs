@@ -6,6 +6,8 @@ use super::workspace::Panel;
 use super::{App, Palette, ResourceKind, RichText, egui, live, manifest, resources};
 use std::sync::Arc;
 use vmctl_vis_core::Topology;
+#[cfg(test)]
+mod tests;
 
 impl App {
     pub(super) fn sync_workspace(&mut self) {
@@ -31,9 +33,9 @@ impl App {
                 egui::ScrollArea::vertical()
                     .id_salt(self.selected.clone())
                     .auto_shrink([false, false])
-                    .show(ui, |ui| self.properties(ui, t));
+                    .show(ui, |ui| self.properties(ui, t, live_state));
             }
-            Panel::Topology => self.topology_panel(ui, t, live_state),
+            Panel::Topology => self.topology_panel(ui, t),
             Panel::Yaml => {
                 self.topology_cache.yaml(&self.doc).show(ui);
             }
@@ -113,11 +115,10 @@ impl App {
             t,
         ) {
             self.select(Some(id), t);
-            self.open_selected_vm_shell(ui.ctx(), live_state);
         }
     }
 
-    fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Arc<Topology>, live_state: &live::State) {
+    fn topology_panel(&mut self, ui: &mut egui::Ui, t: &Arc<Topology>) {
         profiling::scope!("editor.topology_panel");
         let colors = Palette::of(ui);
         // Layout priority uses all NICs, including those on hidden networks.
@@ -181,7 +182,6 @@ impl App {
                 .graph
                 .selected_resource(&visible, self.selected.as_ref());
             self.sidebar_reveal = self.selected.clone();
-            self.open_selected_vm_shell(ui.ctx(), live_state);
             self.rename = self
                 .selected
                 .as_ref()

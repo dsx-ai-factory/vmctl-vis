@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "740f6a42ebaf39cc7e96a9d8e203b2e1583e1e31e5e128308bd9555537c4869d",
+  "cargo_lock_sha256": "8c090df8bf8ffce3232df7ada8ab952bdd907f964f6c06ee983e4aa9bdc3f563",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -7282,7 +7282,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7291,12 +7290,6 @@
           "workspace": false,
           "kind": "normal",
           "target": null
-        },
-        {
-          "from": "tempfile@3.27.0",
-          "workspace": false,
-          "kind": "normal",
-          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
         }
       ],
       "cargo_target_kinds": [
@@ -7339,6 +7332,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -7349,7 +7343,13 @@
           "target": "cfg(windows)"
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "tempfile@3.27.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": "cfg(any(unix, windows, target_os = \"wasi\"))"
+        },
+        {
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(not(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"))))"
@@ -9540,7 +9540,7 @@
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"), target_feature = \"atomics\"))"
@@ -16669,7 +16669,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -16710,6 +16709,7 @@
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
         "build",
+        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -19084,7 +19084,7 @@
           "target": null
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -24259,13 +24259,13 @@
     },
     {
       "name": "uuid",
-      "version": "1.28.0",
-      "purl": "pkg:cargo/uuid@1.28.0",
+      "version": "1.29.0",
+      "purl": "pkg:cargo/uuid@1.29.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606",
-      "download_url": "https://static.crates.io/crates/uuid/uuid-1.28.0.crate",
+      "crate_sha256": "4a0e2d11620c50695fe12bbbfde96b3477fe606e7284c22d505c12ce51214514",
+      "download_url": "https://static.crates.io/crates/uuid/uuid-1.29.0.crate",
       "repository": "https://github.com/uuid-rs/uuid",
-      "source_revision": "276c23628a669ca9fca637f3326c21b114e88049",
+      "source_revision": "4643e607d0ded1f2f95c1c427456e17bd5edf708",
       "authors": [
         "Ashley Mannix<ashleymannix@live.com.au>",
         "Dylan DPC<dylan.dpc@gmail.com>",
@@ -24273,18 +24273,18 @@
       ],
       "license_expression": "Apache-2.0 OR MIT",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/uuid/1.28.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/uuid/1.29.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "url": "https://docs.rs/crate/uuid/1.28.0/source/LICENSE-APACHE",
+          "url": "https://docs.rs/crate/uuid/1.29.0/source/LICENSE-APACHE",
           "origin": "crate"
         },
         {
           "path": "LICENSE-MIT",
           "sha256": "436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d",
-          "url": "https://docs.rs/crate/uuid/1.28.0/source/LICENSE-MIT",
+          "url": "https://docs.rs/crate/uuid/1.29.0/source/LICENSE-MIT",
           "origin": "crate"
         }
       ],
@@ -24770,7 +24770,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [
@@ -24858,7 +24857,7 @@
           "target": null
         },
         {
-          "from": "uuid@1.28.0",
+          "from": "uuid@1.29.0",
           "workspace": false,
           "kind": "normal",
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\")))"
@@ -29158,7 +29157,6 @@
       ],
       "notice_status": "texts-collected-review-pending",
       "usage_scopes": [
-        "dev",
         "normal"
       ],
       "dependency_edges": [

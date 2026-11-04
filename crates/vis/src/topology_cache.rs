@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Document fields are public, including in editor and scenario code. Exact
 //! snapshots keep projection reuse correct for direct edits, undo, and reloads.
 use std::{path::PathBuf, sync::Arc};

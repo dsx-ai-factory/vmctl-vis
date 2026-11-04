@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! The editable wire schema, mirrored from vmctl's stack/config.go, devices.go,
 //! config_yaml.go and domain/probe.go (formats 0.1–0.6). No runtime defaults are
 //! materialized here: in particular, omitted NICs and an empty NIC list differ.

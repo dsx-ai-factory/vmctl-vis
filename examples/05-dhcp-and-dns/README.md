@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # 05 — Automatic addressing and names
 
 An office workstation obtains its configuration from a DHCP/DNS appliance.

@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # 8. Complete the developer's edit–validate–apply–verify loop
 
 Status: Open. Implementation focus: Developer loop.

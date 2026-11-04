@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 (() => {
     const raf = window.requestAnimationFrame.bind(window);
     window.graphPerf = {frames: [], cadence: [], uploads: 0, draws: 0,

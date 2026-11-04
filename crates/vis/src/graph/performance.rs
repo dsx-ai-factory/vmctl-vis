@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Reuse graph preparation across camera-only frames. Topology vectors and
 //! position maps remain mutable, so compare exact snapshots rather than pointer
 //! identity or lengths; same-size edits and restored/filtered documents matter.

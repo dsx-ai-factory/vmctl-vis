@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Integrated terminal controls and layout; process lifetime lives in the parent module.
 use super::*;
 use egui_dock::{DockArea, TabViewer};

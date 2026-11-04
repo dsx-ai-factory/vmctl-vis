@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # Developer functionality and observability audit
 
 Audit date: 2026-10-16. Remaining findings are open recommendations; completed todos are removed from this index.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/host.sh"
 guest client ping -c 2 -W 2 10.107.0.1

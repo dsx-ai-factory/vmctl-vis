@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use std::collections::BTreeMap;
 use vmctl_viz_core::{Edge, EdgeKind, Node, Topology};
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Live capture summaries and topology traffic. View filters never
 //! change what the backend captures, and Terminal can stay open during capture.
 mod colors;

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use eframe::egui::Rect;
 
 /// Two interval trees choose the more selective axis before checking rectangles.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! POSIX shell transport. Each interpreter argument is quoted independently.
 //! Long arguments use line continuations to stay below PTY canonical line limits.
 fn quote(text: &str) -> String {

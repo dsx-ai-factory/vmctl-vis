@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Private, authenticated X11 display. Only the child receives its environment;
 //! the caller's desktop and the supervisor's process environment stay unchanged.
 use anyhow::{Context, Result, bail, ensure};

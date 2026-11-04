@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # 6. Turn traffic visualization into a diagnostic workflow
 
 Status: Open. Implementation focus: Explanation.

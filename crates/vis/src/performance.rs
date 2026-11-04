@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Opt-in backends for the `profiling` scopes shared with egui/eframe.
 use tracing_subscriber::{Layer, filter::filter_fn, prelude::*};
 

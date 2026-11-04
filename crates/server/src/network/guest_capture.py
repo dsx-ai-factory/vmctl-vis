@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Ephemeral native-NIC observer, streamed over vmctl's out-of-band vsock SSH.
 
 No files or network configuration are changed in the guest. Stdin heartbeats

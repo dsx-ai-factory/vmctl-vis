@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 # Only the tutorial's one 1-GiB disk with a vmctl volume serial is eligible.
 set -euo pipefail
 mount_data() {

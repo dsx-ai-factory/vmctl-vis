@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     eprintln!("Use `trunk serve` to run vmctl-viz-web in a browser.");

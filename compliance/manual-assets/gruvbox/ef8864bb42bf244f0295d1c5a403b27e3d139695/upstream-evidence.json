@@ -1,0 +1,28 @@
+{
+  "upstream_repository": "https://github.com/morhetz/gruvbox",
+  "verification_commit": "ef8864bb42bf244f0295d1c5a403b27e3d139695",
+  "files": [
+    {
+      "path": "package.json",
+      "blob_sha": "355c1808a28ae35eb0a42c195654e64cbcbe8aaf",
+      "url": "https://github.com/morhetz/gruvbox/blob/ef8864bb42bf244f0295d1c5a403b27e3d139695/package.json",
+      "content": "{\n  \"name\": \"gruvbox\",\n  \"version\": \"2.0.0\",\n  \"repository\": \"git@github.com:morhetz/gruvbox.git\",\n  \"author\": \"Pavel Pertsev <morhetz@gmail.com>\",\n  \"license\": \"MIT\",\n  \"vim\": {\n    \"opt\": true\n  }\n}\n"
+    },
+    {
+      "path": "README.md",
+      "blob_sha": "008de69c071f2b783b8822739e0d6258dbde18c4",
+      "url": "https://github.com/morhetz/gruvbox/blob/ef8864bb42bf244f0295d1c5a403b27e3d139695/README.md",
+      "excerpt": "License\n-------\n[MIT/X11][]\n\n   [MIT/X11]: https://en.wikipedia.org/wiki/MIT_License\n"
+    },
+    {
+      "path": "colors/gruvbox.vim",
+      "blob_sha": "66246fba24fd49eeb50dd833094d272f0bbab640",
+      "url": "https://github.com/morhetz/gruvbox/blob/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim",
+      "author_header": "\" -----------------------------------------------------------------------------\n\" File: gruvbox.vim\n\" Description: Retro groove color scheme for Vim\n\" Author: morhetz <morhetz@gmail.com>\n\" Source: https://github.com/morhetz/gruvbox\n\" Last Modified: 12 Aug 2017\n\" -----------------------------------------------------------------------------\n",
+      "palette_excerpt": "\" fill it with absolute colors\nlet s:gb.dark0_hard  = ['#1d2021', 234]     \" 29-32-33\nlet s:gb.dark0       = ['#282828', 235]     \" 40-40-40\nlet s:gb.dark0_soft  = ['#32302f', 236]     \" 50-48-47\nlet s:gb.dark1       = ['#3c3836', 237]     \" 60-56-54\nlet s:gb.dark2       = ['#504945', 239]     \" 80-73-69\nlet s:gb.dark3       = ['#665c54', 241]     \" 102-92-84\nlet s:gb.dark4       = ['#7c6f64', 243]     \" 124-111-100\nlet s:gb.dark4_256   = ['#7c6f64', 243]     \" 124-111-100\n\nlet s:gb.gray_245    = ['#928374', 245]     \" 146-131-116\nlet s:gb.gray_244    = ['#928374', 244]     \" 146-131-116\n\nlet s:gb.light0_hard = ['#f9f5d7', 230]     \" 249-245-215\nlet s:gb.light0      = ['#fbf1c7', 229]     \" 253-244-193\nlet s:gb.light0_soft = ['#f2e5bc', 228]     \" 242-229-188\nlet s:gb.light1      = ['#ebdbb2', 223]     \" 235-219-178\nlet s:gb.light2      = ['#d5c4a1', 250]     \" 213-196-161\nlet s:gb.light3      = ['#bdae93', 248]     \" 189-174-147\nlet s:gb.light4      = ['#a89984', 246]     \" 168-153-132\nlet s:gb.light4_256  = ['#a89984', 246]     \" 168-153-132\n\nlet s:gb.bright_red     = ['#fb4934', 167]     \" 251-73-52\nlet s:gb.bright_green   = ['#b8bb26', 142]     \" 184-187-38\nlet s:gb.bright_yellow  = ['#fabd2f', 214]     \" 250-189-47\nlet s:gb.bright_blue    = ['#83a598', 109]     \" 131-165-152\nlet s:gb.bright_purple  = ['#d3869b', 175]     \" 211-134-155\nlet s:gb.bright_aqua    = ['#8ec07c', 108]     \" 142-192-124\nlet s:gb.bright_orange  = ['#fe8019', 208]     \" 254-128-25\n\nlet s:gb.neutral_red    = ['#cc241d', 124]     \" 204-36-29\nlet s:gb.neutral_green  = ['#98971a', 106]     \" 152-151-26\nlet s:gb.neutral_yellow = ['#d79921', 172]     \" 215-153-33\nlet s:gb.neutral_blue   = ['#458588', 66]      \" 69-133-136\nlet s:gb.neutral_purple = ['#b16286', 132]     \" 177-98-134\nlet s:gb.neutral_aqua   = ['#689d6a', 72]      \" 104-157-106\nlet s:gb.neutral_orange = ['#d65d0e', 166]     \" 214-93-14\n\nlet s:gb.faded_red      = ['#9d0006', 88]      \" 157-0-6\nlet s:gb.faded_green    = ['#79740e', 100]     \" 121-116-14\nlet s:gb.faded_yellow   = ['#b57614', 136]     \" 181-118-20\nlet s:gb.faded_blue     = ['#076678', 24]      \" 7-102-120\nlet s:gb.faded_purple   = ['#8f3f71', 96]      \" 143-63-113\nlet s:gb.faded_aqua     = ['#427b58', 66]      \" 66-123-88\nlet s:gb.faded_orange   = ['#af3a03', 130]     \" 175-58-3\n\n"
+    }
+  ],
+  "upstream_license_file_present": false,
+  "upstream_copyright_notice": null,
+  "note": "This pinned upstream tree declares MIT and identifies its author, but does not contain a standalone license file or a copyright notice in colors/gruvbox.vim. The accompanying MIT text is a standard reference, not a fabricated upstream notice."
+}

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Desktop startup, bounded frame delivery, and FFmpeg encoding.
 mod annotations;
 mod slides;

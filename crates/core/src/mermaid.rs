@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Mermaid flowcharts preserve topology semantics; Mermaid chooses the layout.
 use crate::{NodeKind, Topology};
 use std::{collections::BTreeMap, fmt::Write};

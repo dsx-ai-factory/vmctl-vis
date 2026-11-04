@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Check editor field coverage against a vmctl checkout; no third-party modules.
 
 This catches added/removed wire fields. Custom YAML union behavior and semantic

@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # 3. Make draft, saved, applied, and observed state explicit
 
 Status: Complete. Implementation focus: Trust and Developer loop.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Convert capture counters into rates once per snapshot, never per paint frame.
 use super::*;
 use std::collections::BTreeMap;

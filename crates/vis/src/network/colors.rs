@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Shared, stable color assignments for observed VNIs. Assign from the complete
 //! capture inventory so filtering never changes an identity's color.
 use crate::theme::Palette;

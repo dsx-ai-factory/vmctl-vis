@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Portable scenario contract. Files are resolved by the launch adapter.
 use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Deserializer, Serialize};

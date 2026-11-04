@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Optional terminal observation and input for the shared scenario runner.
 use super::*;
 use anyhow::{Result, ensure};

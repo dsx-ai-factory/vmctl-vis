@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Shared, nonblocking scenario execution. Only the native adapter accesses files
 //! and processes; the runner uses UI time, app actions, and an artifact sink.
 pub mod config;

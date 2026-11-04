@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Content renderers are independent of their workspace placement.
 use super::workspace::Panel;
 use super::{App, Palette, ResourceKind, RichText, egui, live, manifest, resources};

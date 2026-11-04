@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Derive a readable host/DPU/BMC rack view from the complete reference.
 
 The shared BlueField device and both power targets preserve each real compute

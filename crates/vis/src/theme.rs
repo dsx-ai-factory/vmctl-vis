@@ -1,5 +1,9 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Gruvbox-inspired hard-contrast palettes, shared by widgets and canvas painting.
-//! Palette reference: https://github.com/morhetz/gruvbox
+//! Includes palette values from Gruvbox by Pavel Pertsev (morhetz), declared MIT.
+//! Pinned reference and complete license terms: see NOTICE and compliance/manual-assets.json.
 use eframe::egui::{self, Color32, Stroke};
 use vmctl_viz_core::NodeKind;
 

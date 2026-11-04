@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Native window, filesystem exports, and vmctl subprocess validation.
 use super::*;
 use std::sync::mpsc;

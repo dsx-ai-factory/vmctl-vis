@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use anyhow::Result;
 use clap::{ArgGroup, Parser};
 use std::{path::PathBuf, time::Duration};

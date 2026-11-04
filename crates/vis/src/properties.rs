@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Recursive typed forms, driven exclusively by the schema derived in core.
 use eframe::egui::{self, RichText, collapsing_header::CollapsingState};
 use serde_json::{Value, json};

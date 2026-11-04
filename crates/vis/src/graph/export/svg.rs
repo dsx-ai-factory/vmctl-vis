@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Serialize the vector primitives used by the graph, retaining egui's clipping
 //! and text positions. Unsupported primitives fail rather than silently vanish.
 use anyhow::{Result, bail, ensure};

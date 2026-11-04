@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 #[cfg(target_os = "linux")]
 #[test]
 fn standalone_signals_reap_helpers_and_preserve_vm_state() {

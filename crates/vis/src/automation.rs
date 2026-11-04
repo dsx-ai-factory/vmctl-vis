@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Application control boundary. Drivers supply policy; this adapter invokes
 //! the same typed document, terminal, and capture operations as the UI.
 pub use crate::graph::OtherNodes;

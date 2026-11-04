@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Explain the editor and operation sources without treating inventory as a plan.
 use crate::{Palette, live::LiveResource};
 use eframe::egui::{self, RichText};

@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # Large-stack interaction performance audit
 
 The local fabric audit uses 100, 350, and 700 machine/DPU pairs. Each pair includes

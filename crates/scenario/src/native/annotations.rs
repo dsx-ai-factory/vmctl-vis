@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Video-only annotations. Wall-clock cue times are captured by the runner;
 //! FFmpeg composites them after capture, independently of encoder queue lag.
 use anyhow::{Context, Result, ensure};

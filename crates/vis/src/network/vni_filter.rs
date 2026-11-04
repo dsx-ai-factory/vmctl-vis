@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Shared VNI selection for the traffic field and scenario configuration.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Deserializer};

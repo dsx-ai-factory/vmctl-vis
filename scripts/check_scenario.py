@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Desktop scenarios with real PTYs, fixture traffic, video decoding, and failures.
 
 Requires FFmpeg and `cargo build --workspace`; use --xvfb for headless runs. No VMs change.

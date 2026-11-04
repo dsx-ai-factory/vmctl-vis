@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 // Small browser I/O boundary. Parsing, editing, layout, and exports live in Rust.
 export function chooseYaml() {
     return new Promise((resolve, reject) => {

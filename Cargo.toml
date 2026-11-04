@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 [workspace]
 members = ["crates/api", "crates/core", "crates/cli", "crates/vis", "crates/web", "crates/server", "crates/scenario"]
 default-members = ["crates/cli"]
@@ -5,6 +8,7 @@ resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
+license = "MIT"
 edition = "2024"
 rust-version = "1.95"
 publish = false

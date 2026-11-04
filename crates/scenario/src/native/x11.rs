@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Continuous capture of the runner's private display. This never opens the
 //! user's desktop and does not use egui's asynchronous screenshot readback.
 use anyhow::{Context, Result, ensure};

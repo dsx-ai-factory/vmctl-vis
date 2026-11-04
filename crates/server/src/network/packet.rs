@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Bounded Ethernet/IP metadata decoding. Captured bytes are discarded after
 //! decoding; neither payloads nor HTTP/SSH contents are retained.
 use std::net::{Ipv4Addr, Ipv6Addr};

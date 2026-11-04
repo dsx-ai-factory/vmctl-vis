@@ -1,3 +1,8 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
 # vmctl-viz
 
 Extract the entire ZIP into a folder you want to keep. No Rust, Python, or Node.js

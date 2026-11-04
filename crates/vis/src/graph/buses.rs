@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Shared network segments sit below the existing card layout. Show all adds
 //! single-member networks as cards beside their VM. Every NIC terminates at its declared
 //! network, never at a VM elected to stand in for the network.

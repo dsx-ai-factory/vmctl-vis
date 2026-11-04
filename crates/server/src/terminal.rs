@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Authenticated, bounded PTY sessions. Only stack-owned VMs may be opened.
 use super::*;
 use axum::extract::Query;

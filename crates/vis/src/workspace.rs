@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Shared panel identity and docking policy. Panels own content; this module owns placement.
 use eframe::egui;
 use egui_dock::{DockArea, DockState, NodeIndex, NodePath, OverlayType, TabViewer};

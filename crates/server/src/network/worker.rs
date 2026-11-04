@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Minimal Linux capture child. Namespace entry occurs in `nsenter` before this
 //! executable starts; the API server never changes its own namespace or UID.
 use super::*;

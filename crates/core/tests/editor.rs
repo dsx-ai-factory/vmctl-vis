@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use std::{path::PathBuf, time::Duration};
 use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema::*};
 fn fixture() -> Document {

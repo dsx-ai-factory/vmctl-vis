@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Native bindings have no host TAP. Read packet prefixes inside the guest over
 //! vmctl's vsock SSH transport, which does not traverse the observed NIC.
 use super::*;

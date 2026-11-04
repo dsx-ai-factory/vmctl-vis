@@ -1,0 +1,68 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+
+vmctl-vis
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES
+
+First-party source files bearing an MIT SPDX identifier, and files covered by
+MIT annotations in REUSE.toml, are provided under the MIT license in LICENSE.
+An existing file-specific license takes precedence over the project default.
+The Cargo workspace license describes the application crates; it does not
+relicense dependencies, inherited examples, or third-party material.
+
+Inherited Apache-2.0 files
+-------------------------
+These files retain their original NVIDIA copyright and Apache-2.0 identifiers:
+
+  examples/_shared/base/authorize-key.sh
+  examples/_shared/ubuntu/Image.pkr.hcl
+  examples/_shared/ubuntu/first-boot.sh
+  examples/_shared/ubuntu/provision.sh
+  tests/fixtures/controllers.yaml
+  tests/fixtures/large-topology.yaml
+
+The Apache-2.0 license text is included at LICENSES/Apache-2.0.txt. The project
+MIT license does not replace these file-specific terms.
+
+fabric scenario workflow references
+-----------------------------------
+The fabric scenarios are maintained in this repository and use its MIT license.
+Their documentation identifies a separate vmctl-nico-fabric checkout as the
+reference for lab preparation workflows, controller API paths, authentication
+behavior and test ordering. Those external scripts are not distributed here.
+These workflow references do not grant rights to external software or services.
+
+Gruvbox palette attribution
+---------------------------
+crates/vis/src/theme.rs copies and adapts numeric palette values from Gruvbox.
+Upstream author: Pavel Pertsev <morhetz@gmail.com> (morhetz).
+Upstream repository: https://github.com/morhetz/gruvbox
+Reviewed commit: ef8864bb42bf244f0295d1c5a403b27e3d139695
+
+At that revision, package.json declares MIT and README.md declares MIT/X11.
+The repository does not supply a standalone LICENSE file or a copyright
+line/year in colors/gruvbox.vim. No upstream copyright notice is invented here.
+The original import revision is unknown; the pinned commit is review evidence.
+
+compliance/manual-assets.json and compliance/manual-assets.csv record the
+copied values, adaptations, source URLs and remaining review questions.
+compliance/manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/
+contains the upstream declaration/author/palette evidence, attribution, and
+MIT-license-reference.txt with the complete canonical MIT license terms.
+That standard reference retains its copyright template and is not represented
+as an upstream-specific notice. Required notice wording remains subject to
+OSRB review.
+
+Reference material and dependencies
+----------------------------------
+The DSX/GB300 model's public reference URLs and modeling assumptions are listed
+in examples/reference/dsx-gb300/README.md and inventory.json. The model's MIT
+declaration applies to the repository's implementation and generated model,
+not to the linked documents, product names, trademarks, or external services.
+Its local-model provenance remains part of the source release review.
+
+Cargo dependencies, embedded fonts and other dependency-owned assets remain
+under their respective licenses. Cargo.lock identifies dependency versions;
+generated dependency evidence and third-party license notices must accompany
+the OSRB review. Build tools and software downloaded while running examples
+are separate components, even when they are not included in a source archive.

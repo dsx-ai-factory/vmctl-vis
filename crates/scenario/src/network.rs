@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Packet assertions compare counters from the same capture, never wall clocks
 //! across hosts. Retained historical rows contribute only their counter delta.
 use crate::config::NetworkExpect;

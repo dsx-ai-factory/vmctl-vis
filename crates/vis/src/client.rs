@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 pub(super) type Reply<T = serde_json::Value> = Result<T, String>;

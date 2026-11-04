@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 // Only intercept terminal-specific shortcuts. Ordinary paste uses the browser's
 // trusted paste event, including on HTTP pages without the Clipboard API.
 let terminalFocused = false;

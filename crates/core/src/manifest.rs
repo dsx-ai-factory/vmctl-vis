@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Desired topology projected from the same typed document used by the form.
 //! Missing references remain visible while a user is constructing a draft.
 use crate::{

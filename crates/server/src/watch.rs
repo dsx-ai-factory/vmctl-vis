@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Watch directories so editor saves that replace the manifest keep working.
 //! Events only wake observation; they never trigger a stack operation.
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};

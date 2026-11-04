@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use serde::{Serialize, de::DeserializeOwned};
 use vmctl_viz_api::{Action, JobState, ManifestStatus, Resource, ResourceKind};
 

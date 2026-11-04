@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 # Called explicitly by lessons. No networking is configured merely by sourcing it.
 set -euo pipefail
 interface_for_mac() {

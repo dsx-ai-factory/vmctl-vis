@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Virtual source rows keep glyph layout proportional to the viewport. The
 //! complete serialized document remains available to copy and export.
 use eframe::egui::{self, RichText};

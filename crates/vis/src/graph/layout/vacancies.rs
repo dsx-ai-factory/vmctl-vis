@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 use super::{BTreeMap, CARD_SIZE, COLUMN, Pos2, ROW, Rect, card, pos2};
 
 // Ordered keys make each forbidden center interval exact in f32 space. Merely

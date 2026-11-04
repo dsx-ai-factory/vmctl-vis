@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Discover native NIC bindings and provide counter fallback when guest packet
 //! observation is unavailable. Counters never imply a peer or VNI.
 use super::*;

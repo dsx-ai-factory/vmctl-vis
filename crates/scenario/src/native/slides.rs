@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Prepare portable, full-frame slide assets before any scenario action runs.
 use super::super::config::Slide;
 use anyhow::{Context, Result, bail, ensure};

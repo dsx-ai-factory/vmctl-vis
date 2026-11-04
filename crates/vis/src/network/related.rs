@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Conservative, snapshot-local connection correlation. Raw packet metadata is
 //! never rewritten, and inferred associations never become new evidence.
 use std::{collections::BTreeMap, net::IpAddr};

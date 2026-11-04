@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Exercise the real guest observer in a disposable user/network namespace.
 
 Checks both directions, bounded prefixes/full lengths, idle EOF/lease cleanup,

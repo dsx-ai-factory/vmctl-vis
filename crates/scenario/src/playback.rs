@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Execution time excludes manual pauses; artifact time always uses wall time.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Prepare VM images through the installed vm CLI before applying a stack.
 use super::{Service, document};
 use anyhow::{Context, Result, ensure};

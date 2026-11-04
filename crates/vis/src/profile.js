@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 // A bounded collector for tracing-wasm's User Timing entries. It is only linked
 // by --features profile, and only activated by ?profile in the page URL.
 export function initProfile() {

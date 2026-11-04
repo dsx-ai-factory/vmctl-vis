@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
 """Check real packet collection with plain and VXLAN curl in isolated Linux
 namespaces. No VMs or host interfaces are modified. Requires unshare, ip,
 nsenter, curl, and a built target/debug/vmctl-viz-server.

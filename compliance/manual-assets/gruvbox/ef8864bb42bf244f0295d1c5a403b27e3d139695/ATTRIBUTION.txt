@@ -1,0 +1,17 @@
+Gruvbox palette
+Author: Pavel Pertsev <morhetz@gmail.com>
+Upstream: https://github.com/morhetz/gruvbox
+Reviewed revision: ef8864bb42bf244f0295d1c5a403b27e3d139695
+Declared license: MIT (package.json); MIT/X11 (README.md).
+
+Numeric palette values are reused and adapted in crates/vis/src/theme.rs.
+The original import revision is not recorded. The reviewed revision confirms
+palette values and the upstream license declaration; it is not an assertion
+about the original import date or revision.
+
+Upstream supplies no standalone LICENSE file or copyright line/year in the
+reviewed palette source. The author attribution above is copied from its
+package metadata. MIT-license-reference.txt preserves the full standard MIT
+text from the SPDX license list, including its unfilled copyright template;
+it is not an upstream-specific copyright notice. Confirm required notice
+wording during OSRB review.

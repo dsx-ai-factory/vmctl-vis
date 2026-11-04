@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! HTTP contract shared by the native launcher, browser, and host service.
 //! Observations deliberately do not modify the editable stack schema.
 use serde::{Deserialize, Serialize};

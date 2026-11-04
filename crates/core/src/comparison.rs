@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Deliberately narrow comparisons. Omitted values can inherit image or host
 //! defaults; they are not evidence of drift. Never include guest environment.
 use crate::{Document, ResourceId, ResourceKind};

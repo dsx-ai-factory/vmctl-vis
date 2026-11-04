@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Browser entry point and file I/O. The editor and renderers are shared with native.
 use super::*;
 use std::{cell::RefCell, rc::Rc};

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: MIT
+
 //! Strongly typed stack documents, editing, validation/export and desired topology.
 pub mod comparison;
 pub mod document;

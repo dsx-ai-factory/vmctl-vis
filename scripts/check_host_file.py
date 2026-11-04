@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-watch-") as directory:
     (fixture / "manifest").write_text(str(manifest))
     (fixture / "state").write_text("running")
     server = subprocess.Popen([
-        str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0",
+        str(ROOT / "target/debug/vmctl-vis-server"), "--listen", "127.0.0.1:0",
         "--vm-bin", str(vm), "--dist", str(args.dist.resolve()),
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:

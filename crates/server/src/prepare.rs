@@ -5,8 +5,8 @@
 use super::{Service, document};
 use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeSet, fmt, path::Path, process::ExitStatus};
-use vmctl_viz_api::Stack;
-use vmctl_viz_core::schema::VmImage;
+use vmctl_vis_api::Stack;
+use vmctl_vis_core::schema::VmImage;
 
 #[derive(Debug)]
 pub(super) struct CommandFailure {

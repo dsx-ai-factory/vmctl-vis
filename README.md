@@ -3,12 +3,12 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: MIT
 -->
 
-# vmctl-viz
+# vmctl-vis
 
 A desktop and browser UI for vmctl stacks. Edit stack YAML, manage VMs, and explore
 network topology and live traffic in an interactive graph.
 
-![vmctl-viz showing a stack topology with VMs, devices, and network connections](docs/images/topology.png)
+![vmctl-vis showing a stack topology with VMs, devices, and network connections](docs/images/topology.png)
 
 ## Getting started
 

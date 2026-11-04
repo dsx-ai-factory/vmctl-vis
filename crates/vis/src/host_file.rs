@@ -8,8 +8,8 @@ use super::{
 };
 use eframe::egui;
 use std::{path::Path, sync::mpsc::Receiver};
-use vmctl_viz_api::Manifest;
-use vmctl_viz_core::{
+use vmctl_vis_api::Manifest;
+use vmctl_vis_core::{
     Document,
     comparison::revision,
     schema::{self, StackConfig},
@@ -184,8 +184,8 @@ impl HostFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmctl_viz_api::Snapshot;
-    use vmctl_viz_core::{ResourceId, ResourceKind, manifest};
+    use vmctl_vis_api::Snapshot;
+    use vmctl_vis_core::{ResourceId, ResourceKind, manifest};
 
     struct Harness {
         ctx: egui::Context,
@@ -258,7 +258,7 @@ mod tests {
 
         fn receive(&mut self, config: &StackConfig) -> bool {
             self.observe(config, None);
-            self.reply(config, &vmctl_viz_core::document_yaml(config).unwrap());
+            self.reply(config, &vmctl_vis_core::document_yaml(config).unwrap());
             self.frame()
         }
     }
@@ -317,15 +317,15 @@ mod tests {
         let first = h.changed(4);
         let latest = h.changed(8);
         h.observe(&latest, None);
-        h.reply(&first, &vmctl_viz_core::document_yaml(&first).unwrap());
+        h.reply(&first, &vmctl_vis_core::document_yaml(&first).unwrap());
         assert!(!h.frame());
         assert_eq!(h.doc.config.vms["app"].cpus, Some(2));
-        h.reply(&latest, &vmctl_viz_core::document_yaml(&first).unwrap());
+        h.reply(&latest, &vmctl_vis_core::document_yaml(&first).unwrap());
         assert!(
             !h.frame(),
             "file must match the requested snapshot revision"
         );
-        h.reply(&latest, &vmctl_viz_core::document_yaml(&latest).unwrap());
+        h.reply(&latest, &vmctl_vis_core::document_yaml(&latest).unwrap());
         let draft = h.changed(16);
         h.doc.commit(draft.clone());
         assert!(!h.frame());

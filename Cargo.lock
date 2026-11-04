@@ -3888,7 +3888,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "vmctl-viz-api"
+name = "vmctl-vis-api"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -3896,7 +3896,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmctl-viz-cli"
+name = "vmctl-vis-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3905,14 +3905,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "vmctl-viz-core",
- "vmctl-viz-scenario",
- "vmctl-viz-server",
- "vmctl-viz-vis",
+ "vmctl-vis-core",
+ "vmctl-vis-scenario",
+ "vmctl-vis-server",
+ "vmctl-vis-ui",
 ]
 
 [[package]]
-name = "vmctl-viz-core"
+name = "vmctl-vis-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3928,7 +3928,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmctl-viz-scenario"
+name = "vmctl-vis-scenario"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3939,13 +3939,13 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "tempfile",
- "vmctl-viz-api",
- "vmctl-viz-core",
- "vmctl-viz-vis",
+ "vmctl-vis-api",
+ "vmctl-vis-core",
+ "vmctl-vis-ui",
 ]
 
 [[package]]
-name = "vmctl-viz-server"
+name = "vmctl-vis-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3962,12 +3962,12 @@ dependencies = [
  "tower",
  "tower-http",
  "uuid",
- "vmctl-viz-api",
- "vmctl-viz-core",
+ "vmctl-vis-api",
+ "vmctl-vis-core",
 ]
 
 [[package]]
-name = "vmctl-viz-vis"
+name = "vmctl-vis-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3986,8 +3986,8 @@ dependencies = [
  "tracing-subscriber",
  "tracing-tracy",
  "tracing-wasm",
- "vmctl-viz-api",
- "vmctl-viz-core",
+ "vmctl-vis-api",
+ "vmctl-vis-core",
  "vt100",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -3995,11 +3995,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmctl-viz-web"
+name = "vmctl-vis-web"
 version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
- "vmctl-viz-vis",
+ "vmctl-vis-ui",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

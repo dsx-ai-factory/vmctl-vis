@@ -34,7 +34,7 @@ examples/03-host-access/run.sh
 just run examples/03-host-access/vm.yaml
 ```
 
-`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use viz Up directly, run `configure.sh` once afterward.
+`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use vis Up directly, run `configure.sh` once afterward.
 
 ## Observe
 
@@ -45,7 +45,7 @@ vm shell tutorial-03-web -- ip -4 route
 ```
 
 Open [the published page](http://127.0.0.1:28083/) in a browser and expect
-`Hello through a published TCP port`. The viz network capture observes managed
+`Hello through a published TCP port`. The vis network capture observes managed
 network bridges; it does not claim coverage of this separate egress path.
 
 ## Break and repair

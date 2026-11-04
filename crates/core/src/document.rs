@@ -503,7 +503,7 @@ impl ExportJob {
     pub async fn validate(&self, vm_bin: &Path, deadline: Duration) -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut file = tempfile::Builder::new()
-            .prefix(".vmctl-viz-check-")
+            .prefix(".vmctl-vis-check-")
             .suffix(".yaml")
             .tempfile_in(dir.path())?;
         file.write_all(serde_yaml_ng::to_string(&self.for_directory(dir.path()))?.as_bytes())?;
@@ -527,7 +527,7 @@ impl ExportJob {
         );
         let yaml = serde_yaml_ng::to_string(&self.for_directory(&dir))?;
         let mut file = tempfile::Builder::new()
-            .prefix(".vmctl-viz-export-")
+            .prefix(".vmctl-vis-export-")
             .suffix(".yaml")
             .tempfile_in(&dir)?;
         file.write_all(yaml.as_bytes())?;

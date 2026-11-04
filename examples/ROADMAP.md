@@ -84,7 +84,7 @@ paths from another checkout and call the resulting topology a runnable lab.
 - Number-prefixed directory with README, real manifest, run/verify/down scripts,
   and only the image/configuration assets it needs.
 - Scenario, conceptual prerequisites, topology/address plan, resource budget,
-  exact image preparation, CLI and viz workflow, expected observations, a fault
+  exact image preparation, CLI and vis workflow, expected observations, a fault
   exercise, repair, and scoped cleanup.
 - Functional assertions for advertised behavior, including blocked paths where
   isolation is taught. Inventory, a green process state, and animated traffic do

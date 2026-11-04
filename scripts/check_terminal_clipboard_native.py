@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
     (fixture / "state").write_text("running")
     server = subprocess.Popen(
         [
-            str(ROOT / "target/debug/vmctl-viz-server"),
+            str(ROOT / "target/debug/vmctl-vis-server"),
             "--listen",
             "127.0.0.1:0",
             "--vm-bin",
@@ -151,7 +151,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-native-") as directory:
         with (OUT / "desktop.log").open("w") as log:
             desktop = subprocess.Popen(
                 [
-                    str(ROOT / "target/debug/vmctl-viz"),
+                    str(ROOT / "target/debug/vmctl-vis"),
                     "--editor",
                     "--backend",
                     origin,

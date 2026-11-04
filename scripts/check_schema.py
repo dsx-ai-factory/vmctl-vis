@@ -15,7 +15,7 @@ import subprocess
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("vmctl", type=Path, help="path to the upstream vmctl checkout")
-parser.add_argument("--binary", type=Path, default=Path("target/debug/vmctl-viz"))
+parser.add_argument("--binary", type=Path, default=Path("target/debug/vmctl-vis"))
 args = parser.parse_args()
 schema = json.loads(subprocess.check_output([str(args.binary.resolve()), "--schema"]))
 source = "\n".join((args.vmctl / file).read_text() for file in (

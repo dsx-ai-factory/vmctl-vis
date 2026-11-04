@@ -17,19 +17,19 @@ clean:
 
 # Open the optimized app (accepts a stack path and any editor flags).
 run *args:
-    cargo run --release --bin vmctl-viz -- "$@"
+    cargo run --release --bin vmctl-vis -- "$@"
 
 # Open an unoptimized build for debugging.
 run-dev *args:
-    cargo run --bin vmctl-viz -- "$@"
+    cargo run --bin vmctl-vis -- "$@"
 
 # Start the host backend (accepts a stack path and backend flags, e.g. --dist dist).
 backend *args:
-    cargo run -p vmctl-viz-server -- "$@"
+    cargo run -p vmctl-vis-server -- "$@"
 
 # Open the editor (alias for run).
 editor *args:
-    cargo run --release --bin vmctl-viz -- "$@"
+    cargo run --release --bin vmctl-vis -- "$@"
 
 # Generate traffic across a running stack (stack path, --pps, etc.).
 traffic *args:
@@ -70,4 +70,4 @@ web-build *args:
 
 # Check the browser target without packaging it.
 web-check:
-    cargo check --locked -p vmctl-viz-web --target wasm32-unknown-unknown
+    cargo check --locked -p vmctl-vis-web --target wasm32-unknown-unknown

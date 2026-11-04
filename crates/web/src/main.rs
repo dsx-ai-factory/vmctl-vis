@@ -3,7 +3,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    eprintln!("Use `trunk serve` to run vmctl-viz-web in a browser.");
+    eprintln!("Use `trunk serve` to run vmctl-vis-web in a browser.");
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -17,7 +17,7 @@ fn main() {
             .unwrap()
             .dyn_into::<web_sys::HtmlCanvasElement>()
             .unwrap();
-        match vmctl_viz_vis::web::start(canvas).await {
+        match vmctl_vis_ui::web::start(canvas).await {
             Ok(()) => {
                 document.get_element_by_id("loading").unwrap().remove();
             }

@@ -39,7 +39,7 @@ def check_tag(tag):
 
 
 def archive_name(platform):
-    return f"vmctl-viz-v{version()}-{platform}"
+    return f"vmctl-vis-v{version()}-{platform}"
 
 
 def copy_executable(source, destination):
@@ -89,26 +89,26 @@ def build(platform, binaries, dist, output):
             destination = package / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, destination)
-        desktop = package / f"vmctl-viz{suffix}"
+        desktop = package / f"vmctl-vis{suffix}"
         if platform.startswith("macos"):
-            app = package / "vmctl-viz.app"
-            desktop = app / "Contents/MacOS/vmctl-viz"
+            app = package / "vmctl-vis.app"
+            desktop = app / "Contents/MacOS/vmctl-vis"
             desktop.parent.mkdir(parents=True)
             with (app / "Contents/Info.plist").open("wb") as file:
                 plistlib.dump({
-                    "CFBundleName": "vmctl-viz",
-                    "CFBundleDisplayName": "vmctl-viz",
-                    "CFBundleExecutable": "vmctl-viz",
-                    "CFBundleIdentifier": "com.nvidia.vmctl-viz",
+                    "CFBundleName": "vmctl-vis",
+                    "CFBundleDisplayName": "vmctl-vis",
+                    "CFBundleExecutable": "vmctl-vis",
+                    "CFBundleIdentifier": "com.nvidia.vmctl-vis",
                     "CFBundlePackageType": "APPL",
                     "CFBundleShortVersionString": version().split("-")[0],
                     "CFBundleVersion": version().split("-")[0],
                     "LSMinimumSystemVersion": "11.0",
                     "NSHighResolutionCapable": True,
                 }, file)
-        copy_executable(binaries / f"vmctl-viz{suffix}", desktop)
-        copy_executable(binaries / f"vmctl-viz-server{suffix}",
-                        package / f"vmctl-viz-server{suffix}")
+        copy_executable(binaries / f"vmctl-vis{suffix}", desktop)
+        copy_executable(binaries / f"vmctl-vis-server{suffix}",
+                        package / f"vmctl-vis-server{suffix}")
         shutil.copytree(dist, package / "dist")
         shutil.copyfile(ROOT / "packaging/README.md", package / "README.md")
         if platform.startswith("windows"):

@@ -27,9 +27,9 @@ serde_yaml_ng = "0.10"
 schemars = { version = "1.2.3", features = ["derive"] }
 tempfile = "3"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "process", "time"] }
-vmctl-viz-core = { path = "crates/core" }
-vmctl-viz-api = { path = "crates/api" }
-vmctl-viz-vis = { path = "crates/vis" }
+vmctl-vis-core = { path = "crates/core" }
+vmctl-vis-api = { path = "crates/api" }
+vmctl-vis-ui = { path = "crates/vis" }
 
 [profile.dev]
 debug = 1

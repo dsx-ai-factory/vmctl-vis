@@ -27,7 +27,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use vmctl_viz_core::Document;
+use vmctl_vis_core::Document;
 
 pub type Outcome = Arc<Mutex<Option<std::result::Result<(), String>>>>;
 pub struct Launch {
@@ -163,13 +163,13 @@ impl Launch {
     pub fn outcome(&self) -> Outcome {
         self.outcome.clone()
     }
-    pub fn into_options(self) -> Result<vmctl_viz_vis::automation::Options> {
+    pub fn into_options(self) -> Result<vmctl_vis_ui::automation::Options> {
         let viewport = self.config.presentation.viewport;
         let theme = match self.config.presentation.theme {
             super::config::Theme::Dark => egui::Theme::Dark,
             super::config::Theme::Light => egui::Theme::Light,
         };
-        Ok(vmctl_viz_vis::automation::Options {
+        Ok(vmctl_vis_ui::automation::Options {
             viewport,
             fullscreen: self.config.presentation.fullscreen,
             resizable: !self.config.recording.enabled,
@@ -251,7 +251,7 @@ impl NativeArtifacts {
         let size = launch.config.presentation.viewport;
         let video = launch.config.recording.enabled;
         let capture_fps = launch.config.recording.capture_fps;
-        let continuous = video && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some();
+        let continuous = video && std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_some();
         let process = Arc::new(Mutex::new(None));
         let worker_process = process.clone();
         thread::Builder::new()
@@ -430,7 +430,7 @@ impl Artifacts for NativeArtifacts {
                 return Ok(());
             }
             self.viewport_checked = true;
-            if std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some() {
+            if std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_some() {
                 // Xvfb initially parks its pointer over the graph. Keep the
                 // private pointer away from resources and hover affordances.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(egui::pos2(
@@ -440,7 +440,7 @@ impl Artifacts for NativeArtifacts {
             }
             self.presentation = json!({"fullscreen": fullscreen, "window_points": [size.x, size.y],
                 "monitor_points": monitor.map(|size| [size.x, size.y]), "pixels_per_point": ctx.pixels_per_point(),
-                "headless": std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some()});
+                "headless": std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_some()});
         }
         let frames: Vec<_> = ctx.input(|i| {
             i.events

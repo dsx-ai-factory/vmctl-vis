@@ -206,7 +206,7 @@ def run_case(args):
                             auditScopes.observed += capture.scopes.length;
                             for (const scope of capture.scopes) {
                                 // Keep named application scopes; egui emits many per-widget scopes.
-                                if (!scope.name.includes('vmctl_viz_')) continue;
+                                if (!scope.name.includes('vmctl_vis_')) continue;
                                 if (auditScopes.scopes.length < 500000) auditScopes.scopes.push(scope);
                                 else auditScopes.dropped++;
                             }

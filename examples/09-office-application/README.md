@@ -46,7 +46,7 @@ examples/09-office-application/run.sh
 just run examples/09-office-application/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 
@@ -59,7 +59,7 @@ vm shell tutorial-09-client -- curl --max-time 3 http://10.109.1.10:8080/
 
 The frontend returns JSON containing `frontend`, `app`, and an increasing
 `visits` count. Ping reaches the database, but the final direct HTTP command
-must fail. Watch both network segments in viz and inspect the guest nftables
+must fail. Watch both network segments in vis and inspect the guest nftables
 counters. `verify.sh` asserts successful requests and the expected denials.
 Cached health in the UI updates after an explicit health check.
 

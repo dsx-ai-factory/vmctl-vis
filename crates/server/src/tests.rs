@@ -377,7 +377,7 @@ async fn external_manifest_edits_refresh_snapshots_without_running_actions() {
     let replacement = f.dir.path().join(".external.yaml");
     std::fs::write(&replacement, &changed).unwrap();
     std::fs::rename(replacement, &path).unwrap();
-    let expected = vmctl_viz_core::comparison::revision(&document(&path).unwrap().config);
+    let expected = vmctl_vis_core::comparison::revision(&document(&path).unwrap().config);
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let stack = f.service.stack(&id("lab")).await.unwrap();
@@ -455,7 +455,7 @@ async fn apply_saves_the_current_model_and_restarts_using_the_original_host_path
     let path = Path::new(stack.path.as_deref().unwrap());
     let mut config = document(path).unwrap().config;
     config.vms.get_mut("app").unwrap().cpus = Some(4);
-    let yaml = vmctl_viz_core::document_yaml(&config).unwrap() + "\n# " + &"x".repeat(20_000);
+    let yaml = vmctl_vis_core::document_yaml(&config).unwrap() + "\n# " + &"x".repeat(20_000);
     let body = serde_json::json!({"yaml":yaml, "expected_revision":stack.revision});
     let route = format!("/api/stacks/{}/apply", stack.id);
     assert_eq!(
@@ -486,7 +486,7 @@ async fn apply_saves_the_current_model_and_restarts_using_the_original_host_path
     f.service.observe().await;
     assert_eq!(
         f.service.stack(&id("lab")).await.unwrap().revision,
-        Some(vmctl_viz_core::comparison::revision(&config))
+        Some(vmctl_vis_core::comparison::revision(&config))
     );
 }
 
@@ -617,7 +617,7 @@ async fn failed_restart_keeps_the_saved_model_and_does_not_run_up_after_failed_s
             &stack.id,
             Action::Restart,
             Some(ApplyRequest {
-                yaml: vmctl_viz_core::document_yaml(&config).unwrap(),
+                yaml: vmctl_vis_core::document_yaml(&config).unwrap(),
                 expected_revision: stack.revision.unwrap(),
             }),
         )

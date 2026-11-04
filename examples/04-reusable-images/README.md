@@ -29,7 +29,7 @@ The `service_label` build argument is shared by every VM using that image.
 These are plaintext configuration values, not a secret store.
 
 Parents must already be present. The CLI's plain `stack up` does not build
-these images; `run.sh` explicitly builds before Up. Viz Up prepares declared
+these images; `run.sh` explicitly builds before Up. Vis Up prepares declared
 images as part of its launcher workflow.
 
 ## Run
@@ -41,7 +41,7 @@ examples/04-reusable-images/run.sh
 just run examples/04-reusable-images/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 

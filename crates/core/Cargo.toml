@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 [package]
-name = "vmctl-viz-core"
+name = "vmctl-vis-core"
 version.workspace = true
 license.workspace = true
 edition.workspace = true

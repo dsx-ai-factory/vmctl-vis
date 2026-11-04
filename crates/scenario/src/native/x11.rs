@@ -34,7 +34,7 @@ impl Capture {
         process: Arc<Mutex<Option<Child>>>,
     ) -> Result<Self> {
         ensure!(
-            std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some(),
+            std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_some(),
             "Continuous capture requires the private display"
         );
         let display = std::env::var("DISPLAY").context("Private display is unavailable")?;

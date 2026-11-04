@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-clipboard-") as directory:
     (fixture / "state").write_text("running")
     server = subprocess.Popen(
         [
-            str(ROOT / "target/debug/vmctl-viz-server"),
+            str(ROOT / "target/debug/vmctl-vis-server"),
             "--listen",
             "127.0.0.1:0",
             "--vm-bin",

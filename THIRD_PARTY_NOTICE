@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 3943800f027426da81742ded6ed97437b8a2b2d398ef1d87029388616bb19b81
+Cargo.lock SHA-256: 4c73cf1a185fa01f1539a4133863492092314359b6f6579f9f6c285315115288
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.

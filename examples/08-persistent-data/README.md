@@ -44,7 +44,7 @@ examples/08-persistent-data/run.sh
 just run examples/08-persistent-data/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 

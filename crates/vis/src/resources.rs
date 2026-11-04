@@ -7,7 +7,7 @@ use crate::{
     theme::{Palette, tint},
 };
 use eframe::egui::{self, RichText, vec2};
-use vmctl_viz_core::{ResourceId, ResourceKind, Topology};
+use vmctl_vis_core::{ResourceId, ResourceKind, Topology};
 
 const ROW_HEIGHT: f32 = 24.0;
 
@@ -418,13 +418,13 @@ mod tests {
                 nodes: self
                     .resources
                     .iter()
-                    .map(|id| vmctl_viz_core::Node {
+                    .map(|id| vmctl_vis_core::Node {
                         id: format!("{}:{}", id.kind.collection(), id.name),
                         name: id.name.clone(),
                         kind: if id.kind == ResourceKind::Vm {
-                            vmctl_viz_core::NodeKind::Machine
+                            vmctl_vis_core::NodeKind::Machine
                         } else {
-                            vmctl_viz_core::NodeKind::Network
+                            vmctl_vis_core::NodeKind::Network
                         },
                         resources: vec![id.clone()],
                         fields: Vec::new(),

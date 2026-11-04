@@ -107,10 +107,10 @@ def run():
             output.seek(0)
             target = Path(json.load(output)["target_directory"])
         profile = [] if args.dev else ["--release"]
-        supervisor.wait(supervisor.start(["cargo", "build", "--locked", "-p", "vmctl-viz-server", *profile]))
+        supervisor.wait(supervisor.start(["cargo", "build", "--locked", "-p", "vmctl-vis-server", *profile]))
         if not args.dev:
             supervisor.wait(supervisor.start(["trunk", "build", "--release"]))
-        binary = target / ("debug" if args.dev else "release") / "vmctl-viz-server"
+        binary = target / ("debug" if args.dev else "release") / "vmctl-vis-server"
         backend = supervisor.start(
             [str(binary), *([] if args.dev else ["--dist", str(ROOT / "dist")]), *backend_args],
             backend=True, stdout=subprocess.PIPE if args.vulkan else None)
@@ -138,7 +138,7 @@ def run():
                     browser = supervisor.start([
                         browser_executable,
                         "--use-angle=vulkan", "--enable-features=Vulkan,VulkanFromANGLE",
-                        f"--user-data-dir={cache / 'vmctl-viz' / 'chromium-vulkan'}",
+                        f"--user-data-dir={cache / 'vmctl-vis' / 'chromium-vulkan'}",
                         "--no-first-run", "--no-default-browser-check",
                         f"--app={line.removeprefix('Launcher: ').strip()}",
                     ], label="Opening the app in Chrome with Vulkan. Press Ctrl+C to stop web services.")

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 [package]
-name = "vmctl-viz-web"
+name = "vmctl-vis-web"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -10,11 +10,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-profile = ["vmctl-viz-vis/profile"]
+profile = ["vmctl-vis-ui/profile"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = "0.1.7"
-vmctl-viz-vis.workspace = true
+vmctl-vis-ui.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 web-sys = { workspace = true, features = ["Window", "Document", "Element", "HtmlCanvasElement", "console"] }

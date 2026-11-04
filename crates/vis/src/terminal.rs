@@ -12,7 +12,7 @@ use std::{
     num::NonZeroU16,
     sync::mpsc::Receiver,
 };
-use vmctl_viz_api::{
+use vmctl_vis_api::{
     Stack, TerminalCreate, TerminalInput, TerminalOutput, TerminalSession, TerminalSize,
 };
 

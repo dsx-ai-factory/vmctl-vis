@@ -6,7 +6,7 @@ use std::{os::unix::fs::PermissionsExt, path::Path, process::Stdio, time::Durati
 use tokio::{io::AsyncBufReadExt, process::Command};
 
 async fn launch(manifest: &Path, vm: &Path, state_home: &Path) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_vmctl-viz-server"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vmctl-vis-server"))
         .arg(manifest)
         .args(["--listen", "127.0.0.1:0", "--vm-bin"])
         .arg(vm)
@@ -53,7 +53,7 @@ async fn moved_manifest_opens_without_reading_or_recreating_a_launcher_registry(
     std::fs::write(dir.path().join("state"), "absent").unwrap();
 
     let state_home = dir.path().join("state home");
-    let registry = state_home.join("vmctl-viz/stacks.json");
+    let registry = state_home.join("vmctl-vis/stacks.json");
     std::fs::create_dir_all(registry.parent().unwrap()).unwrap();
     let obsolete = serde_json::json!({"lab": dir.path().join("deleted.yaml")}).to_string();
     std::fs::write(&registry, &obsolete).unwrap();

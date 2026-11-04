@@ -7,7 +7,7 @@ use super::*;
 #[test]
 #[ignore = "local resource inventory performance audit"]
 fn profile_inventory_mapping() {
-    let folder = std::path::PathBuf::from(std::env::var("VMCTL_VIZ_PROFILE_FIXTURES").unwrap());
+    let folder = std::path::PathBuf::from(std::env::var("VMCTL_VIS_PROFILE_FIXTURES").unwrap());
     for pairs in [100, 350, 700] {
         let doc = Document::load(&folder.join(format!("vm-{pairs}.yaml"))).unwrap();
         let mut stack = Stack {
@@ -15,7 +15,7 @@ fn profile_inventory_mapping() {
             name: doc.name(),
             path: None,
             discovered: true,
-            manifest_status: vmctl_viz_api::ManifestStatus::Current,
+            manifest_status: vmctl_vis_api::ManifestStatus::Current,
             manifest_error: None,
             revision: None,
             state: "running".into(),
@@ -52,7 +52,7 @@ fn profile_inventory_mapping() {
             start.elapsed().as_secs_f64() * 200.
         );
         let resources = map_resources(&doc, &stack, true);
-        let desired = std::sync::Arc::new(vmctl_viz_core::manifest::topology(&doc));
+        let desired = std::sync::Arc::new(vmctl_vis_core::manifest::topology(&doc));
         let start = std::time::Instant::now();
         for _ in 0..5 {
             let mut observed = std::sync::Arc::clone(&desired);

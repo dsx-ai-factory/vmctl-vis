@@ -4,7 +4,7 @@
 use anyhow::{Result, ensure};
 use clap::Parser;
 use std::{net::SocketAddr, path::PathBuf};
-use vmctl_viz_server::{Config, Service, ShutdownSignals};
+use vmctl_vis_server::{Config, Service, ShutdownSignals};
 
 #[derive(Parser)]
 #[command(about = "Local vmctl launcher backend and optional browser host")]
@@ -32,7 +32,7 @@ struct Args {
     allow_origin: Vec<String>,
 }
 fn main() -> Result<()> {
-    if let Some(result) = vmctl_viz_server::capture_worker() {
+    if let Some(result) = vmctl_vis_server::capture_worker() {
         return result;
     }
     let args = Args::parse();

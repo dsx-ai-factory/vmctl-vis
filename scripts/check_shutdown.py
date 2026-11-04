@@ -31,7 +31,7 @@ def until(check, seconds=5):
 
 
 def check_shutdown(binary, signum, group):
-    with tempfile.TemporaryDirectory(prefix="vmctl-viz-shutdown-") as directory:
+    with tempfile.TemporaryDirectory(prefix="vmctl-vis-shutdown-") as directory:
         fixture = Path(directory)
         manifest = fixture / "vm.yaml"
         manifest.write_text("version: '0.6'\nname: lab\nnetworks:\n  lan: {}\nvms:\n  app:\n    image: fixture/app:latest\n")
@@ -107,7 +107,7 @@ def check_shutdown(binary, signum, group):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-viz-server")
+    parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-vis-server")
     args = parser.parse_args()
     for signum, group in [(signal.SIGINT, False), (signal.SIGINT, True), (signal.SIGTERM, False)]:
         check_shutdown(args.server.resolve(), signum, group)

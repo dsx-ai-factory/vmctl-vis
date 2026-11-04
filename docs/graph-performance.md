@@ -115,15 +115,15 @@ benchmark discarded those callbacks and did not report renderer or cadence.
 
 Native scopes use `tracing-chrome`; the file is flushed when the window closes.
 The renderer adapter is printed to stderr when capturing. No subscriber is
-installed unless `VMCTL_VIZ_TRACE` is set:
+installed unless `VMCTL_VIS_TRACE` is set:
 
 ```sh
 mkdir -p artifacts/performance
-VMCTL_VIZ_TRACE=artifacts/performance/native.json \
+VMCTL_VIS_TRACE=artifacts/performance/native.json \
   cargo run --release --features profile -- --editor tests/fixtures/large-topology.yaml
 # For a window-free graph/layout/tessellation trace:
-VMCTL_VIZ_TRACE="$PWD/artifacts/performance/native-graph.json" \
-  cargo test -p vmctl-viz-vis --features profile profile_nico_navigation -- --ignored --nocapture
+VMCTL_VIS_TRACE="$PWD/artifacts/performance/native-graph.json" \
+  cargo test -p vmctl-vis-ui --features profile profile_nico_navigation -- --ignored --nocapture
 ```
 
 Open either trace in Perfetto or a Chrome trace viewer. The native capture measures
@@ -187,7 +187,7 @@ Zoom texture updates fell from 82 to 22 across 120 frames. The benchmark is
 ignored during normal tests so machine speed does not become a flaky assertion:
 
 ```sh
-cargo test -p vmctl-viz-vis profile_nico_navigation -- --ignored --nocapture
+cargo test -p vmctl-vis-ui profile_nico_navigation -- --ignored --nocapture
 ```
 
 Normal regression tests assert that smooth zoom reuses glyph textures, preserves
@@ -320,14 +320,14 @@ tracy-capture -a 127.0.0.1 -p 8086 -o /tmp/scale-700.tracy -s 20
 Then launch an offline local editor in another terminal:
 
 ```sh
-VMCTL_VIZ_TRACY=1 VMCTL_VIZ_TRACY_WAIT_MS=10000 \
-  target/release/vmctl-viz artifacts/scale-700-local/vm-700.yaml \
+VMCTL_VIS_TRACY=1 VMCTL_VIS_TRACY_WAIT_MS=10000 \
+  target/release/vmctl-vis artifacts/scale-700-local/vm-700.yaml \
   --backend http://127.0.0.1:9 --vm-bin /usr/bin/false
 ```
 
 No launcher is started; connection attempts to the unused port fail.
-`VMCTL_VIZ_TRACY_WAIT_MS` optionally waits for the collector before parsing and
-layout, with a maximum of 60 seconds. Set `VMCTL_VIZ_TRACE=/tmp/trace.json` as
+`VMCTL_VIS_TRACY_WAIT_MS` optionally waits for the collector before parsing and
+layout, with a maximum of 60 seconds. Set `VMCTL_VIS_TRACE=/tmp/trace.json` as
 well to collect the existing Chrome-format spans. The headless scenario parent
 does not initialize capture; the rendering child does.
 
@@ -335,12 +335,12 @@ Two ignored CPU benchmarks accept an explicit local manifest and never invoke
 vmctl or start a backend:
 
 ```sh
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
-  cargo test --release -p vmctl-viz-vis --lib profile_stack_layout \
+VMCTL_VIS_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
+  cargo test --release -p vmctl-vis-ui --lib profile_stack_layout \
   -- --ignored --nocapture
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
-  VMCTL_VIZ_PROFILE_FRAMES=8 \
-  cargo test --release -p vmctl-viz-vis --lib profile_stack_navigation \
+VMCTL_VIS_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
+  VMCTL_VIS_PROFILE_FRAMES=8 \
+  cargo test --release -p vmctl-vis-ui --lib profile_stack_navigation \
   -- --ignored --nocapture
 ```
 

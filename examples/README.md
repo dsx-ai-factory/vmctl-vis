@@ -36,7 +36,7 @@ vmctl client/daemon accepting stack format **0.6**, and working vsock. These are
 explicit `arch: x86_64` / `accelerator: kvm` examples; no silent emulation fallback.
 Use an installed `vm` in PATH. Python 3, Bash, and curl 7.71 or newer are required
 on the host (curl's retry support handles HTTP services starting up).
-The UI additionally needs the normal vmctl-viz build environment.
+The UI additionally needs the normal vmctl-vis build environment.
 
 **QEMU 8 or newer and passt are required for the installed vmctl's managed
 egress path**, used by 03, 07, and 08. `vm doctor` on some development versions
@@ -88,7 +88,7 @@ Builders use 1 GiB; 08 and 09 each add a sparse 1-GiB volume. Allow additional
 host memory and disk space for builds, downloaded images, and caches. See
 [VALIDATION.md](VALIDATION.md) for actual verification and timings.
 
-## Use the CLI and viz together
+## Use the CLI and vis together
 
 ```sh
 examples/01-first-lan/run.sh
@@ -105,11 +105,11 @@ use, preserving the manifest's host location.
 Every lesson has `vm.yaml`, `README.md`, `run.sh`, `verify.sh`, and `down.sh`.
 `run.sh` keeps the lab available for exploration. If it fails, inspect the output
 and clean up with that lesson's `down.sh`. In 01–03, it explicitly runs the
-adjacent `configure.sh` after Up; direct viz Up needs that step too. From 04 on,
+adjacent `configure.sh` after Up; direct vis Up needs that step too. From 04 on,
 each lesson's image and first-boot script perform its guest setup, so UI Up is
 sufficient once the shared parent exists.
 
-The scripts, viz, and manual commands all use vmctl's normal configuration and
+The scripts, vis, and manual commands all use vmctl's normal configuration and
 default catalog. No tutorial state directory is needed. Stack, VM, and owned network
 names use `tutorial-NN` prefixes; host ports 28083 and 28088 must be available.
 No YAML field makes a guest configure an IP address automatically: inspect the

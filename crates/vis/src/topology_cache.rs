@@ -4,7 +4,7 @@
 //! Document fields are public, including in editor and scenario code. Exact
 //! snapshots keep projection reuse correct for direct edits, undo, and reloads.
 use std::{path::PathBuf, sync::Arc};
-use vmctl_viz_core::{Document, Topology, manifest, schema::StackConfig};
+use vmctl_vis_core::{Document, Topology, manifest, schema::StackConfig};
 
 #[derive(Default)]
 pub(super) struct TopologyCache {
@@ -42,7 +42,7 @@ impl TopologyCache {
         Arc::clone(self.yaml.get_or_insert_with(|| {
             profiling::scope!("editor.yaml_serialize");
             Arc::new(crate::yaml_preview::YamlPreview::new(
-                vmctl_viz_core::document_yaml(&doc.config).unwrap_or_default(),
+                vmctl_vis_core::document_yaml(&doc.config).unwrap_or_default(),
             ))
         }))
     }
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn projection_tracks_direct_edits_and_paths_without_retaining_runtime_nodes() {
         let mut doc = Document::new(
-            vmctl_viz_core::schema::from_yaml(
+            vmctl_vis_core::schema::from_yaml(
                 "version: '0.6'\nname: lab\nvms:\n  host:\n    image: test\n    cpus: 1\n",
             )
             .unwrap(),

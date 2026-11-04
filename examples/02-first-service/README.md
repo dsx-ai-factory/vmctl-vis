@@ -35,7 +35,7 @@ examples/02-first-service/run.sh
 just run examples/02-first-service/vm.yaml
 ```
 
-`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use viz Up directly, run `configure.sh` once afterward.
+`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use vis Up directly, run `configure.sh` once afterward.
 
 ## Observe
 
@@ -45,7 +45,7 @@ vm shell tutorial-02-web -- ss -ltn
 vm shell tutorial-02-web -- journalctl -u tutorial-web -n 10 --no-pager
 ```
 
-Expect `Hello from the office web server`. In viz, filter capture to TCP and
+Expect `Hello from the office web server`. In vis, filter capture to TCP and
 observe the client/server endpoints and ports. The flow view summarizes packet
 metadata, not HTTP bodies. For packet-level detail use `sudo tcpdump -ni any
 port 8080` in a guest while issuing another request.

@@ -5,9 +5,9 @@
 use super::{ApiError, Service};
 use anyhow::{Context, Result, ensure};
 use std::{io::Write, path::Path};
-use vmctl_viz_api::{ApplyRequest, Stack};
-use vmctl_viz_core::document::read_manifest;
-use vmctl_viz_core::{Document, comparison, schema};
+use vmctl_vis_api::{ApplyRequest, Stack};
+use vmctl_vis_core::document::read_manifest;
+use vmctl_vis_core::{Document, comparison, schema};
 
 impl Service {
     pub(super) async fn save_draft(&self, stack: &Stack, draft: ApplyRequest) -> Result<String> {
@@ -44,7 +44,7 @@ impl Service {
         // A sibling file preserves the manifest's relative asset paths and
         // implicit stack name. Validate before replacing anything or stopping VMs.
         let mut file = tempfile::Builder::new()
-            .prefix(".vmctl-viz-apply-")
+            .prefix(".vmctl-vis-apply-")
             .suffix(".yaml")
             .tempfile_in(&current.base)?;
         file.write_all(draft.yaml.as_bytes())?;

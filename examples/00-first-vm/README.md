@@ -35,7 +35,7 @@ examples/00-first-vm/run.sh
 just run examples/00-first-vm/vm.yaml
 ```
 
-`run.sh` performs Up and verification. Viz Up can also start this manifest.
+`run.sh` performs Up and verification. Vis Up can also start this manifest.
 
 ## Observe
 
@@ -47,7 +47,7 @@ vm machine console tutorial-00-node
 ```
 
 Only `lo` should appear in `ip address`. `uname -m` should report `x86_64`.
-Open the VM terminal in viz: shell access still works. Console and logs provide
+Open the VM terminal in vis: shell access still works. Console and logs provide
 another diagnostic path; at the start of a console line, `~.` disconnects.
 
 ## Break and repair

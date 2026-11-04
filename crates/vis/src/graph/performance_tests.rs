@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
-use vmctl_viz_core::{Document, ResourceKind, manifest};
+use vmctl_vis_core::{Document, ResourceKind, manifest};
 
 fn topology() -> Topology {
     manifest::topology(
@@ -361,7 +361,7 @@ fn same_size_topology_edits_and_visibility_invalidate_snapshots() {
     t.nodes[0].name.push_str("-edited");
     t.nodes[0]
         .fields
-        .push(vmctl_viz_core::Field::new("State", "Changed"));
+        .push(vmctl_vis_core::Field::new("State", "Changed"));
     let changed = graph.cached_visible_topology(&t);
     assert!(!Arc::ptr_eq(&visible, &changed));
     assert_eq!(changed.nodes[0].name, t.nodes[0].name);
@@ -588,9 +588,9 @@ fn profile_stack_navigation() {
     use std::time::Instant;
     #[cfg(feature = "profile")]
     let _capture = crate::performance::native_capture().unwrap();
-    let path = std::env::var("VMCTL_VIZ_PROFILE_STACK")
-        .expect("Set VMCTL_VIZ_PROFILE_STACK to a local YAML fixture");
-    let frames = std::env::var("VMCTL_VIZ_PROFILE_FRAMES")
+    let path = std::env::var("VMCTL_VIS_PROFILE_STACK")
+        .expect("Set VMCTL_VIS_PROFILE_STACK to a local YAML fixture");
+    let frames = std::env::var("VMCTL_VIS_PROFILE_FRAMES")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(8)

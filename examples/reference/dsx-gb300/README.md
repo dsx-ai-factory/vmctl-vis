@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT
 # DSX / DGX SuperPOD GB300 NVL72 reference model
 
 This model enumerates the **two-scalable-unit, 16-rack GB300 NVL72 reference
-design**, with logical DSX service roles added for inspection in vmctl-viz.
+design**, with logical DSX service roles added for inspection in vmctl-vis.
 Published hardware quantities and generated connection assignments have separate
 provenance. It is a reference visualization, not an as-built site configuration
 or a deployable infrastructure stack. A claim of 100% site accuracy would require
@@ -186,9 +186,9 @@ internal structure; it does not qualify a hardware deployment.
 Open the host/DPU groups, rack overview, or first compute tray in the application:
 
 ```sh
-target/release/vmctl-viz examples/reference/dsx-gb300/rack.yaml
-target/release/vmctl-viz examples/reference/dsx-gb300/overview.yaml
-target/release/vmctl-viz examples/reference/dsx-gb300/tray.yaml
+target/release/vmctl-vis examples/reference/dsx-gb300/rack.yaml
+target/release/vmctl-vis examples/reference/dsx-gb300/overview.yaml
+target/release/vmctl-vis examples/reference/dsx-gb300/tray.yaml
 ```
 
 The full `vm.yaml` also opens directly, but its 10,211 graph nodes and 23,280
@@ -201,9 +201,9 @@ Export SVGs to the ignored local `output/` directory:
 
 ```sh
 mkdir -p examples/reference/dsx-gb300/output
-target/release/vmctl-viz examples/reference/dsx-gb300/dpu-detail.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-dpu-detail.svg
-target/release/vmctl-viz examples/reference/dsx-gb300/rack.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-dpu-groups.svg
-target/release/vmctl-viz examples/reference/dsx-gb300/overview.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-superpod-overview.svg
+target/release/vmctl-vis examples/reference/dsx-gb300/dpu-detail.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-dpu-detail.svg
+target/release/vmctl-vis examples/reference/dsx-gb300/rack.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-dpu-groups.svg
+target/release/vmctl-vis examples/reference/dsx-gb300/overview.yaml --export-diagram examples/reference/dsx-gb300/output/gb300-superpod-overview.svg
 ```
 
 These exports show the first two host/DPU groups, all 18 groups in one rack, and
@@ -214,6 +214,6 @@ limit; the whole-SuperPOD SVG therefore uses the audited rack aggregation.
 Export a diagram or inspect the parsed topology without opening the desktop:
 
 ```sh
-target/release/vmctl-viz examples/reference/dsx-gb300/tray.yaml --export-diagram examples/reference/dsx-gb300/tray.svg
-target/release/vmctl-viz examples/reference/dsx-gb300/vm.yaml --dump
+target/release/vmctl-vis examples/reference/dsx-gb300/tray.yaml --export-diagram examples/reference/dsx-gb300/tray.svg
+target/release/vmctl-vis examples/reference/dsx-gb300/vm.yaml --dump
 ```

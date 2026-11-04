@@ -24,7 +24,7 @@ if role == 'cargo' and sys.argv[1] == 'metadata':
     print(json.dumps({'target_directory': str(root / 'target')}))
     sys.exit(0)
 if role == 'cargo': role = 'build'
-if role == 'vmctl-viz-server': role = 'backend'
+if role == 'vmctl-vis-server': role = 'backend'
 if role in ('google-chrome', 'chromium'): role = 'browser'
 if role == 'trunk' and sys.argv[1] == 'build': role = 'package'
 (root / (role + '.pid')).write_text(str(os.getpid()))
@@ -55,7 +55,7 @@ class RunnerTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         for name in ["bin/cargo", "bin/trunk", "bin/google-chrome", "bin/chromium",
-                     "target/debug/vmctl-viz-server", "target/release/vmctl-viz-server"]:
+                     "target/debug/vmctl-vis-server", "target/release/vmctl-vis-server"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(STUB)
@@ -161,7 +161,7 @@ class RunnerTests(unittest.TestCase):
                          ["--dist", str(ROOT / "dist"), *args])
         self.assertEqual(json.loads((self.root / "browser.args").read_text()), [
             "--use-angle=vulkan", "--enable-features=Vulkan,VulkanFromANGLE",
-            f"--user-data-dir={self.root / 'cache with spaces' / 'vmctl-viz' / 'chromium-vulkan'}",
+            f"--user-data-dir={self.root / 'cache with spaces' / 'vmctl-vis' / 'chromium-vulkan'}",
             "--no-first-run", "--no-default-browser-check", f"--app={LAUNCHER_URL}",
         ])
         self.runner.send_signal(signal.SIGINT)

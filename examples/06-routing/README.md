@@ -36,7 +36,7 @@ examples/06-routing/run.sh
 just run examples/06-routing/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 
@@ -47,7 +47,7 @@ vm shell tutorial-06-client -- traceroute -n -I 10.106.2.20
 vm shell tutorial-06-server -- ping -c 3 10.106.1.10
 ```
 
-Observe traffic on both networks in viz. Each hop has its own Ethernet source
+Observe traffic on both networks in vis. Each hop has its own Ethernet source
 and destination, while the endpoint IP addresses are retained. Traceroute
 should show `10.106.1.1` before the destination; TTL limits expose router hops.
 

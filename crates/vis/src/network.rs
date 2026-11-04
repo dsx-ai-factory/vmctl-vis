@@ -19,7 +19,7 @@ use related::RelatedTraffic;
 pub(crate) use related::RelatedVni;
 use std::{sync::mpsc::Receiver, time::Duration};
 pub(crate) use traffic::TrafficRate;
-use vmctl_viz_api::{NetworkCapture, NetworkFlow, NetworkSnapshot, Stack};
+use vmctl_vis_api::{NetworkCapture, NetworkFlow, NetworkSnapshot, Stack};
 use vni_filter::VniFilter;
 
 #[derive(Default)]
@@ -337,7 +337,7 @@ impl Network {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmctl_viz_api::NetworkEndpoint;
+    use vmctl_vis_api::NetworkEndpoint;
     pub(super) fn flow() -> NetworkFlow {
         NetworkFlow {
             id: 1,

@@ -3,7 +3,7 @@
 
 use crate::theme::{Palette, tint};
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, pos2, vec2};
-use vmctl_viz_core::NodeKind;
+use vmctl_vis_core::NodeKind;
 
 /// Small rounded elbows retain the orthogonal cable lanes without sharp joins.
 pub(super) fn rounded_cable(points: &[Pos2], radius: f32) -> Vec<Pos2> {

@@ -35,7 +35,7 @@ examples/05-dhcp-and-dns/run.sh
 just run examples/05-dhcp-and-dns/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 
@@ -47,7 +47,7 @@ vm shell tutorial-05-services -- sudo cat /var/lib/misc/dnsmasq.leases
 ```
 
 Expect a client address in the lease range and DNS answer `10.105.0.2`.
-In viz, look for UDP ports 67/68 and 53. Capture must be started before renewing
+In vis, look for UDP ports 67/68 and 53. Capture must be started before renewing
 the client lease to observe that exchange; `sudo networkctl renew INTERFACE`
 inside the client requests renewal, which may be unicast rather than a complete
 initial discover/offer/request/ack exchange.

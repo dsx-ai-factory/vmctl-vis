@@ -4,7 +4,7 @@
 //! Conservative, snapshot-local connection correlation. Raw packet metadata is
 //! never rewritten, and inferred associations never become new evidence.
 use std::{collections::BTreeMap, net::IpAddr};
-use vmctl_viz_api::{NetworkFlow, NetworkSnapshot};
+use vmctl_vis_api::{NetworkFlow, NetworkSnapshot};
 
 const WINDOW_MS: u64 = 2_000;
 
@@ -23,7 +23,7 @@ fn connection(flow: &NetworkFlow) -> Option<Connection<'_>> {
     if !matches!(flow.protocol.as_str(), "TCP" | "UDP") || flow.first_seen_ms > flow.last_seen_ms {
         return None;
     }
-    let endpoint = |e: &vmctl_viz_api::NetworkEndpoint| {
+    let endpoint = |e: &vmctl_vis_api::NetworkEndpoint| {
         Some((e.ip.as_ref()?.parse::<IpAddr>().ok()?, e.port?))
     };
     let a = endpoint(&flow.source)?;

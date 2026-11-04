@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::{path::PathBuf, time::Duration};
-use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema::*};
+use vmctl_vis_core::{Document, ResourceId, ResourceKind, manifest, schema::*};
 fn fixture() -> Document {
     Document::new(
         from_yaml(include_str!("fixtures/complete.yaml")).unwrap(),
@@ -100,7 +100,7 @@ fn typed_resource_edits_are_atomic_preserve_other_fields_and_support_history() {
 fn complete_wire_schema_round_trips_without_field_loss() {
     let yaml = include_str!("fixtures/complete.yaml");
     let typed = from_yaml(yaml).unwrap();
-    let exported = vmctl_viz_core::document_yaml(&typed).unwrap();
+    let exported = vmctl_vis_core::document_yaml(&typed).unwrap();
     assert_eq!(typed, from_yaml(&exported).unwrap());
     let before: serde_yaml_ng::Value = serde_yaml_ng::from_str(yaml).unwrap();
     let after: serde_yaml_ng::Value = serde_yaml_ng::from_str(&exported).unwrap();
@@ -122,14 +122,14 @@ fn legacy_images_and_string_unions_round_trip() {
     .unwrap();
     assert_eq!(
         c,
-        from_yaml(&vmctl_viz_core::document_yaml(&c).unwrap()).unwrap()
+        from_yaml(&vmctl_vis_core::document_yaml(&c).unwrap()).unwrap()
     );
 }
 #[test]
 fn native_device_uplinks_round_trip_and_appear_in_topology() {
     let yaml = include_str!("fixtures/native-uplinks.yaml");
     let config = from_yaml(yaml).unwrap();
-    let exported = vmctl_viz_core::document_yaml(&config).unwrap();
+    let exported = vmctl_vis_core::document_yaml(&config).unwrap();
     assert_eq!(
         serde_yaml_ng::from_str::<serde_yaml_ng::Value>(yaml).unwrap(),
         serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&exported).unwrap()
@@ -139,7 +139,7 @@ fn native_device_uplinks_round_trip_and_appear_in_topology() {
     let uplinks: Vec<_> = t
         .edges
         .iter()
-        .filter(|e| e.kind == vmctl_viz_core::EdgeKind::Nic)
+        .filter(|e| e.kind == vmctl_vis_core::EdgeKind::Nic)
         .collect();
     assert_eq!(uplinks.len(), 3);
     assert_eq!(
@@ -169,7 +169,7 @@ fn native_device_uplinks_round_trip_and_appear_in_topology() {
     );
     assert_eq!(
         t.node("network:outside").unwrap().kind,
-        vmctl_viz_core::NodeKind::ExternalNetwork
+        vmctl_vis_core::NodeKind::ExternalNetwork
     );
 }
 #[test]
@@ -203,7 +203,7 @@ vms:
     for node in &t.nodes {
         let expected = if node.id == "vm:connected" { 3 } else { 0 };
         assert_eq!(counts[&node.id], expected, "{}", node.id);
-        if node.kind == vmctl_viz_core::NodeKind::Machine {
+        if node.kind == vmctl_vis_core::NodeKind::Machine {
             let field = node
                 .fields
                 .iter()
@@ -312,7 +312,7 @@ fn topology_preserves_aliases_slots_resource_types_and_missing_refs() {
     assert!(!t.diagnostics.is_empty());
     assert_eq!(
         t.node("vm:missing").unwrap().kind,
-        vmctl_viz_core::NodeKind::Missing
+        vmctl_vis_core::NodeKind::Missing
     );
     t.validate().unwrap();
 }
@@ -393,7 +393,7 @@ async fn validation_failure_never_creates_an_output() {
         doc.export_job()
             .export(
                 &path,
-                std::path::Path::new("/nonexistent/vmctl-viz-test"),
+                std::path::Path::new("/nonexistent/vmctl-vis-test"),
                 Duration::from_secs(1)
             )
             .await
@@ -420,12 +420,12 @@ async fn existing_export_is_never_overwritten() {
     );
     assert_eq!(std::fs::read_to_string(path).unwrap(), "keep this");
 }
-/// Run with VMCTL_BIN=/path/to/vm cargo test -p vmctl-viz-core -- --include-ignored
+/// Run with VMCTL_BIN=/path/to/vm cargo test -p vmctl-vis-core -- --include-ignored
 #[tokio::test]
 #[ignore = "requires an installed vm executable"]
 async fn real_vmctl_accepts_export_and_normalized_semantics_match() {
     let vm = PathBuf::from(std::env::var_os("VMCTL_BIN").unwrap_or_else(|| "vm".into()));
-    let doc = vmctl_viz_core::demo().unwrap();
+    let doc = vmctl_vis_core::demo().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("stack.yaml");
     let exported = doc
@@ -470,6 +470,6 @@ fn empty_network_options_preserve_unset_lldp() {
     );
     assert_eq!(
         c,
-        from_yaml(&vmctl_viz_core::document_yaml(&c).unwrap()).unwrap()
+        from_yaml(&vmctl_vis_core::document_yaml(&c).unwrap()).unwrap()
     );
 }

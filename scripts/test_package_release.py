@@ -42,7 +42,7 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(root_patch.stop)
         self.binaries = self.root / "binaries"
         self.binaries.mkdir()
-        for name in ("vmctl-viz", "vmctl-viz-server", "vmctl-viz.exe", "vmctl-viz-server.exe"):
+        for name in ("vmctl-vis", "vmctl-vis-server", "vmctl-vis.exe", "vmctl-vis-server.exe"):
             (self.binaries / name).write_bytes(b"test executable")
         self.dist = self.root / "dist"
         self.dist.mkdir()
@@ -65,18 +65,18 @@ class ReleaseTests(unittest.TestCase):
                 names = {n.removeprefix(prefix) for n in archive.namelist()}
                 self.assertTrue(all(n.startswith(prefix) for n in archive.namelist()))
                 self.assertTrue({"dist/index.html", "dist/app.wasm", "dist/snippets/clipboard.js", "README.md"} <= names)
-                desktop = "vmctl-viz"
-                server = "vmctl-viz-server"
+                desktop = "vmctl-vis"
+                server = "vmctl-vis-server"
                 launcher = "launch-web.sh"
                 if platform.startswith("windows"):
                     desktop += ".exe"
                     server += ".exe"
                     launcher = "launch-web.cmd"
                 elif platform.startswith("macos"):
-                    desktop = "vmctl-viz.app/Contents/MacOS/vmctl-viz"
+                    desktop = "vmctl-vis.app/Contents/MacOS/vmctl-vis"
                     launcher = "launch-web.command"
-                    info = plistlib.loads(archive.read(prefix + "vmctl-viz.app/Contents/Info.plist"))
-                    self.assertEqual(info["CFBundleExecutable"], "vmctl-viz")
+                    info = plistlib.loads(archive.read(prefix + "vmctl-vis.app/Contents/Info.plist"))
+                    self.assertEqual(info["CFBundleExecutable"], "vmctl-vis")
                     self.assertEqual(info["CFBundleShortVersionString"], release.version().split("-")[0])
                 self.assertTrue({desktop, server, launcher} <= names)
                 for executable in (desktop, server):
@@ -88,7 +88,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing browser build"):
             self.build("linux-x64")
         (self.dist / "app.wasm").write_bytes(b"\0asm")
-        (self.binaries / "vmctl-viz").unlink()
+        (self.binaries / "vmctl-vis").unlink()
         with self.assertRaises(FileNotFoundError):
             self.build("linux-x64")
         self.assertFalse(list(self.output.glob("*.zip")))

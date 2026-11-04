@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
-use vmctl_viz_core::{Document, ResourceId, ResourceKind, manifest, schema};
+use vmctl_vis_core::{Document, ResourceId, ResourceKind, manifest, schema};
 
 fn demo() -> Topology {
     manifest::topology(&crate::test_support::document())
@@ -401,7 +401,7 @@ fn bus_headers_select_focus_and_drag_without_moving_cards_or_camera() {
 }
 
 /// CPU-only benchmark for the shared native/Wasm graph code. No GPU required.
-/// Run with `cargo test -p vmctl-viz-vis profile_nico_navigation -- --ignored --nocapture`.
+/// Run with `cargo test -p vmctl-vis-ui profile_nico_navigation -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn profile_nico_navigation() {
@@ -1655,9 +1655,9 @@ fn display_fields_do_not_change_layout_priority_or_group_labels() {
             let expected = scene(&original);
             for field in [
                 None,
-                Some(vmctl_viz_core::Field::new("NICs", "999")),
-                Some(vmctl_viz_core::Field::new("Managed NICs", "999")),
-                Some(vmctl_viz_core::Field::new("Managed NICs", "unknown")),
+                Some(vmctl_vis_core::Field::new("NICs", "999")),
+                Some(vmctl_vis_core::Field::new("Managed NICs", "999")),
+                Some(vmctl_vis_core::Field::new("Managed NICs", "unknown")),
             ] {
                 let mut changed = original.clone();
                 for node in &mut changed.nodes {

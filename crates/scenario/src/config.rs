@@ -6,7 +6,7 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
-use vmctl_viz_core::{ResourceId, ResourceKind};
+use vmctl_vis_core::{ResourceId, ResourceKind};
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(transparent)]
@@ -320,7 +320,7 @@ pub struct Fit {
 pub struct Selection {
     pub resources: Vec<Selector>,
     #[serde(default)]
-    pub others: vmctl_viz_vis::automation::OtherNodes,
+    pub others: vmctl_vis_ui::automation::OtherNodes,
     #[serde(default)]
     pub inverse: bool,
 }
@@ -457,7 +457,7 @@ pub struct CaptureStart {
 pub struct NetworkFilter {
     pub network: String,
     pub protocol: String,
-    pub vni: vmctl_viz_vis::automation::VniFilter,
+    pub vni: vmctl_vis_ui::automation::VniFilter,
     pub search: String,
     pub include_related: bool,
 }

@@ -36,17 +36,17 @@ impl Drop for Display {
 }
 
 pub fn run(scenario: &Path, xvfb: &Path) -> Result<()> {
-    let config = vmctl_viz_scenario::config::Config::parse(&fs::read_to_string(scenario)?)?;
+    let config = vmctl_vis_scenario::config::Config::parse(&fs::read_to_string(scenario)?)?;
     let [width, height] = config.presentation.viewport;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let mut signals = {
         let _entered = runtime.enter();
-        vmctl_viz_server::ShutdownSignals::new()?
+        vmctl_vis_server::ShutdownSignals::new()?
     };
     let directory = tempfile::Builder::new()
-        .prefix("vmctl-viz-display-")
+        .prefix("vmctl-vis-display-")
         .tempdir()?;
     let authority = directory.path().join("Xauthority");
     // Xauthority FamilyWild works with the display number Xvfb chooses later.
@@ -103,7 +103,7 @@ pub fn run(scenario: &Path, xvfb: &Path) -> Result<()> {
     runtime.block_on(async {
         let mut child = tokio::process::Command::new(std::env::current_exe()?)
             .args(std::env::args_os().skip(1))
-            .env("VMCTL_VIZ_HEADLESS_CHILD", "1")
+            .env("VMCTL_VIS_HEADLESS_CHILD", "1")
             .env("DISPLAY", &display_name)
             .env("XAUTHORITY", &authority)
             .env_remove("WAYLAND_DISPLAY")

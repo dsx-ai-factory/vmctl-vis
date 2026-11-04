@@ -10,7 +10,7 @@ fn config(steps: &str) -> Result<Config> {
 }
 #[test]
 fn view_select_accepts_exact_sets_and_rejects_invalid_modes_and_fields() {
-    use vmctl_viz_vis::automation::OtherNodes;
+    use vmctl_vis_ui::automation::OtherNodes;
     for (field, expected, inverse) in [
         ("", OtherNodes::Dim, false),
         (", others: dim", OtherNodes::Dim, false),
@@ -309,44 +309,44 @@ struct Host {
     edits: usize,
     ready: bool,
     selections: Vec<(
-        Vec<vmctl_viz_core::ResourceId>,
-        vmctl_viz_vis::automation::OtherNodes,
+        Vec<vmctl_vis_core::ResourceId>,
+        vmctl_vis_ui::automation::OtherNodes,
         bool,
     )>,
 }
 impl Controls for Host {
-    fn resource(&self, _: &vmctl_viz_core::ResourceId) -> Option<Value> {
+    fn resource(&self, _: &vmctl_vis_core::ResourceId) -> Option<Value> {
         Some(self.value.clone())
     }
-    fn replace_resource(&mut self, _: &vmctl_viz_core::ResourceId, value: Value) -> Result<()> {
+    fn replace_resource(&mut self, _: &vmctl_vis_core::ResourceId, value: Value) -> Result<()> {
         self.edits += 1;
         self.value = value;
         Ok(())
     }
-    fn resource_state(&self, _: &vmctl_viz_core::ResourceId) -> Option<String> {
+    fn resource_state(&self, _: &vmctl_vis_core::ResourceId) -> Option<String> {
         self.ready.then(|| "running".into())
     }
-    fn focus(&mut self, _: &vmctl_viz_core::ResourceId) -> Result<()> {
+    fn focus(&mut self, _: &vmctl_vis_core::ResourceId) -> Result<()> {
         Ok(())
     }
     fn deselect(&mut self) {}
     fn select(
         &mut self,
-        resources: &[vmctl_viz_core::ResourceId],
-        others: vmctl_viz_vis::automation::OtherNodes,
+        resources: &[vmctl_vis_core::ResourceId],
+        others: vmctl_vis_ui::automation::OtherNodes,
         inverse: bool,
     ) -> Result<()> {
         self.selections.push((resources.to_vec(), others, inverse));
         Ok(())
     }
-    fn fit(&mut self, _: &[vmctl_viz_core::ResourceId]) -> Result<()> {
+    fn fit(&mut self, _: &[vmctl_vis_core::ResourceId]) -> Result<()> {
         Ok(())
     }
     fn panel(&mut self, _: ToolPanel) {}
     fn panel_close(&mut self, _: ToolPanel) {}
     fn panel_maximize(&mut self, _: ToolPanel) {}
     fn panel_restore(&mut self) {}
-    fn terminal_open(&mut self, _: &vmctl_viz_core::ResourceId) -> Result<Option<TerminalId>> {
+    fn terminal_open(&mut self, _: &vmctl_vis_core::ResourceId) -> Result<Option<TerminalId>> {
         unreachable!()
     }
     fn terminal_ready(&self, _: TerminalId) -> Result<bool> {
@@ -382,7 +382,7 @@ impl Controls for Host {
     fn capture_stopped(&self) -> Result<bool> {
         unreachable!()
     }
-    fn capture_snapshot(&self) -> Result<Option<&vmctl_viz_api::NetworkSnapshot>> {
+    fn capture_snapshot(&self) -> Result<Option<&vmctl_vis_api::NetworkSnapshot>> {
         unreachable!()
     }
     fn capture_filter(&mut self, _: &TrafficFilter) {
@@ -555,7 +555,7 @@ const EDITS: &str = "  - id: first\n    property.set: {resource: {kind: vm, name
 
 #[test]
 fn runner_passes_inverse_selection_and_defaults_once() {
-    use vmctl_viz_vis::automation::OtherNodes;
+    use vmctl_vis_ui::automation::OtherNodes;
     let mut demo = Demo::new(config("  - view.select: {resources: [{kind: vm, name: app}], others: hide, inverse: true}\n  - view.select: {resources: [{kind: network, name: lan}]}\n  - hold: 1s").unwrap());
     for _ in 0..12 {
         demo.tick(0.2);
@@ -564,16 +564,16 @@ fn runner_passes_inverse_selection_and_defaults_once() {
         demo.host.selections,
         vec![
             (
-                vec![vmctl_viz_core::ResourceId::new(
-                    vmctl_viz_core::ResourceKind::Vm,
+                vec![vmctl_vis_core::ResourceId::new(
+                    vmctl_vis_core::ResourceKind::Vm,
                     "app"
                 )],
                 OtherNodes::Hide,
                 true
             ),
             (
-                vec![vmctl_viz_core::ResourceId::new(
-                    vmctl_viz_core::ResourceKind::Network,
+                vec![vmctl_vis_core::ResourceId::new(
+                    vmctl_vis_core::ResourceKind::Network,
                     "lan"
                 )],
                 OtherNodes::Dim,

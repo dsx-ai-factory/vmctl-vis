@@ -14,8 +14,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::mpsc::Receiver,
 };
-use vmctl_viz_api::{Action, JobState, Resource, ResourceKind as ApiResourceKind, Stack};
-use vmctl_viz_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
+use vmctl_vis_api::{Action, JobState, Resource, ResourceKind as ApiResourceKind, Stack};
+use vmctl_vis_core::{Document, ResourceId, ResourceKind, schema::StackConfig};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod audit;
@@ -32,10 +32,10 @@ pub(super) struct LiveResource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmctl_viz_api::ManifestStatus;
+    use vmctl_vis_api::ManifestStatus;
     #[test]
     fn runtime_names_map_to_declarations_and_stale_state_is_preserved() {
-        let config = vmctl_viz_core::schema::from_yaml("version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: existing-lan\nvolumes:\n  data:\n    size: 1GiB\ndevices:\n  chip:\n    image: device\nvms:\n  app:\n    image: vm\n").unwrap();
+        let config = vmctl_vis_core::schema::from_yaml("version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: existing-lan\nvolumes:\n  data:\n    size: 1GiB\ndevices:\n  chip:\n    image: device\nvms:\n  app:\n    image: vm\n").unwrap();
         let doc = Document::new(config, ".".into());
         let resources = [
             (ApiResourceKind::Vm, "app", "running"),
@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn inventory_index_preserves_aliases_duplicates_and_runtime_name_collisions() {
-        let config = vmctl_viz_core::schema::from_yaml(
+        let config = vmctl_vis_core::schema::from_yaml(
             "version: '0.6'\nname: lab\nnetworks:\n  alias:\n    external: true\n    name: actual\n  second:\n    external: true\n    name: actual\nvms:\n  missing:\n    image: vm\n"
         ).unwrap();
         let doc = Document::new(config, ".".into());
@@ -238,7 +238,7 @@ pub(super) fn map_resources(
                     observed: None,
                 });
             mapped_identities.insert((resource.kind, resource.name.clone()));
-            let draft = vmctl_viz_core::comparison::properties(doc, &id);
+            let draft = vmctl_vis_core::comparison::properties(doc, &id);
             (
                 id,
                 LiveResource {
@@ -420,7 +420,7 @@ impl EditorLive {
 
     pub fn stack_actions(&mut self, ui: &mut egui::Ui, doc: &Document, state: &State) {
         if self.model_cache.as_ref() != Some(&doc.config) {
-            self.model_revision = vmctl_viz_core::comparison::revision(&doc.config);
+            self.model_revision = vmctl_vis_core::comparison::revision(&doc.config);
             self.model_cache = Some(doc.config.clone());
         }
         // Rendered in a right-to-left group so the primary action sits before its menu.
@@ -605,7 +605,7 @@ impl EditorLive {
                     let needs_model = matches!(operation.action, Action::Up | Action::Restart);
                     if ui.add_enabled(state.enabled && (!needs_model || !state.host_file_changed) && self.pending.is_none() && state.stack.as_ref().is_some_and(|s| s.id == operation.stack), egui::Button::new(if operation.draft.is_some() { label.to_owned() } else { format!("{} stack", operation.action.label()) })).clicked() {
                         let (route, body) = if let Some(config) = operation.draft {
-                            let yaml = vmctl_viz_core::document_yaml(&config).expect("typed model serializes");
+                            let yaml = vmctl_vis_core::document_yaml(&config).expect("typed model serializes");
                             self.pending_saved = Some(config);
                             (format!("/stacks/{}/apply", operation.stack), serde_json::json!({"yaml":yaml, "expected_revision":operation.revision}))
                         } else { (format!("/stacks/{}/actions", operation.stack), serde_json::json!({"action":operation.action})) };

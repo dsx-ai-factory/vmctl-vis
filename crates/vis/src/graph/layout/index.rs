@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::collections::BTreeMap;
-use vmctl_viz_core::{Edge, EdgeKind, Node, Topology};
+use vmctl_vis_core::{Edge, EdgeKind, Node, Topology};
 
 /// Per-preparation adjacency preserves declaration order within every list.
 pub(super) struct TopologyIndex<'a> {

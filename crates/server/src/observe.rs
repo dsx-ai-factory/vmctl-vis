@@ -5,8 +5,8 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use vmctl_viz_api::{ManifestStatus, Resource, ResourceKind};
-use vmctl_viz_core::Document;
+use vmctl_vis_api::{ManifestStatus, Resource, ResourceKind};
+use vmctl_vis_core::Document;
 
 #[derive(Clone, Debug)]
 pub struct Deployment {
@@ -230,22 +230,22 @@ pub fn resources(
     if let Some(doc) = doc {
         for id in doc.resources() {
             let (kind, actual, available, detail) = match id.kind {
-                vmctl_viz_core::ResourceKind::Vm => {
+                vmctl_vis_core::ResourceKind::Vm => {
                     (ResourceKind::Vm, id.name, inv.machines.is_ok(), "")
                 }
-                vmctl_viz_core::ResourceKind::Device => (
+                vmctl_vis_core::ResourceKind::Device => (
                     ResourceKind::Device,
                     format!("{name}/{}", id.name),
                     inv.devices.is_ok(),
                     "",
                 ),
-                vmctl_viz_core::ResourceKind::Volume => (
+                vmctl_vis_core::ResourceKind::Volume => (
                     ResourceKind::Volume,
                     format!("{name}/{}", id.name),
                     inv.volumes.is_ok(),
                     "",
                 ),
-                vmctl_viz_core::ResourceKind::Network => {
+                vmctl_vis_core::ResourceKind::Network => {
                     let network = &doc.config.networks[&id.name];
                     (
                         ResourceKind::Network,
@@ -254,7 +254,7 @@ pub fn resources(
                         "",
                     )
                 }
-                vmctl_viz_core::ResourceKind::Image => (ResourceKind::Image, id.name, false, ""),
+                vmctl_vis_core::ResourceKind::Image => (ResourceKind::Image, id.name, false, ""),
             };
             let key = (kind, actual.clone());
             let observed = if kind == ResourceKind::Network {
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn errors_are_unknown_not_absent_and_environment_is_not_exposed() {
         let doc = Document::new(
-            vmctl_viz_core::schema::from_yaml(
+            vmctl_vis_core::schema::from_yaml(
                 "version: '0.6'\nname: lab\nvms:\n  app:\n    image: test\n",
             )
             .unwrap(),
@@ -379,7 +379,7 @@ mod tests {
 
     #[test]
     fn comparison_fields_are_explicit_normalized_and_allowlisted() {
-        let doc = Document::new(vmctl_viz_core::schema::from_yaml(
+        let doc = Document::new(vmctl_vis_core::schema::from_yaml(
             "version: '0.6'\nname: lab\nnetworks:\n  lan:\n    name: actual\n    mtu: 9000\nvms:\n  app:\n    image: test\n    cpus: 4\n    env:\n      SECRET:\n        value: private-value\n  missing:\n    image: test\n"
         ).unwrap(), ".".into());
         let inv = Inventory {

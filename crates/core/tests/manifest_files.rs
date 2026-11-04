@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-use vmctl_viz_core::Document;
+use vmctl_vis_core::Document;
 
 #[test]
 fn manifest_file_reads_reject_oversized_documents() {

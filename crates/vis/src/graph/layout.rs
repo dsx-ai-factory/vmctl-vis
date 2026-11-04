@@ -3,7 +3,7 @@
 
 use eframe::egui::{Pos2, Rect, Vec2, pos2, vec2};
 use std::collections::{BTreeMap, BTreeSet};
-use vmctl_viz_core::{EdgeKind, Node, NodeKind, Topology};
+use vmctl_vis_core::{EdgeKind, Node, NodeKind, Topology};
 mod index;
 use index::TopologyIndex;
 mod spatial;
@@ -1136,7 +1136,7 @@ impl Scene {
         self.presidents.get(id).map(String::as_str).unwrap_or(id)
     }
 
-    pub fn edge_active(&self, edge: &vmctl_viz_core::Edge, selected: Option<&str>) -> bool {
+    pub fn edge_active(&self, edge: &vmctl_vis_core::Edge, selected: Option<&str>) -> bool {
         selected.is_some_and(|id| {
             id == edge.from
                 || id == edge.to
@@ -1190,17 +1190,17 @@ impl Scene {
             .collect();
     }
 
-    pub fn attachment_points(&self, edge: &vmctl_viz_core::Edge) -> Option<&[Pos2]> {
+    pub fn attachment_points(&self, edge: &vmctl_vis_core::Edge) -> Option<&[Pos2]> {
         self.attachment_paths.get(&edge.id).map(Vec::as_slice)
     }
 
-    pub fn attachment_path(&self, _t: &Topology, edge: &vmctl_viz_core::Edge) -> Option<Vec<Pos2>> {
+    pub fn attachment_path(&self, _t: &Topology, edge: &vmctl_vis_core::Edge) -> Option<Vec<Pos2>> {
         self.attachment_points(edge).map(<[Pos2]>::to_vec)
     }
 
     fn build_attachment_path(
         &self,
-        edge: &vmctl_viz_core::Edge,
+        edge: &vmctl_vis_core::Edge,
         cards: &RectIndex,
         card_ids: &[&String],
         groups: &RectIndex,
@@ -1299,7 +1299,7 @@ impl Scene {
         Some(path)
     }
 
-    pub fn nic_path(&self, edge: &vmctl_viz_core::Edge) -> Option<&[Pos2]> {
+    pub fn nic_path(&self, edge: &vmctl_vis_core::Edge) -> Option<&[Pos2]> {
         self.nic_paths.get(&edge.id).map(Vec::as_slice)
     }
 
@@ -1732,10 +1732,10 @@ mod interaction_probe {
     #[ignore]
     fn profile_layout_interactions() {
         use std::time::Instant;
-        let fixture = std::env::var("VMCTL_VIZ_PROFILE_STACK").unwrap();
-        let phase = std::env::var("VMCTL_VIZ_PROFILE_PHASE").unwrap_or_else(|_| "initial".into());
-        let doc = vmctl_viz_core::Document::load(std::path::Path::new(&fixture)).unwrap();
-        let mut topology = vmctl_viz_core::manifest::topology(&doc);
+        let fixture = std::env::var("VMCTL_VIS_PROFILE_STACK").unwrap();
+        let phase = std::env::var("VMCTL_VIS_PROFILE_PHASE").unwrap_or_else(|_| "initial".into());
+        let doc = vmctl_vis_core::Document::load(std::path::Path::new(&fixture)).unwrap();
+        let mut topology = vmctl_vis_core::manifest::topology(&doc);
         let mut counts = topology.nic_counts();
         let mut positions = BTreeMap::new();
         let mut focus_positions = BTreeMap::new();
@@ -2000,19 +2000,19 @@ mod performance_tests {
                 include_bytes!("../../../../tests/fixtures/large-topology.yaml").as_slice(),
             ),
         ] {
-            let doc = vmctl_viz_core::Document::from_upload(name, yaml).unwrap();
-            compare_constraint_paths(&vmctl_viz_core::manifest::topology(&doc));
+            let doc = vmctl_vis_core::Document::from_upload(name, yaml).unwrap();
+            compare_constraint_paths(&vmctl_vis_core::manifest::topology(&doc));
         }
     }
 
     #[test]
     #[ignore]
     fn profile_stack_drag_constraints() {
-        let path = std::env::var("VMCTL_VIZ_PROFILE_STACK").expect("VMCTL_VIZ_PROFILE_STACK");
-        let doc = vmctl_viz_core::Document::load(std::path::Path::new(&path)).unwrap();
+        let path = std::env::var("VMCTL_VIS_PROFILE_STACK").expect("VMCTL_VIS_PROFILE_STACK");
+        let doc = vmctl_vis_core::Document::load(std::path::Path::new(&path)).unwrap();
         println!(
             "{}",
-            compare_constraint_paths(&vmctl_viz_core::manifest::topology(&doc))
+            compare_constraint_paths(&vmctl_vis_core::manifest::topology(&doc))
         );
     }
 
@@ -2053,11 +2053,11 @@ mod performance_tests {
 
     #[test]
     fn repeated_power_targets_do_not_change_controller_membership_or_placement() {
-        let document = vmctl_viz_core::Document::from_upload(
+        let document = vmctl_vis_core::Document::from_upload(
             "power-targets.yaml",
             b"version: '0.6'\nvms:\n  target: {image: base}\n  controller: {image: base, power_target: target}\n",
         ).unwrap();
-        let mut topology = vmctl_viz_core::manifest::topology(&document);
+        let mut topology = vmctl_vis_core::manifest::topology(&document);
         let mut expected = BTreeMap::new();
         sync_overview(&topology, &topology.nic_counts(), &mut expected, 3);
         let power = topology
@@ -2078,12 +2078,12 @@ mod performance_tests {
 
     #[test]
     fn focus_collision_jumps_preserve_integer_and_dragged_fractional_positions() {
-        let doc = vmctl_viz_core::Document::from_upload(
+        let doc = vmctl_vis_core::Document::from_upload(
             "grid-groups.yaml",
             include_bytes!("../../../../tests/fixtures/grid-groups.yaml"),
         )
         .unwrap();
-        let topology = vmctl_viz_core::manifest::topology(&doc);
+        let topology = vmctl_vis_core::manifest::topology(&doc);
         let index = TopologyIndex::new(&topology);
         let id = index.nodes.keys().next().copied().unwrap();
         let mut occupied = PlacementIndex::default();
@@ -2119,12 +2119,12 @@ mod performance_tests {
 
     #[test]
     fn seven_groups_wrap_in_three_columns_without_changing_internal_layout() {
-        let doc = vmctl_viz_core::Document::from_upload(
+        let doc = vmctl_vis_core::Document::from_upload(
             "grid-groups.yaml",
             include_bytes!("../../../../tests/fixtures/grid-groups.yaml"),
         )
         .unwrap();
-        let topology = vmctl_viz_core::manifest::topology(&doc);
+        let topology = vmctl_vis_core::manifest::topology(&doc);
         let counts = topology.nic_counts();
         let mut positions = BTreeMap::new();
         sync_overview(&topology, &counts, &mut positions, 3);
@@ -2283,7 +2283,7 @@ mod performance_tests {
 
     #[test]
     fn indexed_relationships_preserve_projected_and_declared_endpoints() {
-        let topology = vmctl_viz_core::manifest::topology(&crate::test_support::document());
+        let topology = vmctl_vis_core::manifest::topology(&crate::test_support::document());
         let counts = topology.nic_counts();
         let mut positions = BTreeMap::new();
         sync_overview(&topology, &counts, &mut positions, 3);
@@ -2310,20 +2310,20 @@ mod performance_tests {
         }
     }
 
-    /// Run explicitly with VMCTL_VIZ_PROFILE_STACK=/path/to/stack.yaml.
+    /// Run explicitly with VMCTL_VIS_PROFILE_STACK=/path/to/stack.yaml.
     #[test]
     #[ignore]
     fn profile_stack_layout() {
         use std::time::Instant;
         #[cfg(feature = "profile")]
         let _capture = crate::performance::native_capture().unwrap();
-        let path = std::env::var("VMCTL_VIZ_PROFILE_STACK")
-            .expect("Set VMCTL_VIZ_PROFILE_STACK to a local YAML fixture");
+        let path = std::env::var("VMCTL_VIS_PROFILE_STACK")
+            .expect("Set VMCTL_VIS_PROFILE_STACK to a local YAML fixture");
         let started = Instant::now();
-        let doc = vmctl_viz_core::Document::load(std::path::Path::new(&path)).unwrap();
+        let doc = vmctl_vis_core::Document::load(std::path::Path::new(&path)).unwrap();
         let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
         let started = Instant::now();
-        let topology = vmctl_viz_core::manifest::topology(&doc);
+        let topology = vmctl_vis_core::manifest::topology(&doc);
         let topology_ms = started.elapsed().as_secs_f64() * 1000.0;
         let counts = topology.nic_counts();
         let mut graph = super::super::Graph::default();

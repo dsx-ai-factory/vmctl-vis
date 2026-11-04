@@ -4,8 +4,8 @@
 use anyhow::Result;
 use clap::{ArgGroup, Parser};
 use std::{path::PathBuf, time::Duration};
-use vmctl_viz_core::{Document, manifest, schema};
-use vmctl_viz_vis::export;
+use vmctl_vis_core::{Document, manifest, schema};
+use vmctl_vis_ui::export;
 #[cfg(target_os = "linux")]
 mod headless;
 
@@ -16,7 +16,11 @@ enum DiagramTheme {
     Light,
 }
 #[derive(Debug, Parser)]
-#[command(version, about = "Launch, observe, and edit vmctl stacks")]
+#[command(
+    name = "vmctl-vis",
+    version,
+    about = "Launch, observe, and edit vmctl stacks"
+)]
 #[command(group(ArgGroup::new("source").args(["input","file","demo","new","scenario"])))]
 struct Args {
     /// Stack YAML to edit
@@ -86,24 +90,24 @@ struct Args {
     backend_token: Option<String>,
 }
 fn main() -> std::process::ExitCode {
-    let result = vmctl_viz_server::capture_worker().unwrap_or_else(|| run(Args::parse()));
+    let result = vmctl_vis_server::capture_worker().unwrap_or_else(|| run(Args::parse()));
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("vmctl-viz: {e:#}");
+            eprintln!("vmctl-vis: {e:#}");
             std::process::ExitCode::FAILURE
         }
     }
 }
 fn run(args: Args) -> Result<()> {
-    if args.scenario_headless && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_none() {
+    if args.scenario_headless && std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_none() {
         #[cfg(target_os = "linux")]
         return headless::run(args.scenario.as_ref().unwrap(), &args.scenario_xvfb);
         #[cfg(not(target_os = "linux"))]
         anyhow::bail!("Headless scenario recording requires Linux and Xvfb");
     }
     #[cfg(feature = "profile")]
-    let _profile = vmctl_viz_vis::start_performance_capture()?;
+    let _profile = vmctl_vis_ui::start_performance_capture()?;
     if args.schema {
         serde_json::to_writer_pretty(std::io::stdout().lock(), &schema::json_schema())?;
         println!();
@@ -112,7 +116,7 @@ fn run(args: Args) -> Result<()> {
     let mut scenario = args
         .scenario
         .as_ref()
-        .map(|path| vmctl_viz_scenario::native::Launch::load(path, args.scenario_ffmpeg.clone()))
+        .map(|path| vmctl_vis_scenario::native::Launch::load(path, args.scenario_ffmpeg.clone()))
         .transpose()?;
     if let Some(source) = args.scenario_backend_source {
         scenario
@@ -126,7 +130,7 @@ fn run(args: Args) -> Result<()> {
     } else if let Some(path) = args.file.or(args.input) {
         Document::load(&path)?
     } else if args.demo {
-        vmctl_viz_core::demo()?
+        vmctl_vis_core::demo()?
     } else {
         Document::new(schema::StackConfig::default(), std::env::current_dir()?)
     };
@@ -172,14 +176,14 @@ fn run(args: Args) -> Result<()> {
             .build()?;
         let mut signals = {
             let _entered = signal_runtime.enter();
-            vmctl_viz_server::ShutdownSignals::new()?
+            vmctl_vis_server::ShutdownSignals::new()?
         };
         let mut embedded = None;
-        let mut lifecycle = vmctl_viz_vis::NativeLifecycle::default();
+        let mut lifecycle = vmctl_vis_ui::NativeLifecycle::default();
         let connection = if let Some(url) = args.backend {
             (url, args.backend_token.unwrap_or_default())
         } else {
-            let backend = vmctl_viz_server::Embedded::start(vmctl_viz_server::Config {
+            let backend = vmctl_vis_server::Embedded::start(vmctl_vis_server::Config {
                 vm_bin: args.vm_bin.clone(),
                 stacks: doc.source.iter().cloned().collect(),
                 ..Default::default()
@@ -202,7 +206,7 @@ fn run(args: Args) -> Result<()> {
             }
             exit_requested.store(true, std::sync::atomic::Ordering::Release);
         });
-        let result = vmctl_viz_vis::run(
+        let result = vmctl_vis_ui::run(
             doc,
             args.vm_bin,
             deadline,
@@ -228,6 +232,15 @@ fn run(args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_uses_the_public_binary_name() {
+        use clap::CommandFactory;
+        assert_eq!(
+            Args::command().render_version(),
+            format!("vmctl-vis {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
+
     #[test]
     fn backend_token_is_optional() {
         let args = Args::try_parse_from(["vis", "--backend", "http://localhost:8787"]).unwrap();
@@ -263,19 +276,19 @@ mod tests {
     #[test]
     fn removed_live_options_are_rejected() {
         for flag in ["--capture", "--pcap", "--stack", "--state-dir", "--poll"] {
-            assert!(Args::try_parse_from(["vmctl-viz", "--demo", flag, "test"]).is_err());
+            assert!(Args::try_parse_from(["vmctl-vis", "--demo", flag, "test"]).is_err());
         }
     }
     #[test]
     fn sources_are_exclusive() {
-        assert!(Args::try_parse_from(["vmctl-viz", "stack.yaml", "--demo"]).is_err());
-        assert!(Args::try_parse_from(["vmctl-viz"]).is_ok());
+        assert!(Args::try_parse_from(["vmctl-vis", "stack.yaml", "--demo"]).is_err());
+        assert!(Args::try_parse_from(["vmctl-vis"]).is_ok());
     }
     #[test]
     fn diagram_export_is_a_separate_headless_mode() {
         assert!(
             Args::try_parse_from([
-                "vmctl-viz",
+                "vmctl-vis",
                 "--demo",
                 "--export-diagram",
                 "out.svg",
@@ -286,12 +299,12 @@ mod tests {
         );
         for flag in ["--dump", "--schema", "--validate"] {
             assert!(
-                Args::try_parse_from(["vmctl-viz", "--export-diagram", "out.svg", flag]).is_err()
+                Args::try_parse_from(["vmctl-vis", "--export-diagram", "out.svg", flag]).is_err()
             );
         }
         assert!(
             Args::try_parse_from([
-                "vmctl-viz",
+                "vmctl-vis",
                 "--export-diagram",
                 "out.png",
                 "--export",
@@ -299,6 +312,6 @@ mod tests {
             ])
             .is_err()
         );
-        assert!(Args::try_parse_from(["vmctl-viz", "--png-scale", "3"]).is_err());
+        assert!(Args::try_parse_from(["vmctl-vis", "--png-scale", "3"]).is_err());
     }
 }

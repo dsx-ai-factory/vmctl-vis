@@ -36,7 +36,7 @@ examples/07-internet-gateway/run.sh
 just run examples/07-internet-gateway/vm.yaml
 ```
 
-`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; viz Up can also build and start this manifest once the shared parent image exists.
+`run.sh` explicitly builds the lesson image, performs Up, and verifies it. Guest configuration runs at first boot; vis Up can also build and start this manifest once the shared parent image exists.
 
 ## Observe
 
@@ -47,7 +47,7 @@ vm shell tutorial-07-gateway -- sudo nft list ruleset
 vm shell tutorial-07-gateway -- ip -4 address
 ```
 
-Expect an HTTPS response and increasing NAT counters. Viz observes the private
+Expect an HTTPS response and increasing NAT counters. Vis observes the private
 managed LAN; inspect the gateway with `sudo tcpdump -ni any` to compare its LAN
 and uplink traffic. The final internet path depends on the host's connectivity.
 Set `TUTORIAL_INTERNET_URL` to a reachable HTTPS endpoint for the verifier if

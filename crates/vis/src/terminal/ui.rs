@@ -392,7 +392,7 @@ impl Terminals {
             .into_iter()
             .flat_map(|s| &s.resources)
             .filter(|vm| {
-                vm.kind == vmctl_viz_api::ResourceKind::Vm
+                vm.kind == vmctl_vis_api::ResourceKind::Vm
                     && !self.sessions.values().any(|s| s.name == vm.name)
             })
             .collect();
@@ -484,7 +484,7 @@ fn vm_menu(
     for vm in stack
         .into_iter()
         .flat_map(|s| &s.resources)
-        .filter(|r| r.kind == vmctl_viz_api::ResourceKind::Vm)
+        .filter(|r| r.kind == vmctl_vis_api::ResourceKind::Vm)
     {
         if ui
             .add_enabled(

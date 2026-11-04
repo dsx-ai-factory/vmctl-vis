@@ -5,7 +5,7 @@
 //! Includes palette values from Gruvbox by Pavel Pertsev (morhetz), declared MIT.
 //! Pinned reference and complete license terms: see NOTICE and compliance/manual-assets.json.
 use eframe::egui::{self, Color32, Stroke};
-use vmctl_viz_core::NodeKind;
+use vmctl_vis_core::NodeKind;
 
 pub const STORAGE_KEY: &str = "color_theme";
 

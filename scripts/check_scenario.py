@@ -28,8 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin", type=Path, default=ROOT / "target/debug/vmctl-viz")
-    parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-viz-server")
+    parser.add_argument("--bin", type=Path, default=ROOT / "target/debug/vmctl-vis")
+    parser.add_argument("--server", type=Path, default=ROOT / "target/debug/vmctl-vis-server")
     parser.add_argument("--out", type=Path, default=ROOT / "artifacts/scenario-check")
     parser.add_argument("--xvfb", type=Path, help="Run every scenario on a private Xvfb display")
     parser.add_argument("--capture-fps", type=int, choices=range(30, 121), default=60,

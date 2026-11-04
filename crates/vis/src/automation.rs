@@ -9,8 +9,8 @@ use crate::{App, live, manifest, workspace};
 use anyhow::{Result, ensure};
 use eframe::egui;
 use serde_json::Value;
-pub use vmctl_viz_api::NetworkSnapshot;
-use vmctl_viz_core::ResourceId;
+pub use vmctl_vis_api::NetworkSnapshot;
+use vmctl_vis_core::ResourceId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalId(pub(crate) u64);
@@ -208,7 +208,7 @@ impl Controls for AppControls<'_> {
     }
     fn terminal_open(&mut self, resource: &ResourceId) -> Result<Option<TerminalId>> {
         ensure!(
-            resource.kind == vmctl_viz_core::ResourceKind::Vm,
+            resource.kind == vmctl_vis_core::ResourceKind::Vm,
             "terminal requires a VM"
         );
         if !self.live.fresh {

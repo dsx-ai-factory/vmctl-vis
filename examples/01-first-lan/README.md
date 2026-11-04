@@ -39,7 +39,7 @@ examples/01-first-lan/run.sh
 just run examples/01-first-lan/vm.yaml
 ```
 
-`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use viz Up directly, run `configure.sh` once afterward.
+`run.sh` performs Up, then the explicit guest setup in `configure.sh`, then verification. If you use vis Up directly, run `configure.sh` once afterward.
 
 ## Observe
 
@@ -50,7 +50,7 @@ vm shell tutorial-01-alice -- ping -c 3 10.101.0.20
 vm shell tutorial-01-alice -- ip neigh
 ```
 
-Start viz **Network → Start capture**, then repeat the ping. To see a fresh ARP
+Start vis **Network → Start capture**, then repeat the ping. To see a fresh ARP
 exchange, run `sudo ip neigh flush all` inside Alice before pinging. The capture
 should show ARP followed by ICMP request/reply traffic; Alice's neighbor entry
 should contain Bob's MAC `02:00:01:00:02:01`.

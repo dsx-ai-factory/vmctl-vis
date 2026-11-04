@@ -81,7 +81,7 @@ the environment name to a workflow does not configure its protection settings.
 2. Tag that commit using the exact version prefixed with `v`:
 
    ```sh
-   git tag -a v0.1.0 -m "vmctl-viz 0.1.0"
+   git tag -a v0.1.0 -m "vmctl-vis 0.1.0"
    git push origin v0.1.0
    ```
 
@@ -120,9 +120,9 @@ cargo test --locked --workspace --all-features -- --test-threads=1
 python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 -m compileall -q scripts examples
 just web-setup
-cargo clippy --locked -p vmctl-viz-web --target wasm32-unknown-unknown --all-features -- -D warnings
+cargo clippy --locked -p vmctl-vis-web --target wasm32-unknown-unknown --all-features -- -D warnings
 trunk build --release
-cargo build --locked --release -p vmctl-viz-cli -p vmctl-viz-server
+cargo build --locked --release -p vmctl-vis-cli -p vmctl-vis-server
 python3 scripts/package_release.py build --platform linux-x64 --binaries target/release
 python3 scripts/smoke_release.py artifacts/release/*.zip
 ```
@@ -133,4 +133,4 @@ top-level folder, the desktop executable (an `.app` on macOS), server, complete
 `dist` tree, browser launcher, installation instructions, `LICENSE`, `NOTICE`,
 `THIRD_PARTY_NOTICE`, and the `LICENSES` directory. ZIPs preserve Unix
 executable permissions. Each release asset is named
-`vmctl-viz-v<version>-<os>-<architecture>.zip`.
+`vmctl-vis-v<version>-<os>-<architecture>.zip`.

@@ -26,7 +26,7 @@ use eframe::egui::{
 use layout::{Scene, is_network};
 use std::collections::{BTreeMap, BTreeSet};
 use std::{cell::RefCell, sync::Arc};
-use vmctl_viz_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
+use vmctl_vis_core::{Edge, EdgeKind, Node, NodeKind, ResourceId, Topology};
 
 const MIN_ZOOM: f32 = 0.001;
 
@@ -227,7 +227,7 @@ impl Graph {
         }
         // Derived nodes follow their remaining connections. In particular, a host
         // interface may be shared by several networks but record only one owner.
-        let derived = |n: &vmctl_viz_core::Node| {
+        let derived = |n: &vmctl_vis_core::Node| {
             n.resources.is_empty()
                 || matches!(
                     n.kind,
@@ -332,7 +332,7 @@ impl Graph {
             .selected
             .as_ref()
             .and_then(|id| self.indexed_node(t, id))?;
-        let owner = |node: &vmctl_viz_core::Node| {
+        let owner = |node: &vmctl_vis_core::Node| {
             current
                 .filter(|id| node.resources.contains(id) && self.is_visible(id))
                 .cloned()
@@ -1433,7 +1433,7 @@ fn dimmed_painter(painter: &egui::Painter, dim: bool) -> egui::Painter {
     }
     painter
 }
-fn matches_filter(n: &vmctl_viz_core::Node, filter: &str) -> bool {
+fn matches_filter(n: &vmctl_vis_core::Node, filter: &str) -> bool {
     filter.is_empty()
         || n.name.to_lowercase().contains(filter)
         || n.kind.label().to_lowercase().contains(filter)
@@ -1446,7 +1446,7 @@ fn ellipsize(text: &str, width: f32, font: f32) -> String {
         format!("{}…", text.chars().take(count - 1).collect::<String>())
     }
 }
-fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_viz_core::Edge, t: &Topology) {
+fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_vis_core::Edge, t: &Topology) {
     ui.strong(&e.label);
     ui.label(format!(
         "{} → {}",
@@ -1460,7 +1460,7 @@ fn edge_tooltip(ui: &mut egui::Ui, e: &vmctl_viz_core::Edge, t: &Topology) {
 fn edge_label(
     ui: &mut egui::Ui,
     p: &egui::Painter,
-    e: &vmctl_viz_core::Edge,
+    e: &vmctl_vis_core::Edge,
     t: &Topology,
     at: Pos2,
     c: Color32,

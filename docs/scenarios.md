@@ -19,7 +19,7 @@ For headless recording on Linux, install Xvfb and a Vulkan/OpenGL renderer
 (Mesa software rendering works), then run:
 
 ```sh
-vmctl-viz --scenario scenario.yaml --scenario-headless
+vmctl-vis --scenario scenario.yaml --scenario-headless
 ```
 
 Headless recording captures the private display continuously through FFmpeg's
@@ -45,7 +45,7 @@ For a remote backend, keep a local copy of its manifest as the scenario's
 `source`, then provide the exact registered host path:
 
 ```sh
-vmctl-viz --scenario scenario.yaml --backend http://HOST:8787 \
+vmctl-vis --scenario scenario.yaml --backend http://HOST:8787 \
   --scenario-backend-source /remote/path/vm.yaml
 ```
 
@@ -517,7 +517,7 @@ dependency in the UI or document model.
 ```sh
 cargo test --workspace --all-features -- --test-threads=1
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo check -p vmctl-viz-web --target wasm32-unknown-unknown
+cargo check -p vmctl-vis-web --target wasm32-unknown-unknown
 cargo build --workspace
 python3 scripts/check_scenario.py --xvfb /usr/bin/Xvfb
 ```

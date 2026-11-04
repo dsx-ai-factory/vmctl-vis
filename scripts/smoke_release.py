@@ -42,9 +42,9 @@ def smoke(archive):
         verify_legal_notices(package)
         windows = os.name == "nt"
         suffix = ".exe" if windows else ""
-        desktop = package / f"vmctl-viz{suffix}"
-        if (package / "vmctl-viz.app").exists():
-            desktop = package / "vmctl-viz.app/Contents/MacOS/vmctl-viz"
+        desktop = package / f"vmctl-vis{suffix}"
+        if (package / "vmctl-vis.app").exists():
+            desktop = package / "vmctl-vis.app/Contents/MacOS/vmctl-vis"
         result = subprocess.run([str(desktop), "--version"], cwd=root,
                                 check=True, capture_output=True, text=True, timeout=30)
         print(result.stdout.strip())
@@ -57,9 +57,9 @@ def smoke(archive):
         if windows:
             command = ["cmd.exe", "/d", "/c", str(package / "launch-web.cmd")]
         else:
-            extension = "command" if (package / "vmctl-viz.app").exists() else "sh"
+            extension = "command" if (package / "vmctl-vis.app").exists() else "sh"
             command = [str(package / f"launch-web.{extension}")]
-        command += ["--listen", "127.0.0.1:0", "--vm-bin", "vmctl-viz-ci-missing-vm"]
+        command += ["--listen", "127.0.0.1:0", "--vm-bin", "vmctl-vis-ci-missing-vm"]
         with tempfile.TemporaryFile(mode="w+") as log:
             child = subprocess.Popen(command, cwd=root, stdout=log, stderr=log)
             try:

@@ -5,7 +5,7 @@
 use super::workspace::Panel;
 use super::{App, Palette, ResourceKind, RichText, egui, live, manifest, resources};
 use std::sync::Arc;
-use vmctl_viz_core::Topology;
+use vmctl_vis_core::Topology;
 
 impl App {
     pub(super) fn sync_workspace(&mut self) {

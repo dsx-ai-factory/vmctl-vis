@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-use vmctl_viz_core::{Document, document_yaml, manifest, schema};
+use vmctl_vis_core::{Document, document_yaml, manifest, schema};
 
 #[test]
 fn upload_round_trips_config_and_relative_paths_without_a_filesystem() {

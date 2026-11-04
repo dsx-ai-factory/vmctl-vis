@@ -15,7 +15,7 @@ with (root / "invocations").open("a") as out:
     out.write(json.dumps(args) + "\n")
 source = (root / "manifest").read_text()
 state = (root / "state").read_text().strip()
-if len(args) == 4 and args[:3] == ["stack", "validate", "-f"] and (args[3] == source or (Path(args[3]).parent == root and Path(args[3]).name.startswith(".vmctl-viz-apply-"))):
+if len(args) == 4 and args[:3] == ["stack", "validate", "-f"] and (args[3] == source or (Path(args[3]).parent == root and Path(args[3]).name.startswith(".vmctl-vis-apply-"))):
     (root / "validation-started").touch()
     if (root / "validation-delay").exists():
         time.sleep(float((root / "validation-delay").read_text()))

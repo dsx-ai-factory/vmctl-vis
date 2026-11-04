@@ -118,9 +118,9 @@ profiling frontend and backend:
 
 ```sh
 NO_COLOR=true trunk build --release --features profile --dist artifacts/traffic-site
-cargo build --release -p vmctl-viz-server
+cargo build --release -p vmctl-vis-server
 umask 077
-target/release/vmctl-viz-server /path/to/stack.yaml \
+target/release/vmctl-vis-server /path/to/stack.yaml \
   --listen 127.0.0.1:8796 --dist artifacts/traffic-site \
   > artifacts/traffic-backend.log 2>&1
 ```
@@ -158,7 +158,7 @@ its saved summaries or recordings.
 Backend process CPU was sampled using `/proc` counters. Linux `perf` sampling
 was unavailable on this host (`perf_event_paranoid=4` and no passwordless sudo).
 The backend measurements therefore establish utilization, not function-level
-attribution. Native UI scopes were captured using `VMCTL_VIZ_TRACE` on the NVIDIA
+attribution. Native UI scopes were captured using `VMCTL_VIS_TRACE` on the NVIDIA
 Vulkan renderer. GPU completion and end-to-end input latency are not measured.
 The backend process averaged 11.7% of one CPU core with a one-second peak of
 23.0%; this excludes the separate capture workers.
@@ -228,7 +228,7 @@ those checks enabled. Evidence: `geometry-controls.log`,
 Reproduce the experiment without a window or VMs:
 
 ```sh
-cargo test --release -p vmctl-viz-vis profile_pulse_geometry -- --ignored --nocapture
+cargo test --release -p vmctl-vis-ui profile_pulse_geometry -- --ignored --nocapture
 ```
 
 ### Full application replay
@@ -379,7 +379,7 @@ just web-vulkan /path/to/vm.yaml
 The launcher reads the backend's printed Launcher URL and passes it to Chrome
 automatically. It starts Chrome with `--use-angle=vulkan` and
 `--enable-features=Vulkan,VulkanFromANGLE`, with a dedicated profile
-under `${XDG_CACHE_HOME:-$HOME/.cache}/vmctl-viz/chromium-vulkan`. It does not
+under `${XDG_CACHE_HOME:-$HOME/.cache}/vmctl-vis/chromium-vulkan`. It does not
 change the normal browser's settings or reuse its running process. Use
 `--browser chromium` to select another Chromium executable. Stack paths and
 backend flags are forwarded as with `just web`. Keep the terminal running;

@@ -7,16 +7,16 @@ use tracing_subscriber::{Layer, filter::filter_fn, prelude::*};
 fn spans_only(meta: &profiling::tracing::Metadata<'_>) -> bool {
     // Capture timings, not application/network logs or their payloads.
     meta.is_span()
-        && ["vmctl_viz", "eframe", "egui", "epaint"]
+        && ["vmctl_vis", "eframe", "egui", "epaint"]
             .iter()
             .any(|prefix| meta.target().starts_with(prefix))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native_capture() -> anyhow::Result<Option<tracing_chrome::FlushGuard>> {
-    let path = std::env::var_os("VMCTL_VIZ_TRACE");
+    let path = std::env::var_os("VMCTL_VIS_TRACE");
     #[cfg(feature = "profile-tracy")]
-    let tracy = std::env::var_os("VMCTL_VIZ_TRACY").is_some();
+    let tracy = std::env::var_os("VMCTL_VIS_TRACY").is_some();
     #[cfg(not(feature = "profile-tracy"))]
     let tracy = false;
     if path.is_none() && !tracy {
@@ -43,10 +43,10 @@ pub fn native_capture() -> anyhow::Result<Option<tracing_chrome::FlushGuard>> {
     if tracy {
         use tracing_tracy::client::Client;
         if let Some(client) = Client::running() {
-            client.set_thread_name("vmctl-viz main");
+            client.set_thread_name("vmctl-vis main");
         }
         // Optional bounded wait lets a collector attach before parsing/layout.
-        if let Some(ms) = std::env::var("VMCTL_VIZ_TRACY_WAIT_MS")
+        if let Some(ms) = std::env::var("VMCTL_VIS_TRACY_WAIT_MS")
             .ok()
             .and_then(|s| s.parse::<u64>().ok())
         {

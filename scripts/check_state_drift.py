@@ -8,7 +8,7 @@
 # ///
 """Check Up → edit → apply/restart → observation using the real backend and fake VMs.
 
-Build with cargo build -p vmctl-viz-server and just web-build. Canvas coordinates
+Build with cargo build -p vmctl-vis-server and just web-build. Canvas coordinates
 use a fixed 1500×960 viewport. No real infrastructure is changed.
 """
 import argparse
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-drift-") as directory:
     (fixture / "manifest").write_text(str(manifest))
     (fixture / "state").write_text("stopped")
     server = subprocess.Popen([
-        str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0",
+        str(ROOT / "target/debug/vmctl-vis-server"), "--listen", "127.0.0.1:0",
         "--vm-bin", str(vm), "--dist", str(ROOT / "dist"),
     ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:

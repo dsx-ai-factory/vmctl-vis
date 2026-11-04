@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-editor-") as directory:
     (fixture / "worker-state").write_text("running")
     with manifest.open("a") as out:
         out.write("  worker:\n    image: fixture/app:latest\n    nics:\n      - network: lan\n")
-    server = subprocess.Popen([str(ROOT / "target/debug/vmctl-viz-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(vm), "--dist", str(ROOT / "dist")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    server = subprocess.Popen([str(ROOT / "target/debug/vmctl-vis-server"), "--listen", "127.0.0.1:0", "--vm-bin", str(vm), "--dist", str(ROOT / "dist")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         line = server.stdout.readline().strip()
         assert line.startswith("Launcher: "), line

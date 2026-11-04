@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use serde::{Serialize, de::DeserializeOwned};
-use vmctl_viz_api::{Action, JobState, ManifestStatus, Resource, ResourceKind};
+use vmctl_vis_api::{Action, JobState, ManifestStatus, Resource, ResourceKind};
 
 fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(cases: &[(T, &str)]) {
     for (value, wire) in cases {

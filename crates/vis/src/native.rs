@@ -60,7 +60,7 @@ pub fn run(
     let isolated_storage = automated.then(tempfile::tempdir).transpose()?;
     let viewport = window_viewport(format!("vmctl -- {}", doc.name()), automation.as_ref());
     let mut wgpu_options = eframe::WgpuConfiguration::default();
-    if automated && std::env::var_os("VMCTL_VIZ_HEADLESS_CHILD").is_some() {
+    if automated && std::env::var_os("VMCTL_VIS_HEADLESS_CHILD").is_some() {
         wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
         wgpu_options.surface.desired_maximum_frame_latency = Some(2);
         // Discrete-GPU presentation into Xvfb can copy through a slow driver
@@ -91,11 +91,11 @@ pub fn run(
         ..Default::default()
     };
     eframe::run_native(
-        "vmctl-viz",
+        "vmctl-vis",
         options,
         Box::new(move |cc| {
             #[cfg(feature = "profile")]
-            if std::env::var_os("VMCTL_VIZ_TRACE").is_some()
+            if std::env::var_os("VMCTL_VIS_TRACE").is_some()
                 && let Some(state) = &cc.wgpu_render_state
             {
                 eprintln!("Profiling renderer: {:?}", state.adapter.get_info());

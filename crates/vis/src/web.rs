@@ -234,7 +234,7 @@ impl App {
     }
 
     pub(super) fn start_work(&mut self, _export: bool) {
-        let result = vmctl_viz_core::document_yaml(&self.doc.config).and_then(|yaml| {
+        let result = vmctl_vis_core::document_yaml(&self.doc.config).and_then(|yaml| {
             download(
                 &self.output,
                 yaml.as_bytes(),

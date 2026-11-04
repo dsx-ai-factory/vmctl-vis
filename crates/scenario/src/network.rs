@@ -7,7 +7,7 @@ use crate::config::NetworkExpect;
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use vmctl_viz_vis::automation::NetworkSnapshot;
+use vmctl_vis_ui::automation::NetworkSnapshot;
 
 pub(crate) struct Baseline {
     observed: u64,

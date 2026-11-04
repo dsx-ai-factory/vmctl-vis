@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All 
 SPDX-License-Identifier: MIT
 -->
 
-# vmctl-viz
+# vmctl-vis
 
 Extract the entire ZIP into a folder you want to keep. No Rust, Python, or Node.js
 installation is needed. Choose x64 for Intel/AMD computers, or arm64 for Apple
@@ -11,9 +11,9 @@ Silicon, Windows on ARM, and 64-bit ARM Linux computers.
 
 ## Desktop
 
-- **Windows:** double-click `vmctl-viz.exe`.
-- **macOS:** drag `vmctl-viz.app` to Applications, then open it.
-- **Linux:** run `./vmctl-viz` from the extracted folder.
+- **Windows:** double-click `vmctl-vis.exe`.
+- **macOS:** drag `vmctl-vis.app` to Applications, then open it.
+- **Linux:** run `./vmctl-vis` from the extracted folder.
 
 Open a stack through File → Open, or pass its path on the command line.
 Use `--demo` to open an example without vmctl installed.
@@ -55,7 +55,7 @@ that requires a token.
 ## Live VM controls
 
 Install vmctl separately and put its `vm` executable on `PATH`, or pass
-`--vm-bin /path/to/vm` when starting vmctl-viz or the browser launcher. The release
+`--vm-bin /path/to/vm` when starting vmctl-vis or the browser launcher. The release
 does not include vmctl, VM images, or a hypervisor. Host bridge traffic capture
 requires a Linux backend. Editing and diagram export work without vmctl.
 
@@ -63,6 +63,6 @@ requires a Linux backend. Editing and diagram export work without vmctl.
 
 Download `SHA256SUMS` from the same release. On Linux use `sha256sum` and on macOS
 use `shasum -a 256` on the ZIP, then compare with its entry in `SHA256SUMS`.
-On Windows use `Get-FileHash .\vmctl-viz-*.zip -Algorithm SHA256` in PowerShell.
+On Windows use `Get-FileHash .\vmctl-vis-*.zip -Algorithm SHA256` in PowerShell.
 
 Source and documentation: https://github.com/NVIDIA-dev/vmctl-vis

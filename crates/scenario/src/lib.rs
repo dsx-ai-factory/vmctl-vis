@@ -17,7 +17,7 @@ use config::{Action, Chapter, Config, NetworkColor, Pacing, Panel, Selector, Sli
 use playback::{Mode, Playback};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use vmctl_viz_vis::automation::{
+use vmctl_vis_ui::automation::{
     Controls, Driver, Panel as ToolPanel, TerminalId, TrafficColor, TrafficFilter,
 };
 

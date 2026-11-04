@@ -8,8 +8,8 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
-use vmctl_viz_api::{JobState, ManifestStatus, Resource, Stack};
-use vmctl_viz_core::{Node, NodeKind, ResourceId, ResourceKind, Topology};
+use vmctl_vis_api::{JobState, ManifestStatus, Resource, Stack};
+use vmctl_vis_core::{Node, NodeKind, ResourceId, ResourceKind, Topology};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Difference {
@@ -137,7 +137,7 @@ fn status(state: &crate::live::State, revision: &str) -> &'static str {
         "Applying…"
     } else if state.stack.as_ref().is_some_and(|s| {
         s.job.as_ref().is_some_and(|j| {
-            j.action == vmctl_viz_api::Action::Restart
+            j.action == vmctl_vis_api::Action::Restart
                 && matches!(j.state, JobState::Failed | JobState::Interrupted)
         })
     }) {
@@ -309,7 +309,7 @@ pub(super) fn augment_topology(
 mod tests {
     use super::*;
     use crate::live::map_resources;
-    use vmctl_viz_core::{Document, manifest, schema::from_yaml};
+    use vmctl_vis_core::{Document, manifest, schema::from_yaml};
 
     fn stack() -> Stack {
         serde_json::from_value(serde_json::json!({
@@ -397,7 +397,7 @@ mod tests {
             from_yaml("version: '0.6'\nname: lab\nvms:\n  app:\n    image: test\n    cpus: 2\nvolumes:\n  data:\n    size: 1GiB\n").unwrap(),
             "/host".into(),
         );
-        let revision = vmctl_viz_core::comparison::revision(&doc.config);
+        let revision = vmctl_vis_core::comparison::revision(&doc.config);
         let mut stack: Stack = serde_json::from_value(serde_json::json!({
             "id":"lab", "name":"lab", "path":"/host/vm.yaml", "discovered":false,
             "manifest_status":"not applied", "manifest_error":null,
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn indicator_tracks_the_whole_model_independently_of_export_and_runtime_properties() {
         let mut doc = doc();
-        let saved = vmctl_viz_core::comparison::revision(&doc.config);
+        let saved = vmctl_vis_core::comparison::revision(&doc.config);
         let mut stack = stack();
         stack.manifest_status = ManifestStatus::Current;
         stack.revision = Some(saved.clone());
@@ -476,22 +476,22 @@ mod tests {
         assert!(!has_changes(&state, &saved));
         let mut next = doc.config.clone();
         next.vms.get_mut("app").unwrap().image =
-            vmctl_viz_core::schema::VmImage::Tag("new-image".into());
+            vmctl_vis_core::schema::VmImage::Tag("new-image".into());
         doc.commit(next.clone());
         doc.mark_exported(next);
         assert!(!doc.dirty());
         assert_eq!(
-            status(&state, &vmctl_viz_core::comparison::revision(&doc.config)),
+            status(&state, &vmctl_vis_core::comparison::revision(&doc.config)),
             "Changes to apply"
         );
         assert!(has_changes(
             &state,
-            &vmctl_viz_core::comparison::revision(&doc.config)
+            &vmctl_vis_core::comparison::revision(&doc.config)
         ));
         doc.undo();
         assert!(!has_changes(
             &state,
-            &vmctl_viz_core::comparison::revision(&doc.config)
+            &vmctl_vis_core::comparison::revision(&doc.config)
         ));
         state.stack.as_mut().unwrap().manifest_status = ManifestStatus::Changed;
         assert_eq!(status(&state, &saved), "Changes to apply");
@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn runtime_resources_are_selectable_without_mutating_the_draft_or_inventing_edges() {
         let doc = doc();
-        let before = vmctl_viz_core::document_yaml(&doc.config).unwrap();
+        let before = vmctl_vis_core::document_yaml(&doc.config).unwrap();
         let resources = map_resources(&doc, &stack(), true);
         let desired = Arc::new(manifest::topology(&doc));
         let mut topology = Arc::clone(&desired);
@@ -521,7 +521,7 @@ mod tests {
         let mut graph = crate::graph::Graph::default();
         graph.select_resource(Some(&extra), &topology);
         assert_eq!(graph.selected_resource(&topology, None), Some(extra));
-        assert_eq!(vmctl_viz_core::document_yaml(&doc.config).unwrap(), before);
+        assert_eq!(vmctl_vis_core::document_yaml(&doc.config).unwrap(), before);
     }
 
     #[test]

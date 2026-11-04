@@ -393,8 +393,8 @@ Tor scrolling makes 18 resource serializations for 18 Properties passes, versus
 callback measurements below remain the interaction comparison.
 
 ```sh
-VMCTL_VIZ_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
-  cargo test --release -p vmctl-viz-vis --lib --features profile \
+VMCTL_VIS_PROFILE_STACK="$PWD/artifacts/scale-700-local/vm-700.yaml" \
+  cargo test --release -p vmctl-vis-ui --lib --features profile \
   profile_stack_drag_constraints -- --ignored --nocapture
 ```
 

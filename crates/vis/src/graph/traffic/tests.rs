@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::network::TrafficRate;
-use vmctl_viz_api::{NetworkEndpoint, NetworkFlow};
-use vmctl_viz_core::{Document, manifest};
+use vmctl_vis_api::{NetworkEndpoint, NetworkFlow};
+use vmctl_vis_core::{Document, manifest};
 
 fn topology() -> Topology {
     manifest::topology(
@@ -266,14 +266,14 @@ fn buses_animate_both_observed_endpoints_with_direction_vni_and_visibility() {
         );
     }
     graph.set_links_visible(
-        &ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "a"),
+        &ResourceId::new(vmctl_vis_core::ResourceKind::Vm, "a"),
         false,
     );
     let targets = graph.traffic_targets(&t, &scene);
     assert_eq!(targets.len(), 3);
     assert!(targets.keys().all(|key| key.from == "vm:b"));
     graph.set_links_visible(
-        &ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+        &ResourceId::new(vmctl_vis_core::ResourceKind::Network, "fabric"),
         false,
     );
     assert!(graph.traffic_targets(&t, &scene).is_empty());
@@ -361,7 +361,7 @@ fn bus_filter_preserves_capture_and_never_leaves_hidden_network_afterglows() {
     paint(&mut graph, &single, 8.);
     assert_eq!(paint(&mut graph, &single, 9.), 1);
     graph.set_links_visible(
-        &ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+        &ResourceId::new(vmctl_vis_core::ResourceKind::Network, "fabric"),
         false,
     );
     assert_eq!(paint(&mut graph, &single, 9.1), 0);
@@ -753,7 +753,7 @@ fn focus_and_visibility_respect_declared_links() {
         assert_eq!(targets.len(), 2);
         assert!(targets.values().all(|line| line.path.len() == 2));
         graph.set_links_visible(
-            &ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "a"),
+            &ResourceId::new(vmctl_vis_core::ResourceKind::Vm, "a"),
             false,
         );
         assert_eq!(
@@ -881,10 +881,10 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
             .select_resources(
                 &[
                     ResourceId::new(
-                        vmctl_viz_core::ResourceKind::Vm,
+                        vmctl_vis_core::ResourceKind::Vm,
                         member.trim_start_matches("vm:"),
                     ),
-                    ResourceId::new(vmctl_viz_core::ResourceKind::Network, "fabric"),
+                    ResourceId::new(vmctl_vis_core::ResourceKind::Network, "fabric"),
                 ],
                 super::super::OtherNodes::Dim,
                 false,
@@ -899,7 +899,7 @@ fn selection_only_paints_highlighted_traffic_including_during_afterglow() {
         graph
             .select_resources(
                 &[ResourceId::new(
-                    vmctl_viz_core::ResourceKind::Network,
+                    vmctl_vis_core::ResourceKind::Network,
                     "fabric",
                 )],
                 super::super::OtherNodes::Dim,

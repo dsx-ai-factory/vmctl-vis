@@ -6,7 +6,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use vmctl_viz_api::{ErrorCode, ErrorResponse};
+use vmctl_vis_api::{ErrorCode, ErrorResponse};
 
 /// Classify expected failures at their source, before adding anyhow context.
 #[derive(Debug)]
@@ -173,7 +173,7 @@ mod tests {
         let router = Router::new()
             .route(
                 "/",
-                post(|ApiJson(_): ApiJson<vmctl_viz_api::ActionRequest>| async { Json(true) }),
+                post(|ApiJson(_): ApiJson<vmctl_vis_api::ActionRequest>| async { Json(true) }),
             )
             .layer(DefaultBodyLimit::max(128));
         for (body, status, code) in [

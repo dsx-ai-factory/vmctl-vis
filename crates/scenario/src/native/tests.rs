@@ -65,7 +65,7 @@ fn live_scenario_opens_paused_and_resizable_without_recording() {
 
 #[test]
 fn focus_set_example_covers_both_modes_and_inversion_with_valid_resources() {
-    use vmctl_viz_vis::automation::OtherNodes;
+    use vmctl_vis_ui::automation::OtherNodes;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scenarios");
     let config = Config::parse(&fs::read_to_string(root.join("focus-set.yaml")).unwrap()).unwrap();
     let document = Document::load(&root.join(&config.source)).unwrap();

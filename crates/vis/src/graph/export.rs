@@ -11,7 +11,7 @@ use resvg::{tiny_skia, usvg};
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{io::Write, path::PathBuf};
-use vmctl_viz_core::{Topology, mermaid};
+use vmctl_vis_core::{Topology, mermaid};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -244,7 +244,7 @@ impl Graph {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use vmctl_viz_core::{Document, NodeKind, manifest, schema};
+    use vmctl_vis_core::{Document, NodeKind, manifest, schema};
 
     fn demo() -> Topology {
         manifest::topology(&crate::test_support::document())
@@ -255,7 +255,7 @@ mod tests {
         let original = demo();
         let mut changed = original.clone();
         for node in &mut changed.nodes {
-            node.fields = vec![vmctl_viz_core::Field::new("Managed NICs", "999")];
+            node.fields = vec![vmctl_vis_core::Field::new("Managed NICs", "999")];
         }
         for mode in [
             super::super::NetworkLayout::Compact,
@@ -265,8 +265,8 @@ mod tests {
                 let mut graph = Graph::default();
                 graph.set_network_layout(mode);
                 graph.set_visible(
-                    &vmctl_viz_core::ResourceId::new(
-                        vmctl_viz_core::ResourceKind::Network,
+                    &vmctl_vis_core::ResourceId::new(
+                        vmctl_vis_core::ResourceKind::Network,
                         "fabric",
                     ),
                     false,
@@ -331,7 +331,7 @@ mod tests {
             let png = graph.render(&t, Format::Png, options).unwrap();
             assert!(tiny_skia::Pixmap::decode_png(&png).is_ok());
             let resource =
-                vmctl_viz_core::ResourceId::new(vmctl_viz_core::ResourceKind::Network, "admin");
+                vmctl_vis_core::ResourceId::new(vmctl_vis_core::ResourceKind::Network, "admin");
             graph.set_links_visible(&resource, false);
             let hidden = graph.svg(&t, options).unwrap();
             assert!(paths(&hidden) < paths(&buses));
@@ -448,7 +448,7 @@ mod tests {
         let networks: Vec<_> = doc
             .resources()
             .into_iter()
-            .filter(|id| id.kind == vmctl_viz_core::ResourceKind::Network)
+            .filter(|id| id.kind == vmctl_vis_core::ResourceKind::Network)
             .collect();
         let mut graph = Graph {
             show_dependencies: true,
@@ -528,17 +528,17 @@ mod tests {
         };
         for (kind, name, node) in [
             (
-                vmctl_viz_core::ResourceKind::Vm,
+                vmctl_vis_core::ResourceKind::Vm,
                 "controller",
                 "vm:controller",
             ),
             (
-                vmctl_viz_core::ResourceKind::Network,
+                vmctl_vis_core::ResourceKind::Network,
                 "admin",
                 "network:admin",
             ),
         ] {
-            let resource = vmctl_viz_core::ResourceId::new(kind, name);
+            let resource = vmctl_vis_core::ResourceId::new(kind, name);
             graph.set_links_visible(&resource, false);
             let hidden = graph.svg(&t, Options::default()).unwrap();
             let xml = usvg::roxmltree::Document::parse(&hidden).unwrap();
@@ -578,7 +578,7 @@ mod tests {
         let resources = doc.resources();
         let networks: Vec<_> = resources
             .iter()
-            .filter(|id| id.kind == vmctl_viz_core::ResourceKind::Network)
+            .filter(|id| id.kind == vmctl_vis_core::ResourceKind::Network)
             .collect();
         for resource in &networks {
             graph.set_links_visible(resource, false);
@@ -628,7 +628,7 @@ mod tests {
         let t = demo();
         let mut graph = Graph::default();
         let resource =
-            vmctl_viz_core::ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "controller");
+            vmctl_vis_core::ResourceId::new(vmctl_vis_core::ResourceKind::Vm, "controller");
         let labels = |source: &str| {
             usvg::roxmltree::Document::parse(source)
                 .unwrap()

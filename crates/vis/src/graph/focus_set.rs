@@ -519,7 +519,7 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmctl_viz_core::{Document, ResourceKind, manifest};
+    use vmctl_vis_core::{Document, ResourceKind, manifest};
 
     fn topology() -> Topology {
         manifest::topology(
@@ -830,7 +830,7 @@ vms:
         graph.prepare_topology(&source);
         graph.hide_names("client".into());
         graph.prepare_focus_membership(&source);
-        let id = ResourceId::new(vmctl_viz_core::ResourceKind::Vm, "renamed");
+        let id = ResourceId::new(vmctl_vis_core::ResourceKind::Vm, "renamed");
         let node = Arc::make_mut(&mut source)
             .nodes
             .iter_mut()
@@ -959,7 +959,7 @@ vms:
                 node.name = format!("node-{index:04}");
                 node.id = format!("vm:{}", node.name);
                 node.resources = vec![ResourceId::new(
-                    vmctl_viz_core::ResourceKind::Vm,
+                    vmctl_vis_core::ResourceKind::Vm,
                     node.name.clone(),
                 )];
                 node

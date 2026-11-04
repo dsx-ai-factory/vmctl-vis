@@ -4,8 +4,8 @@
 //! Offline interaction audit; no backend, launcher, or provisioning actions.
 use super::*;
 use std::time::Instant;
-use vmctl_viz_api::{NetworkEndpoint, NetworkFlow};
-use vmctl_viz_core::{Document, ResourceKind, manifest};
+use vmctl_vis_api::{NetworkEndpoint, NetworkFlow};
+use vmctl_vis_core::{Document, ResourceKind, manifest};
 
 fn frame(
     ctx: &egui::Context,
@@ -87,8 +87,8 @@ fn rates(t: &Topology, limit: usize) -> Vec<crate::network::TrafficRate> {
 fn profile_stack_interactions() {
     #[cfg(feature = "profile")]
     let _capture = crate::performance::native_capture();
-    let path = std::env::var("VMCTL_VIZ_PROFILE_STACK").expect("VMCTL_VIZ_PROFILE_STACK");
-    let frames: usize = std::env::var("VMCTL_VIZ_PROFILE_FRAMES")
+    let path = std::env::var("VMCTL_VIS_PROFILE_STACK").expect("VMCTL_VIS_PROFILE_STACK");
+    let frames: usize = std::env::var("VMCTL_VIS_PROFILE_FRAMES")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(5)
@@ -223,7 +223,7 @@ fn profile_stack_interactions() {
 #[test]
 #[ignore]
 fn profile_stack_exports() {
-    let path = std::env::var("VMCTL_VIZ_PROFILE_STACK").expect("VMCTL_VIZ_PROFILE_STACK");
+    let path = std::env::var("VMCTL_VIS_PROFILE_STACK").expect("VMCTL_VIS_PROFILE_STACK");
     let document = Document::load(std::path::Path::new(&path)).unwrap();
     let t = Arc::new(manifest::topology(&document));
     let counts = t.nic_counts();
@@ -231,7 +231,7 @@ fn profile_stack_exports() {
     graph.prepare_topology(&t);
     graph.sync(&t, &counts);
     graph.scene(&t, &counts);
-    let directory = std::env::var("VMCTL_VIZ_PROFILE_EXPORT_DIR")
+    let directory = std::env::var("VMCTL_VIS_PROFILE_EXPORT_DIR")
         .ok()
         .map(std::path::PathBuf::from);
     if let Some(directory) = &directory {

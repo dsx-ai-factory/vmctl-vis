@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 [package]
-name = "vmctl-viz-server"
+name = "vmctl-vis-server"
 version.workspace = true
 license.workspace = true
 edition.workspace = true
@@ -21,8 +21,8 @@ tokio = { workspace = true, features = ["net", "sync", "io-util", "signal"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tower-http = { version = "0.7", features = ["cors", "fs"] }
 uuid = { version = "1", features = ["v4"] }
-vmctl-viz-core.workspace = true
-vmctl-viz-api.workspace = true
+vmctl-vis-core.workspace = true
+vmctl-vis-api.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]

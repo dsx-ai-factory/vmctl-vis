@@ -39,7 +39,7 @@ use std::{
     time::Duration,
 };
 use theme::Palette;
-use vmctl_viz_core::{
+use vmctl_vis_core::{
     Document, ResourceId, ResourceKind, Topology, manifest,
     schema::{self, StackConfig},
 };
@@ -161,7 +161,7 @@ impl App {
         }
     }
 
-    fn open_remote_manifest(&mut self, _id: String, manifest: vmctl_viz_api::Manifest) {
+    fn open_remote_manifest(&mut self, _id: String, manifest: vmctl_vis_api::Manifest) {
         let result = schema::from_yaml(&manifest.yaml).map(|config| {
             let path = PathBuf::from(&manifest.path);
             let mut doc = Document::new(

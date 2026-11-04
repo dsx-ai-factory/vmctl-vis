@@ -4,7 +4,7 @@
 use super::client::Reply;
 use eframe::egui;
 use std::sync::mpsc::Receiver;
-use vmctl_viz_api::{Manifest, Snapshot};
+use vmctl_vis_api::{Manifest, Snapshot};
 
 pub(super) struct Launcher {
     endpoint: String,
@@ -188,7 +188,7 @@ mod tests {
         net::TcpListener,
         time::Duration,
     };
-    use vmctl_viz_api::Action;
+    use vmctl_vis_api::Action;
 
     #[test]
     fn token_is_off_by_default_and_follows_explicit_connections() {

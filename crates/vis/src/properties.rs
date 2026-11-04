@@ -4,7 +4,7 @@
 //! Recursive typed forms, driven exclusively by the schema derived in core.
 use eframe::egui::{self, RichText, collapsing_header::CollapsingState};
 use serde_json::{Value, json};
-use vmctl_viz_core::{Document, ResourceKind};
+use vmctl_vis_core::{Document, ResourceKind};
 
 use crate::theme::{Palette, tint};
 
@@ -1090,7 +1090,7 @@ mod tests {
 
     #[test]
     fn reference_collections_preserve_default_and_empty_collection_behavior() {
-        let mut doc = Document::new(vmctl_viz_core::schema::from_yaml(
+        let mut doc = Document::new(vmctl_vis_core::schema::from_yaml(
             "version: '0.6'\nname: lab\nnetworks:\n  fabric: {}\nvms:\n  host:\n    image: vm\n"
         ).unwrap(), ".".into());
         assert_eq!(
@@ -1497,7 +1497,7 @@ mod tests {
             }
         }
 
-        let root = vmctl_viz_core::schema::json_schema();
+        let root = vmctl_vis_core::schema::json_schema();
         let doc = crate::test_support::document();
         for (kind, mut value, filter, title, body_label) in [
             (
@@ -1539,7 +1539,7 @@ mod tests {
             let normalize = |value: &Value| {
                 let mut stack = json!({});
                 stack[kind.collection()] = json!({"sample":value});
-                serde_json::from_value::<vmctl_viz_core::schema::StackConfig>(stack).unwrap()
+                serde_json::from_value::<vmctl_vis_core::schema::StackConfig>(stack).unwrap()
             };
             let expected = normalize(&value);
             let ctx = egui::Context::default();
@@ -1608,9 +1608,9 @@ mod tests {
 
     #[test]
     fn omitted_collections_remain_editable_without_inventing_nics_or_dirtying_document() {
-        let root = vmctl_viz_core::schema::json_schema();
+        let root = vmctl_vis_core::schema::json_schema();
         let doc = crate::test_support::document();
-        let vm = vmctl_viz_core::schema::VmConfig::default();
+        let vm = vmctl_vis_core::schema::VmConfig::default();
         let mut value = serde_json::to_value(&vm).unwrap();
         let ctx = egui::Context::default();
         let mut changed = false;
@@ -1632,23 +1632,23 @@ mod tests {
         }
         assert!(value.get("nics").is_none());
         assert_eq!(
-            serde_json::from_value::<vmctl_viz_core::schema::VmConfig>(value).unwrap(),
+            serde_json::from_value::<vmctl_vis_core::schema::VmConfig>(value).unwrap(),
             vm
         );
     }
     #[test]
     fn every_resource_seed_deserializes_through_its_strong_type() {
-        let root = vmctl_viz_core::schema::json_schema();
+        let root = vmctl_vis_core::schema::json_schema();
         for kind in ResourceKind::ALL {
             let value = seed(&root["$defs"][kind.schema_name()], &root);
             let mut stack = json!({});
             stack[kind.collection()] = json!({"sample":value});
-            serde_json::from_value::<vmctl_viz_core::schema::StackConfig>(stack).unwrap();
+            serde_json::from_value::<vmctl_vis_core::schema::StackConfig>(stack).unwrap();
         }
     }
     #[test]
     fn union_matching_distinguishes_wire_forms() {
-        let root = vmctl_viz_core::schema::json_schema();
+        let root = vmctl_vis_core::schema::json_schema();
         let schema = &root["$defs"]["EnvValue"];
         let v = variants(schema).unwrap();
         assert!(matches(&json!({"value":"test"}), &v[0], &root));

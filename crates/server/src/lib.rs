@@ -38,8 +38,8 @@ use tokio::{
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tower_http::{cors::CorsLayer, services::ServeDir};
-use vmctl_viz_api::*;
-use vmctl_viz_core::Document;
+use vmctl_vis_api::*;
+use vmctl_vis_core::Document;
 
 #[derive(Clone)]
 pub struct Config {
@@ -341,7 +341,7 @@ impl Service {
                 path: path.map(|p| p.display().to_string()),
                 discovered: deployments.contains_key(&name),
                 manifest_error,
-                revision: doc.map(|doc| vmctl_viz_core::comparison::revision(&doc.config)),
+                revision: doc.map(|doc| vmctl_vis_core::comparison::revision(&doc.config)),
                 manifest_status: deployments
                     .get(&name)
                     .map(|d| d.manifest_status)
@@ -573,7 +573,7 @@ impl Service {
             if let Some(revision) = revision {
                 let doc = document(Path::new(path.context("operation requires a manifest")?))?;
                 ensure!(
-                    vmctl_viz_core::comparison::revision(&doc.config) == revision,
+                    vmctl_vis_core::comparison::revision(&doc.config) == revision,
                     "Host file changed during apply; operation stopped. Inspect live state before retrying."
                 );
             }
@@ -786,7 +786,7 @@ async fn manifest(
     document(Path::new(&path))?;
     Ok(Json(Manifest {
         yaml: String::from_utf8(
-            vmctl_viz_core::document::read_manifest(Path::new(&path))
+            vmctl_vis_core::document::read_manifest(Path::new(&path))
                 .map_err(ApiError::manifest)?,
         )
         .map_err(ApiError::invalid)?,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
-use vmctl_viz_core::{Document, ResourceKind, manifest, schema};
+use vmctl_vis_core::{Document, ResourceKind, manifest, schema};
 
 #[test]
 fn name_regex_removes_matches_and_orphans_and_reflows_both_layouts() {

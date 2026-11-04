@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "3943800f027426da81742ded6ed97437b8a2b2d398ef1d87029388616bb19b81",
+  "cargo_lock_sha256": "4c73cf1a185fa01f1539a4133863492092314359b6f6579f9f6c285315115288",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -819,31 +819,31 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -1291,7 +1291,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -3326,13 +3326,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -3816,7 +3816,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-web@0.1.0",
+          "from": "vmctl-vis-web@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -4971,13 +4971,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -5067,7 +5067,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -5238,7 +5238,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -5345,7 +5345,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -9472,7 +9472,7 @@
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"), target_feature = \"atomics\"))"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -10285,7 +10285,7 @@
           "target": "cfg(unix)"
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(unix)"
@@ -12137,13 +12137,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_os = \"linux\")"
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(unix)"
@@ -12248,7 +12248,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -15428,7 +15428,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
@@ -15736,7 +15736,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -16170,13 +16170,13 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -17195,7 +17195,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -17460,13 +17460,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -18459,7 +18459,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -18870,31 +18870,31 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-api@0.1.0",
+          "from": "vmctl-vis-api@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -19172,37 +19172,37 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-api@0.1.0",
+          "from": "vmctl-vis-api@0.1.0",
           "workspace": true,
           "kind": "dev",
           "target": null
         },
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -19343,13 +19343,13 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -19442,7 +19442,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -21157,31 +21157,31 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
         },
         {
-          "from": "vmctl-viz-scenario@0.1.0",
+          "from": "vmctl-vis-scenario@0.1.0",
           "workspace": true,
           "kind": "dev",
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
@@ -21831,25 +21831,25 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-cli@0.1.0",
+          "from": "vmctl-vis-cli@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-core@0.1.0",
+          "from": "vmctl-vis-core@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
@@ -21962,7 +21962,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -22158,7 +22158,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "dev",
           "target": null
@@ -22210,7 +22210,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -22527,7 +22527,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
@@ -22716,7 +22716,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -22780,7 +22780,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(not(target_arch = \"wasm32\"))"
@@ -22830,7 +22830,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -23972,7 +23972,7 @@
           "target": null
         },
         {
-          "from": "vmctl-viz-server@0.1.0",
+          "from": "vmctl-vis-server@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -24230,7 +24230,7 @@
       ],
       "dependency_edges": [
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": null
@@ -24537,13 +24537,13 @@
           "target": "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\")))"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "vmctl-viz-web@0.1.0",
+          "from": "vmctl-vis-web@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -24635,13 +24635,13 @@
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "vmctl-viz-web@0.1.0",
+          "from": "vmctl-vis-web@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
@@ -25624,13 +25624,13 @@
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "vmctl-viz-vis@0.1.0",
+          "from": "vmctl-vis-ui@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"
         },
         {
-          "from": "vmctl-viz-web@0.1.0",
+          "from": "vmctl-vis-web@0.1.0",
           "workspace": true,
           "kind": "normal",
           "target": "cfg(target_arch = \"wasm32\")"

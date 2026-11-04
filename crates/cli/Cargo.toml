@@ -29,4 +29,4 @@ vmctl-viz-scenario = { path = "../scenario" }
 vmctl-viz-server = { path = "../server" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-nix = { version = "0.28", features = ["signal", "process"] }
+nix = { version = "0.31", features = ["signal", "process"] }

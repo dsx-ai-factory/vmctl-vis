@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 90b5af0b58e3f2acf28e8ee0ee8f3dce3f587e7f6efada89ba1fdbd3bf7be41c
+Cargo.lock SHA-256: f73ccbcef6f40d0c6be4ec1d4bb950243f91ece44ff978cfb130a9da9d4b3fcd
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.
@@ -1489,6 +1489,12 @@ Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70
   https://docs.rs/crate/nix/0.28.0/source/LICENSE
+
+nix 0.31.3
+Declared license: MIT
+Status: texts-collected-review-pending
+  LICENSE — SHA-256 66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70
+  https://docs.rs/crate/nix/0.31.3/source/LICENSE
 
 nohash-hasher 0.2.0
 Declared license: Apache-2.0 OR MIT
@@ -11398,6 +11404,7 @@ DEALINGS IN THE SOFTWARE.
 ==============================================================================
 License/notice text SHA-256: 66e3ee1fa7f909ad3c612d556f2a0cdabcd809ad6e66f3b0605015ac64841b70
 nix@0.28.0: LICENSE
+nix@0.31.3: LICENSE
 
 The MIT License (MIT)
 

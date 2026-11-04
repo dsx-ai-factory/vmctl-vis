@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 7dc50a6cde4c8c30633feea78e3d71316c66f9e5837e029106a90ab66d5d6b78
+Cargo.lock SHA-256: 90b5af0b58e3f2acf28e8ee0ee8f3dce3f587e7f6efada89ba1fdbd3bf7be41c
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.
@@ -2676,11 +2676,11 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 4249c8e6c5ebb85f97c77e6457c6fafc1066406eb8f1ef61e796fbdc5ff18482
   https://docs.rs/crate/tower/0.5.3/source/LICENSE
 
-tower-http 0.6.11
+tower-http 0.7.1
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 5049cf464977eff4b4fcfa7988d84e74116956a3eb9d5f1d451b3f828f945233
-  https://docs.rs/crate/tower-http/0.6.11/source/LICENSE
+  https://docs.rs/crate/tower-http/0.7.1/source/LICENSE
 
 tower-layer 0.3.3
 Declared license: MIT
@@ -9765,7 +9765,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 5049cf464977eff4b4fcfa7988d84e74116956a3eb9d5f1d451b3f828f945233
-tower-http@0.6.11: LICENSE
+tower-http@0.7.1: LICENSE
 
 Copyright (c) 2019-2021 Tower Contributors
 

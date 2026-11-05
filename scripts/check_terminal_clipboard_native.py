@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 # /// script
-# requires-python = ">=3.10"
-# dependencies = ["python-xlib>=0.33", "pillow>=10"]
+# requires-python = ">=3.11"
+# dependencies = ["python-xlib>=0.33", "pillow>=13,<14"]
 # ///
 """Check the desktop's system clipboard and real PTY input on an isolated X11 display.
 

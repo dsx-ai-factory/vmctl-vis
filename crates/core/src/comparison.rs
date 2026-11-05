@@ -11,10 +11,12 @@ use std::collections::BTreeMap;
 /// inventory responses. Formatting and YAML key order are immaterial.
 pub fn revision(config: &crate::schema::StackConfig) -> String {
     profiling::scope!("document.revision");
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(config).expect("stack config serializes"))
-    )
+    let digest = Sha256::digest(serde_json::to_vec(config).expect("stack config serializes"));
+    digest
+        .iter()
+        .flat_map(|byte| [byte >> 4, byte & 0x0f])
+        .map(|nibble| char::from(b"0123456789abcdef"[usize::from(nibble)]))
+        .collect()
 }
 
 pub fn properties(doc: &Document, id: &ResourceId) -> BTreeMap<String, String> {
@@ -44,4 +46,19 @@ pub fn properties(doc: &Document, id: &ResourceId) -> BTreeMap<String, String> {
         _ => {}
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revision_preserves_sha256_wire_format() {
+        // SHA-256 of {"version":"0.6","name":"untitled"}. Keep the revision
+        // protocol stable across digest crate upgrades, including zero padding.
+        assert_eq!(
+            revision(&crate::schema::StackConfig::default()),
+            "b5f4b9583ba99b998f9af6e1b30fe1a7d0ef9a9e0f5a511812e82176bc7ef76e"
+        );
+    }
 }

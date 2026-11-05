@@ -4,7 +4,7 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2"]
+# dependencies = ["playwright>=1.64.1,<2"]
 # ///
 """Exercise real browser clipboard events and PTY input, without touching real VMs.
 

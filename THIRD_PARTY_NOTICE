@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 4c73cf1a185fa01f1539a4133863492092314359b6f6579f9f6c285315115288
+Cargo.lock SHA-256: 110b9a00eef729a856d230ebd9e42abcdf110b92909521787595c32c25f59ba4
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.
@@ -122,13 +122,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
   https://docs.rs/crate/anyhow/1.0.104/source/LICENSE-MIT
 
-arboard 3.6.1
+arboard 3.7.0
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE.txt — SHA-256 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
-  https://docs.rs/crate/arboard/3.6.1/source/LICENSE-APACHE.txt
+  https://docs.rs/crate/arboard/3.7.0/source/LICENSE-APACHE.txt
   LICENSE-MIT.txt — SHA-256 f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0
-  https://docs.rs/crate/arboard/3.6.1/source/LICENSE-MIT.txt
+  https://docs.rs/crate/arboard/3.7.0/source/LICENSE-MIT.txt
 
 arrayref 0.3.9
 Declared license: BSD-2-Clause
@@ -230,13 +230,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb
   https://docs.rs/crate/bitflags/2.13.2/source/LICENSE-MIT
 
-block-buffer 0.10.4
+block-buffer 0.12.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-  https://docs.rs/crate/block-buffer/0.10.4/source/LICENSE-APACHE
-  LICENSE-MIT — SHA-256 d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef
-  https://docs.rs/crate/block-buffer/0.10.4/source/LICENSE-MIT
+  https://docs.rs/crate/block-buffer/0.12.1/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01
+  https://docs.rs/crate/block-buffer/0.12.1/source/LICENSE-MIT
 
 block2 0.5.1
 Declared license: MIT
@@ -314,13 +314,13 @@ Status: texts-collected-review-pending
   LICENSE.txt — SHA-256 e7ed841a425ba764fd8599031dcf67c5b3d8de2d638779eb3e740a21d3d6eb1c
   https://docs.rs/crate/calloop-wayland-source/0.4.1/source/LICENSE.txt
 
-cc 1.8.0
+cc 1.11.0
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/cc/1.8.0/source/LICENSE-APACHE
+  https://docs.rs/crate/cc/1.11.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/cc/1.8.0/source/LICENSE-MIT
+  https://docs.rs/crate/cc/1.11.0/source/LICENSE-MIT
 
 cfg-if 1.0.5
 Declared license: MIT OR Apache-2.0
@@ -412,11 +412,11 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6
   https://docs.rs/crate/colorchoice/1.0.5/source/LICENSE-MIT
 
-combine 4.6.8
+combine 4.6.9
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 9bbc1b3dc4674a9ebb12c2a62f54fe3c08672539717f8d05828f684b6cc419a3
-  https://docs.rs/crate/combine/4.6.8/source/LICENSE
+  https://docs.rs/crate/combine/4.6.9/source/LICENSE
 
 concurrent-queue 2.5.0
 Declared license: Apache-2.0 OR MIT
@@ -433,6 +433,14 @@ Status: texts-collected-review-pending
   https://docs.rs/crate/console_error_panic_hook/0.1.7/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 77674336af8ded214dc3ae07da631c7dd35cc8205f39298474ba98a889e57272
   https://docs.rs/crate/console_error_panic_hook/0.1.7/source/LICENSE-MIT
+
+const-oid 0.10.2
+Declared license: Apache-2.0 OR MIT
+Status: texts-collected-review-pending
+  LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
+  https://docs.rs/crate/const-oid/0.10.2/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa
+  https://docs.rs/crate/const-oid/0.10.2/source/LICENSE-MIT
 
 core-foundation 0.9.4
 Declared license: MIT OR Apache-2.0
@@ -468,21 +476,21 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 62065228e42caebca7e7d7db1204cbb867033de5982ca4009928915e4095f3a3
   https://docs.rs/crate/core-graphics-types/0.1.3/source/LICENSE-MIT
 
-cpufeatures 0.2.17
+cpufeatures 0.3.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-  https://docs.rs/crate/cpufeatures/0.2.17/source/LICENSE-APACHE
-  LICENSE-MIT — SHA-256 ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985
-  https://docs.rs/crate/cpufeatures/0.2.17/source/LICENSE-MIT
+  https://docs.rs/crate/cpufeatures/0.3.1/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa
+  https://docs.rs/crate/cpufeatures/0.3.1/source/LICENSE-MIT
 
-crc32fast 1.5.2
+crc32fast 1.5.4
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08
-  https://docs.rs/crate/crc32fast/1.5.2/source/LICENSE-APACHE
+  https://docs.rs/crate/crc32fast/1.5.4/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 61d383b05b87d78f94d2937e2580cce47226d17823c0430fbcad09596537efcf
-  https://docs.rs/crate/crc32fast/1.5.2/source/LICENSE-MIT
+  https://docs.rs/crate/crc32fast/1.5.4/source/LICENSE-MIT
 
 crossbeam-utils 0.8.23
 Declared license: MIT OR Apache-2.0
@@ -498,13 +506,13 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 3eab77734a181b2a2e8418af9004f960f715f04aac4d76a26cf774f63a7b13d1
   https://docs.rs/crate/crunchy/0.2.4/source/LICENSE
 
-crypto-common 0.1.7
+crypto-common 0.2.2
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-  https://docs.rs/crate/crypto-common/0.1.7/source/LICENSE-APACHE
-  LICENSE-MIT — SHA-256 3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897
-  https://docs.rs/crate/crypto-common/0.1.7/source/LICENSE-MIT
+  https://docs.rs/crate/crypto-common/0.2.2/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 d2e7ec5355c96eeade56b09187ceb48a6a30299da3ce7531a66d3d11405ab963
+  https://docs.rs/crate/crypto-common/0.2.2/source/LICENSE-MIT
 
 cursor-icon 1.2.0
 Declared license: MIT OR Apache-2.0 OR Zlib
@@ -524,13 +532,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 b38f11f6096706e6de553dabe2a7ed142d59b6fa8c97e290c67496154745cdd5
   https://docs.rs/crate/data-url/0.3.2/source/LICENSE-MIT
 
-digest 0.10.7
+digest 0.11.3
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-  https://docs.rs/crate/digest/0.10.7/source/LICENSE-APACHE
-  LICENSE-MIT — SHA-256 9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba
-  https://docs.rs/crate/digest/0.10.7/source/LICENSE-MIT
+  https://docs.rs/crate/digest/0.11.3/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 af59cea35d7f5e2777a713b8d155d65efa2c339eb43f3c14e868c6ac8506edad
+  https://docs.rs/crate/digest/0.11.3/source/LICENSE-MIT
 
 dispatch 0.2.0
 Declared license: MIT
@@ -642,13 +650,13 @@ Status: texts-collected-review-pending
   compliance/license-supplements/emilk--egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT — SHA-256 95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c
   https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
 
-ehttp 0.7.1
+ehttp 0.7.3
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
-  compliance/license-supplements/emilk--ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-APACHE — SHA-256 8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90
-  https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-APACHE
-  compliance/license-supplements/emilk--ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-MIT — SHA-256 95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c
-  https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-MIT
+  compliance/license-supplements/emilk--ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-APACHE — SHA-256 8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90
+  https://raw.githubusercontent.com/emilk/ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-APACHE
+  compliance/license-supplements/emilk--ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-MIT — SHA-256 95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c
+  https://raw.githubusercontent.com/emilk/ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-MIT
 
 either 1.19.0
 Declared license: MIT OR Apache-2.0
@@ -766,13 +774,13 @@ Status: texts-collected-review-pending
   LICENSE.md — SHA-256 191c46fcf52061382b1c51a70311eb9081381cc158e5899f3739473a9432185b
   https://docs.rs/crate/filedescriptor/0.8.3/source/LICENSE.md
 
-find-msvc-tools 0.1.14
+find-msvc-tools 0.1.15
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/find-msvc-tools/0.1.14/source/LICENSE-APACHE
+  https://docs.rs/crate/find-msvc-tools/0.1.15/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/find-msvc-tools/0.1.14/source/LICENSE-MIT
+  https://docs.rs/crate/find-msvc-tools/0.1.15/source/LICENSE-MIT
 
 flate2 1.1.10
 Declared license: MIT OR Apache-2.0
@@ -794,13 +802,13 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744
   https://docs.rs/crate/foldhash/0.2.0/source/LICENSE
 
-font-types 0.12.6
+font-types 0.12.7
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0
-  https://docs.rs/crate/font-types/0.12.6/source/LICENSE-APACHE
+  https://docs.rs/crate/font-types/0.12.7/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427
-  https://docs.rs/crate/font-types/0.12.6/source/LICENSE-MIT
+  https://docs.rs/crate/font-types/0.12.7/source/LICENSE-MIT
 
 fontdb 0.24.0
 Declared license: MIT
@@ -842,12 +850,6 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 20c7855c364d57ea4c97889a5e8d98470a9952dade37bd9248b9a54431670e5e
   https://docs.rs/crate/form_urlencoded/1.2.2/source/LICENSE-MIT
 
-fsevent-sys 4.1.0
-Declared license: MIT
-Status: texts-collected-review-pending
-  LICENSE — SHA-256 c4d64f0ce17c85d4a14e22d224fbbd76dbb1e03eb38f0d3c209fb38bdc8dc646
-  https://docs.rs/crate/fsevent-sys/4.1.0/source/LICENSE
-
 futures-core 0.3.34
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
@@ -888,19 +890,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 6652c868f35dfe5e8ef636810a4e576b9d663f3a17fb0f5613ad73583e1b88fd
   https://docs.rs/crate/futures-util/0.3.34/source/LICENSE-MIT
 
-generator 0.8.11
+generator 0.8.12
 Declared license: MIT/Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 7ecb6108c3b8570339bb27e0f3affbe19300263a0e7a7e8c5f59a028a6eb70b3
-  https://docs.rs/crate/generator/0.8.11/source/LICENSE-APACHE
+  https://docs.rs/crate/generator/0.8.12/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 d0efb39501d05934b5d141573627ab9ead815287bb49acb37855642cf6a7205b
-  https://docs.rs/crate/generator/0.8.11/source/LICENSE-MIT
-
-generic-array 0.14.7
-Declared license: MIT
-Status: texts-collected-review-pending
-  LICENSE — SHA-256 c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583
-  https://docs.rs/crate/generic-array/0.14.7/source/LICENSE
+  https://docs.rs/crate/generator/0.8.12/source/LICENSE-MIT
 
 gethostname 1.1.0
 Declared license: Apache-2.0
@@ -1090,6 +1086,14 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 934887691e05d69d7c86ad3f2c360980fa30c15b035e351f3c9865e99da4debc
   https://docs.rs/crate/httpdate/1.0.3/source/LICENSE-MIT
 
+hybrid-array 0.4.15
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
+  https://docs.rs/crate/hybrid-array/0.4.15/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 70c9d40f1f9545c3f133b8a67206e89da850f6468eed072281bb3701514114a9
+  https://docs.rs/crate/hybrid-array/0.4.15/source/LICENSE-MIT
+
 hyper 1.12.0
 Declared license: MIT
 Status: texts-collected-review-pending
@@ -1124,17 +1128,17 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 ecc269ef87fd38a1d98e30bfac9ba964a9dbd9315c3770fed98d4d7cb5882055
   https://docs.rs/crate/indexmap/2.14.2/source/LICENSE-MIT
 
-inotify 0.11.1
+inotify 0.11.5
 Declared license: ISC
 Status: texts-collected-review-pending
   LICENSE — SHA-256 7f78b31de4e7a3e2ac8de40e2b409eda313f03637aa62b8416fbde9bdc5ce4c9
-  https://docs.rs/crate/inotify/0.11.1/source/LICENSE
+  https://docs.rs/crate/inotify/0.11.5/source/LICENSE
 
-inotify-sys 0.1.5
+inotify-sys 0.1.8
 Declared license: ISC
 Status: texts-collected-review-pending
   LICENSE — SHA-256 f68878c9ca61b25d4b2c470de571cb85ce97804a62bb153607f7e0e0d2684c8a
-  https://docs.rs/crate/inotify-sys/0.1.5/source/LICENSE
+  https://docs.rs/crate/inotify-sys/0.1.8/source/LICENSE
 
 is_terminal_polyfill 1.70.2
 Declared license: MIT OR Apache-2.0
@@ -1208,13 +1212,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
   https://docs.rs/crate/jobserver/0.1.35/source/LICENSE-MIT
 
-js-sys 0.3.106
+js-sys 0.3.107
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/js-sys/0.3.106/source/LICENSE-APACHE
+  https://docs.rs/crate/js-sys/0.3.107/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/js-sys/0.3.106/source/LICENSE-MIT
+  https://docs.rs/crate/js-sys/0.3.107/source/LICENSE-MIT
 
 khronos-egl 6.0.0
 Declared license: MIT/Apache-2.0
@@ -1258,13 +1262,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
   https://docs.rs/crate/lazy_static/1.5.1/source/LICENSE-MIT
 
-libc 0.2.190
+libc 0.2.191
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
-  https://docs.rs/crate/libc/0.2.190/source/LICENSE-APACHE
+  https://docs.rs/crate/libc/0.2.191/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e
-  https://docs.rs/crate/libc/0.2.190/source/LICENSE-MIT
+  https://docs.rs/crate/libc/0.2.191/source/LICENSE-MIT
 
 libloading 0.8.9
 Declared license: ISC
@@ -1334,13 +1338,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5
   https://docs.rs/crate/lock_api/0.4.14/source/LICENSE-MIT
 
-log 0.4.34
+log 0.4.35
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/log/0.4.34/source/LICENSE-APACHE
+  https://docs.rs/crate/log/0.4.35/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb
-  https://docs.rs/crate/log/0.4.34/source/LICENSE-MIT
+  https://docs.rs/crate/log/0.4.35/source/LICENSE-MIT
 
 loom 0.7.2
 Declared license: MIT
@@ -1370,21 +1374,21 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f
   https://docs.rs/crate/memchr/2.8.3/source/LICENSE-MIT
 
-memmap2 0.9.11
+memmap2 0.9.12
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 04ea4849dba9dcae07113850c6f1b1a69052c625210639914eee352023f750ad
-  https://docs.rs/crate/memmap2/0.9.11/source/LICENSE-APACHE
+  https://docs.rs/crate/memmap2/0.9.12/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 0d25d03b5ab49576178ad0cae7a2648d12c17ad0452fe49c07e55e4b59aa5257
-  https://docs.rs/crate/memmap2/0.9.11/source/LICENSE-MIT
+  https://docs.rs/crate/memmap2/0.9.12/source/LICENSE-MIT
 
-mime 0.3.17
+mime 0.3.18
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/mime/0.3.17/source/LICENSE-APACHE
+  https://docs.rs/crate/mime/0.3.18/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 df9cfd06d8a44d9a671eadd39ffd97f166481da015a30f45dfd27886209c5922
-  https://docs.rs/crate/mime/0.3.17/source/LICENSE-MIT
+  https://docs.rs/crate/mime/0.3.18/source/LICENSE-MIT
 
 mime_guess 2.0.5
 Declared license: MIT
@@ -1490,19 +1494,19 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 ec353d4fecf7963b4c054384557e5dbc3c7a717997eb4a3815b315721a6aa75a
   https://docs.rs/crate/nohash-hasher/0.2.0/source/LICENSE-MIT
 
-notify 8.2.0
+notify 8.2.1
 Declared license: CC0-1.0
 Status: texts-collected-review-pending
   LICENSE-CC0 — SHA-256 e0456cbab4f7b5e7203e678faff37eadbdfef02e822db3b7a52a1dd9d3dc514a
-  https://docs.rs/crate/notify/8.2.0/source/LICENSE-CC0
+  https://docs.rs/crate/notify/8.2.1/source/LICENSE-CC0
 
-notify-types 2.1.0
+notify-types 2.2.0
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 b5b413d7421d728c14f33d78198d6e255a0018beef717d78c4c3f6188be3dfb4
-  https://docs.rs/crate/notify-types/2.1.0/source/LICENSE-APACHE
+  https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 b63e167d61ced1d872a588c5ac764b0dda477d62209dc4f6b6bfea5517d0a24c
-  https://docs.rs/crate/notify-types/2.1.0/source/LICENSE-MIT
+  https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-MIT
 
 nu-ansi-term 0.50.3
 Declared license: MIT
@@ -1609,6 +1613,12 @@ Declared license: MIT
 Status: texts-collected-review-pending
   compliance/license-supplements/madsmtm--objc2/e282618be4c3a3b9542957e0c8540e9588472ce8/LICENSE.txt — SHA-256 e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5
   https://raw.githubusercontent.com/madsmtm/objc2/e282618be4c3a3b9542957e0c8540e9588472ce8/LICENSE.txt
+
+objc2-core-services 0.3.2
+Declared license: Zlib OR Apache-2.0 OR MIT
+Status: texts-collected-review-pending
+  compliance/license-supplements/madsmtm--objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md — SHA-256 7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54
+  https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 
 objc2-encode 4.1.0
 Declared license: MIT
@@ -1718,11 +1728,11 @@ Status: texts-collected-review-pending
   res/unifont-license.txt — SHA-256 95d93c1634f6982250d51940ff5c81b93a657c295b5c24dfa4214a13c6100495
   https://docs.rs/crate/orbclient/0.3.55/source/res/unifont-license.txt
 
-ordered-float 5.5.0
+ordered-float 5.5.1
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4
-  https://docs.rs/crate/ordered-float/5.5.0/source/LICENSE-MIT
+  https://docs.rs/crate/ordered-float/5.5.1/source/LICENSE-MIT
 
 parking_lot 0.12.5
 Declared license: MIT OR Apache-2.0
@@ -2000,11 +2010,11 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 efcfee7981ff72431fffb06925cad00a23dce079ed4354f61030ad5abdb78829
   https://docs.rs/crate/redox_syscall/0.5.18/source/LICENSE
 
-redox_syscall 0.9.4
+redox_syscall 0.9.5
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 efcfee7981ff72431fffb06925cad00a23dce079ed4354f61030ad5abdb78829
-  https://docs.rs/crate/redox_syscall/0.9.4/source/LICENSE
+  https://docs.rs/crate/redox_syscall/0.9.5/source/LICENSE
 
 ref-cast 1.0.27
 Declared license: MIT OR Apache-2.0
@@ -2086,21 +2096,21 @@ Status: texts-collected-review-pending
   third_party/fiat/LICENSE — SHA-256 9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f
   https://docs.rs/crate/ring/0.17.14/source/third_party/fiat/LICENSE
 
-ron 0.12.2
+ron 0.12.3
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/ron/0.12.2/source/LICENSE-APACHE
+  https://docs.rs/crate/ron/0.12.3/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 fa0598d520497731445a5bc89a2b3d47896d95568bd2be255b7bc43d771b9994
-  https://docs.rs/crate/ron/0.12.2/source/LICENSE-MIT
+  https://docs.rs/crate/ron/0.12.3/source/LICENSE-MIT
 
-roxmltree 0.21.1
+roxmltree 0.21.2
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/roxmltree/0.21.1/source/LICENSE-APACHE
+  https://docs.rs/crate/roxmltree/0.21.2/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899
-  https://docs.rs/crate/roxmltree/0.21.1/source/LICENSE-MIT
+  https://docs.rs/crate/roxmltree/0.21.2/source/LICENSE-MIT
 
 rustc-hash 1.1.0
 Declared license: Apache-2.0/MIT
@@ -2138,17 +2148,17 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
   https://docs.rs/crate/rustix/0.38.44/source/LICENSE-MIT
 
-rustix 1.1.5
+rustix 1.1.6
 Declared license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 Status: texts-collected-review-pending
   COPYRIGHT — SHA-256 377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9
-  https://docs.rs/crate/rustix/1.1.5/source/COPYRIGHT
+  https://docs.rs/crate/rustix/1.1.6/source/COPYRIGHT
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/rustix/1.1.5/source/LICENSE-APACHE
+  https://docs.rs/crate/rustix/1.1.6/source/LICENSE-APACHE
   LICENSE-Apache-2.0_WITH_LLVM-exception — SHA-256 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5
-  https://docs.rs/crate/rustix/1.1.5/source/LICENSE-Apache-2.0_WITH_LLVM-exception
+  https://docs.rs/crate/rustix/1.1.6/source/LICENSE-Apache-2.0_WITH_LLVM-exception
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
-  https://docs.rs/crate/rustix/1.1.5/source/LICENSE-MIT
+  https://docs.rs/crate/rustix/1.1.6/source/LICENSE-MIT
 
 rustls 0.23.46
 Declared license: Apache-2.0 OR ISC OR MIT
@@ -2304,21 +2314,21 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 4cb6f99bc6158a9feba329a21ac24020c3b2cc6b6597645023adb8ae1371bd74
   https://docs.rs/crate/serde_yaml_ng/0.10.0/source/LICENSE
 
-serial2 0.2.38
+serial2 0.2.39
 Declared license: BSD-2-Clause OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 da4d60bfcfd15870aa69e0d0891796d7075a860c54e7b38ec5ccd353c66049ed
-  https://docs.rs/crate/serial2/0.2.38/source/LICENSE-APACHE
+  https://docs.rs/crate/serial2/0.2.39/source/LICENSE-APACHE
   LICENSE-BSD — SHA-256 8db3a8bca21e298fa56df51250b723d4253755966a5c7a92f8027cdd3aaf5972
-  https://docs.rs/crate/serial2/0.2.38/source/LICENSE-BSD
+  https://docs.rs/crate/serial2/0.2.39/source/LICENSE-BSD
 
-sha2 0.10.9
+sha2 0.11.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-  https://docs.rs/crate/sha2/0.10.9/source/LICENSE-APACHE
-  LICENSE-MIT — SHA-256 b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1
-  https://docs.rs/crate/sha2/0.10.9/source/LICENSE-MIT
+  https://docs.rs/crate/sha2/0.11.1/source/LICENSE-APACHE
+  LICENSE-MIT — SHA-256 831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25
+  https://docs.rs/crate/sha2/0.11.1/source/LICENSE-MIT
 
 sharded-slab 0.1.7
 Declared license: MIT
@@ -2420,13 +2430,13 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 6cec81441b2ab2b5090954c1fb5d0bcca81b86487b5849061fa8952d20ef67d4
   https://docs.rs/crate/slotmap/1.1.1/source/LICENSE
 
-smallvec 1.16.3
+smallvec 1.16.4
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/smallvec/1.16.3/source/LICENSE-APACHE
+  https://docs.rs/crate/smallvec/1.16.4/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9
-  https://docs.rs/crate/smallvec/1.16.3/source/LICENSE-MIT
+  https://docs.rs/crate/smallvec/1.16.4/source/LICENSE-MIT
 
 smithay-client-toolkit 0.19.2
 Declared license: MIT
@@ -2494,15 +2504,15 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b
   https://docs.rs/crate/subtle/2.6.1/source/LICENSE
 
-svgtypes 0.16.1
+svgtypes 0.16.2
 Declared license: Apache-2.0 OR MIT
 Status: texts-collected-review-pending
   AUTHORS — SHA-256 f49d7e15695022ed1dcd72eb88adf16c9e3fa7f2de63cd71963ba233d3d51264
-  https://docs.rs/crate/svgtypes/0.16.1/source/AUTHORS
+  https://docs.rs/crate/svgtypes/0.16.2/source/AUTHORS
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/svgtypes/0.16.1/source/LICENSE-APACHE
+  https://docs.rs/crate/svgtypes/0.16.2/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 f3c9fe731c701ed77fd5fbaac573872af04dc5869385eb9bd5e3c73c42713814
-  https://docs.rs/crate/svgtypes/0.16.1/source/LICENSE-MIT
+  https://docs.rs/crate/svgtypes/0.16.2/source/LICENSE-MIT
 
 syn 2.0.119
 Declared license: MIT OR Apache-2.0
@@ -2612,11 +2622,11 @@ Status: texts-collected-review-pending
   LICENSE-ZLIB.md — SHA-256 84b34dd7608f7fb9b17bd588a6bf392bf7de504e2716f024a77d89f1b145a151
   https://docs.rs/crate/tinyvec/1.13.3/source/LICENSE-ZLIB.md
 
-tokio 1.53.3
+tokio 1.54.1
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE — SHA-256 253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552
-  https://docs.rs/crate/tokio/1.53.3/source/LICENSE
+  https://docs.rs/crate/tokio/1.54.1/source/LICENSE
 
 tokio-macros 2.7.2
 Declared license: MIT
@@ -2638,13 +2648,13 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6
   https://docs.rs/crate/toml_datetime/1.1.2%2Bspec-1.1.0/source/LICENSE-MIT
 
-toml_edit 0.25.17+spec-1.1.0
+toml_edit 0.25.18+spec-1.1.0
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 249fdb6694467dd615b259f7ddde07be3f8ae5a72cecebb0e24f6629af4215fe
-  https://docs.rs/crate/toml_edit/0.25.17%2Bspec-1.1.0/source/LICENSE-APACHE
+  https://docs.rs/crate/toml_edit/0.25.18%2Bspec-1.1.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6
-  https://docs.rs/crate/toml_edit/0.25.17%2Bspec-1.1.0/source/LICENSE-MIT
+  https://docs.rs/crate/toml_edit/0.25.18%2Bspec-1.1.0/source/LICENSE-MIT
 
 toml_parser 1.1.5+spec-1.1.0
 Declared license: MIT OR Apache-2.0
@@ -2716,13 +2726,13 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1
   https://docs.rs/crate/tracing-subscriber/0.3.23/source/LICENSE
 
-tracing-tracy 0.11.4
+tracing-tracy 0.12.0
 Declared license: MIT/Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
-  https://docs.rs/crate/tracing-tracy/0.11.4/source/LICENSE-APACHE
+  https://docs.rs/crate/tracing-tracy/0.12.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
-  https://docs.rs/crate/tracing-tracy/0.11.4/source/LICENSE-MIT
+  https://docs.rs/crate/tracing-tracy/0.12.0/source/LICENSE-MIT
 
 tracing-wasm 0.2.1
 Declared license: MIT OR Apache-2.0
@@ -2732,25 +2742,25 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 c8a0ba6fae6e71dceb5712a31fa4ae4de31b996c638bb458e66e1d81713d699b
   https://docs.rs/crate/tracing-wasm/0.2.1/source/LICENSE-MIT
 
-tracy-client 0.18.5
+tracy-client 0.19.0
 Declared license: MIT/Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
-  https://docs.rs/crate/tracy-client/0.18.5/source/LICENSE-APACHE
+  https://docs.rs/crate/tracy-client/0.19.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
-  https://docs.rs/crate/tracy-client/0.18.5/source/LICENSE-MIT
+  https://docs.rs/crate/tracy-client/0.19.0/source/LICENSE-MIT
 
-tracy-client-sys 0.29.0
+tracy-client-sys 0.30.1
 Declared license: (MIT OR Apache-2.0) AND BSD-3-Clause
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a
-  https://docs.rs/crate/tracy-client-sys/0.29.0/source/LICENSE-APACHE
+  https://docs.rs/crate/tracy-client-sys/0.30.1/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
-  https://docs.rs/crate/tracy-client-sys/0.29.0/source/LICENSE-MIT
+  https://docs.rs/crate/tracy-client-sys/0.30.1/source/LICENSE-MIT
   tracy/LICENSE — SHA-256 27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732
-  https://docs.rs/crate/tracy-client-sys/0.29.0/source/tracy/LICENSE
+  https://docs.rs/crate/tracy-client-sys/0.30.1/source/tracy/LICENSE
   tracy/libbacktrace/LICENSE — SHA-256 ef8a9b3247488f8901ca60de9b17b745d7bd67e5ec1e622f80d62364572200d8
-  https://docs.rs/crate/tracy-client-sys/0.29.0/source/tracy/libbacktrace/LICENSE
+  https://docs.rs/crate/tracy-client-sys/0.30.1/source/tracy/libbacktrace/LICENSE
 
 type-map 0.5.1
 Declared license: MIT/Apache-2.0
@@ -2814,13 +2824,13 @@ Status: texts-collected-review-pending
   LICENSE-UNICODE — SHA-256 f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1
   https://docs.rs/crate/unicode-ident/1.0.27/source/LICENSE-UNICODE
 
-unicode-script 0.5.8
+unicode-script 0.5.9
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 7cbb56d1b5d83d735056b363ab20958524120afafc4ad8206e6be98cdec5d737
-  https://docs.rs/crate/unicode-script/0.5.8/source/LICENSE-APACHE
+  https://docs.rs/crate/unicode-script/0.5.9/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 7ad3ea8ca3caf894db98c3f31d5d4949173ffa93c883ef19a9e529ad48960f8c
-  https://docs.rs/crate/unicode-script/0.5.8/source/LICENSE-MIT
+  https://docs.rs/crate/unicode-script/0.5.9/source/LICENSE-MIT
 
 unicode-segmentation 1.13.3
 Declared license: MIT OR Apache-2.0
@@ -2840,15 +2850,15 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 0b5f24524360e15bcf9fb79bca875f5aa62f01f94f2988e23238c7ec0e6e8784
   https://docs.rs/crate/unicode-vo/0.1.0/source/LICENSE-MIT
 
-unicode-width 0.2.2
+unicode-width 0.2.3
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   COPYRIGHT — SHA-256 23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d
-  https://docs.rs/crate/unicode-width/0.2.2/source/COPYRIGHT
+  https://docs.rs/crate/unicode-width/0.2.3/source/COPYRIGHT
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/unicode-width/0.2.2/source/LICENSE-APACHE
+  https://docs.rs/crate/unicode-width/0.2.3/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0
-  https://docs.rs/crate/unicode-width/0.2.2/source/LICENSE-MIT
+  https://docs.rs/crate/unicode-width/0.2.3/source/LICENSE-MIT
 
 unsafe-libyaml 0.2.11
 Declared license: MIT
@@ -2862,21 +2872,21 @@ Status: texts-collected-review-pending
   LICENSE.txt — SHA-256 7abd9b6960dcf7d4d0a48606a5b71bfe37d472db68d70637f3a58a56785f1621
   https://docs.rs/crate/untrusted/0.9.0/source/LICENSE.txt
 
-ureq 3.4.2
+ureq 3.5.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
-  https://docs.rs/crate/ureq/3.4.2/source/LICENSE-APACHE
+  https://docs.rs/crate/ureq/3.5.1/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 7e5886959f67f8c75063a9d55cd3cb08c5a8cbea9a944fa1df2d4ae038f53721
-  https://docs.rs/crate/ureq/3.4.2/source/LICENSE-MIT
+  https://docs.rs/crate/ureq/3.5.1/source/LICENSE-MIT
 
-ureq-proto 0.6.4
+ureq-proto 0.7.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE.txt — SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-  https://docs.rs/crate/ureq-proto/0.6.4/source/LICENSE-APACHE.txt
+  https://docs.rs/crate/ureq-proto/0.7.1/source/LICENSE-APACHE.txt
   LICENSE-MIT.txt — SHA-256 5b460f37be48ac4cf2181596181cc6cae432fc2caae05944873f380730829a4b
-  https://docs.rs/crate/ureq-proto/0.6.4/source/LICENSE-MIT.txt
+  https://docs.rs/crate/ureq-proto/0.7.1/source/LICENSE-MIT.txt
 
 usvg 0.49.0
 Declared license: Apache-2.0 OR MIT
@@ -2982,45 +2992,45 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3
   https://docs.rs/crate/wasip2/1.0.4%2Bwasi-0.2.12/source/LICENSE-MIT
 
-wasm-bindgen 0.2.129
+wasm-bindgen 0.2.130
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/wasm-bindgen/0.2.129/source/LICENSE-APACHE
+  https://docs.rs/crate/wasm-bindgen/0.2.130/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/wasm-bindgen/0.2.129/source/LICENSE-MIT
+  https://docs.rs/crate/wasm-bindgen/0.2.130/source/LICENSE-MIT
 
-wasm-bindgen-futures 0.4.79
+wasm-bindgen-futures 0.4.80
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/wasm-bindgen-futures/0.4.79/source/LICENSE-APACHE
+  https://docs.rs/crate/wasm-bindgen-futures/0.4.80/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/wasm-bindgen-futures/0.4.79/source/LICENSE-MIT
+  https://docs.rs/crate/wasm-bindgen-futures/0.4.80/source/LICENSE-MIT
 
-wasm-bindgen-macro 0.2.129
+wasm-bindgen-macro 0.2.130
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/wasm-bindgen-macro/0.2.129/source/LICENSE-APACHE
+  https://docs.rs/crate/wasm-bindgen-macro/0.2.130/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/wasm-bindgen-macro/0.2.129/source/LICENSE-MIT
+  https://docs.rs/crate/wasm-bindgen-macro/0.2.130/source/LICENSE-MIT
 
-wasm-bindgen-macro-support 0.2.129
+wasm-bindgen-macro-support 0.2.130
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/wasm-bindgen-macro-support/0.2.129/source/LICENSE-APACHE
+  https://docs.rs/crate/wasm-bindgen-macro-support/0.2.130/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/wasm-bindgen-macro-support/0.2.129/source/LICENSE-MIT
+  https://docs.rs/crate/wasm-bindgen-macro-support/0.2.130/source/LICENSE-MIT
 
-wasm-bindgen-shared 0.2.129
+wasm-bindgen-shared 0.2.130
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/wasm-bindgen-shared/0.2.129/source/LICENSE-APACHE
+  https://docs.rs/crate/wasm-bindgen-shared/0.2.130/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/wasm-bindgen-shared/0.2.129/source/LICENSE-MIT
+  https://docs.rs/crate/wasm-bindgen-shared/0.2.130/source/LICENSE-MIT
 
 wayland-backend 0.3.17
 Declared license: MIT
@@ -3102,13 +3112,13 @@ Status: texts-collected-review-pending
   LICENSE.txt — SHA-256 1cb6f4dee8c649f175736380495f0af0c753c87f22d50931692968bb24bf2161
   https://docs.rs/crate/wayland-sys/0.31.11/source/LICENSE.txt
 
-web-sys 0.3.106
+web-sys 0.3.107
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2
-  https://docs.rs/crate/web-sys/0.3.106/source/LICENSE-APACHE
+  https://docs.rs/crate/web-sys/0.3.107/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-  https://docs.rs/crate/web-sys/0.3.106/source/LICENSE-MIT
+  https://docs.rs/crate/web-sys/0.3.107/source/LICENSE-MIT
 
 web-time 1.1.0
 Declared license: MIT OR Apache-2.0
@@ -3118,11 +3128,11 @@ Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 f428305bbf2e70fbd807af0f3c7ac1b7acfb95311640f451e9d2e48db6d7e96b
   https://docs.rs/crate/web-time/1.1.0/source/LICENSE-MIT
 
-webpki-roots 1.0.10
+webpki-roots 1.0.11
 Declared license: CDLA-Permissive-2.0
 Status: texts-collected-review-pending
   LICENSE — SHA-256 e271993808fec50ab29350b39539cdec611a9103f827e0aa26d61da70e2d33f8
-  https://docs.rs/crate/webpki-roots/1.0.10/source/LICENSE
+  https://docs.rs/crate/webpki-roots/1.0.11/source/LICENSE
 
 weezl 0.1.12
 Declared license: MIT OR Apache-2.0
@@ -3252,6 +3262,14 @@ Status: texts-collected-review-pending
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-collections/0.3.2/source/license-mit
 
+windows-core 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-core/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-core/0.100.0/source/license-mit
+
 windows-core 0.62.2
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
@@ -3268,6 +3286,14 @@ Status: texts-collected-review-pending
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-future/0.3.2/source/license-mit
 
+windows-implement 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-implement/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-implement/0.100.0/source/license-mit
+
 windows-implement 0.60.2
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
@@ -3276,6 +3302,14 @@ Status: texts-collected-review-pending
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-implement/0.60.2/source/license-mit
 
+windows-interface 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-interface/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-interface/0.100.0/source/license-mit
+
 windows-interface 0.59.3
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
@@ -3283,6 +3317,14 @@ Status: texts-collected-review-pending
   https://docs.rs/crate/windows-interface/0.59.3/source/license-apache-2.0
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-interface/0.59.3/source/license-mit
+
+windows-link 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-link/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-link/0.100.0/source/license-mit
 
 windows-link 0.2.1
 Declared license: MIT OR Apache-2.0
@@ -3300,6 +3342,14 @@ Status: texts-collected-review-pending
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-numerics/0.3.1/source/license-mit
 
+windows-result 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-result/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-result/0.100.0/source/license-mit
+
 windows-result 0.4.1
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
@@ -3307,6 +3357,14 @@ Status: texts-collected-review-pending
   https://docs.rs/crate/windows-result/0.4.1/source/license-apache-2.0
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-result/0.4.1/source/license-mit
+
+windows-strings 0.100.0
+Declared license: MIT OR Apache-2.0
+Status: texts-collected-review-pending
+  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
+  https://docs.rs/crate/windows-strings/0.100.0/source/license-apache-2.0
+  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
+  https://docs.rs/crate/windows-strings/0.100.0/source/license-mit
 
 windows-strings 0.5.1
 Declared license: MIT OR Apache-2.0
@@ -3331,14 +3389,6 @@ Status: texts-collected-review-pending
   https://docs.rs/crate/windows-sys/0.59.0/source/license-apache-2.0
   license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
   https://docs.rs/crate/windows-sys/0.59.0/source/license-mit
-
-windows-sys 0.60.2
-Declared license: MIT OR Apache-2.0
-Status: texts-collected-review-pending
-  license-apache-2.0 — SHA-256 c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
-  https://docs.rs/crate/windows-sys/0.60.2/source/license-apache-2.0
-  license-mit — SHA-256 c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
-  https://docs.rs/crate/windows-sys/0.60.2/source/license-mit
 
 windows-sys 0.61.2
 Declared license: MIT OR Apache-2.0
@@ -3506,11 +3556,11 @@ Status: texts-collected-review-pending
   LICENSE — SHA-256 6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a
   https://docs.rs/crate/winit/0.30.13/source/LICENSE
 
-winnow 1.0.4
+winnow 1.0.5
 Declared license: MIT
 Status: texts-collected-review-pending
   LICENSE-MIT — SHA-256 cb5aedb296c5246d1f22e9099f925a65146f9f0d6b4eebba97fd27a6cdbbab2d
-  https://docs.rs/crate/winnow/1.0.4/source/LICENSE-MIT
+  https://docs.rs/crate/winnow/1.0.5/source/LICENSE-MIT
 
 winreg 0.10.1
 Declared license: MIT
@@ -4250,7 +4300,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 04ea4849dba9dcae07113850c6f1b1a69052c625210639914eee352023f750ad
-memmap2@0.9.11: LICENSE-APACHE
+memmap2@0.9.12: LICENSE-APACHE
 
                               Apache License
                         Version 2.0, January 2004
@@ -4633,7 +4683,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 ==============================================================================
 License/notice text SHA-256: 0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9
-smallvec@1.16.3: LICENSE-MIT
+smallvec@1.16.4: LICENSE-MIT
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -4947,7 +4997,7 @@ simdutf8@0.1.5: LICENSE-Apache
 
 ==============================================================================
 License/notice text SHA-256: 0d25d03b5ab49576178ad0cae7a2648d12c17ad0452fe49c07e55e4b59aa5257
-memmap2@0.9.11: LICENSE-MIT
+memmap2@0.9.12: LICENSE-MIT
 
 Copyright (c) 2020 Yevhenii Reizner
 Copyright (c) 2015 Dan Burkert
@@ -4978,7 +5028,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594
-arboard@3.6.1: LICENSE-APACHE.txt
+arboard@3.7.0: LICENSE-APACHE.txt
 fdeflate@0.3.7: LICENSE-APACHE
 image@0.25.10: LICENSE-APACHE
 miniz_oxide@0.8.9: LICENSE-APACHE.md
@@ -5530,7 +5580,7 @@ THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e
-libc@0.2.190: LICENSE-MIT
+libc@0.2.191: LICENSE-MIT
 
 Copyright (c) The Rust Project Developers
 
@@ -6639,7 +6689,7 @@ THE SOFTWARE.
 ==============================================================================
 License/notice text SHA-256: 23860c2a7b5d96b21569afedf033469bab9fe14a1b24a35068b8641c578ce24d
 unicode-segmentation@1.13.3: COPYRIGHT
-unicode-width@0.2.2: COPYRIGHT
+unicode-width@0.2.3: COPYRIGHT
 
 Licensed under the Apache License, Version 2.0
 <LICENSE-APACHE or
@@ -6715,7 +6765,7 @@ ref-cast-impl@1.0.27: LICENSE-MIT
 ref-cast@1.0.27: LICENSE-MIT
 rustc-hash@1.1.0: LICENSE-MIT
 rustix@0.38.44: LICENSE-MIT
-rustix@1.1.5: LICENSE-MIT
+rustix@1.1.6: LICENSE-MIT
 rustversion@1.0.23: LICENSE-MIT
 semver@1.0.28: LICENSE-MIT
 serde@1.0.229: LICENSE-MIT
@@ -6732,9 +6782,9 @@ thiserror-impl@1.0.69: LICENSE-MIT
 thiserror-impl@2.0.21: LICENSE-MIT
 thiserror@1.0.69: LICENSE-MIT
 thiserror@2.0.21: LICENSE-MIT
-tracing-tracy@0.11.4: LICENSE-MIT
-tracy-client-sys@0.29.0: LICENSE-MIT
-tracy-client@0.18.5: LICENSE-MIT
+tracing-tracy@0.12.0: LICENSE-MIT
+tracy-client-sys@0.30.1: LICENSE-MIT
+tracy-client@0.19.0: LICENSE-MIT
 typeid@1.0.3: LICENSE-MIT
 unicode-ident@1.0.27: LICENSE-MIT
 unsafe-libyaml@0.2.11: LICENSE-MIT
@@ -6807,7 +6857,7 @@ clap_builder@4.6.7: LICENSE-APACHE
 clap_derive@4.6.7: LICENSE-APACHE
 clap_lex@1.1.1: LICENSE-APACHE
 toml_datetime@1.1.2+spec-1.1.0: LICENSE-APACHE
-toml_edit@0.25.17+spec-1.1.0: LICENSE-APACHE
+toml_edit@0.25.18+spec-1.1.0: LICENSE-APACHE
 toml_parser@1.1.5+spec-1.1.0: LICENSE-APACHE
 
                                  Apache License
@@ -7046,7 +7096,7 @@ DEALINGS IN THE SOFTWARE.
 ==============================================================================
 License/notice text SHA-256: 253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552
 tokio-util@0.7.20: LICENSE
-tokio@1.53.3: LICENSE
+tokio@1.54.1: LICENSE
 
 MIT License
 
@@ -7075,7 +7125,7 @@ License/notice text SHA-256: 268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39e
 linux-raw-sys@0.12.1: LICENSE-Apache-2.0_WITH_LLVM-exception
 linux-raw-sys@0.4.15: LICENSE-Apache-2.0_WITH_LLVM-exception
 rustix@0.38.44: LICENSE-Apache-2.0_WITH_LLVM-exception
-rustix@1.1.5: LICENSE-Apache-2.0_WITH_LLVM-exception
+rustix@1.1.6: LICENSE-Apache-2.0_WITH_LLVM-exception
 wasi@0.11.1+wasi-snapshot-preview1: LICENSE-Apache-2.0_WITH_LLVM-exception
 wasip2@1.0.4+wasi-0.2.12: LICENSE-Apache-2.0_WITH_LLVM-exception
 wit-bindgen@0.57.1: LICENSE-Apache-2.0_WITH_LLVM-exception
@@ -7544,7 +7594,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732
-tracy-client-sys@0.29.0: tracy/LICENSE
+tracy-client-sys@0.30.1: tracy/LICENSE
 
 Tracy Profiler (https://github.com/wolfpld/tracy) is licensed under the
 3-clause BSD license.
@@ -8029,36 +8079,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-License/notice text SHA-256: 3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897
-crypto-common@0.1.7: LICENSE-MIT
-
-Copyright (c) 2021 RustCrypto Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 License/notice text SHA-256: 353b508bbc50274d47a23729f568bab2618e3d0eaa10208616f5fd475255b896
 console_error_panic_hook@0.1.7: LICENSE-APACHE
 
@@ -8309,7 +8329,7 @@ DEALINGS IN THE SOFTWARE.
 ==============================================================================
 License/notice text SHA-256: 377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9
 rustix@0.38.44: COPYRIGHT
-rustix@1.1.5: COPYRIGHT
+rustix@1.1.6: COPYRIGHT
 
 Short version for non-lawyers:
 
@@ -8343,20 +8363,20 @@ at your option.
 
 ==============================================================================
 License/notice text SHA-256: 378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397
-cc@1.8.0: LICENSE-MIT
+cc@1.11.0: LICENSE-MIT
 cfg-if@1.0.5: LICENSE-MIT
-find-msvc-tools@0.1.14: LICENSE-MIT
+find-msvc-tools@0.1.15: LICENSE-MIT
 jobserver@0.1.35: LICENSE-MIT
-js-sys@0.3.106: LICENSE-MIT
+js-sys@0.3.107: LICENSE-MIT
 pkg-config@0.3.34: LICENSE-MIT
 scoped-tls@1.0.1: LICENSE-MIT
 socket2@0.6.5: LICENSE-MIT
-wasm-bindgen-futures@0.4.79: LICENSE-MIT
-wasm-bindgen-macro-support@0.2.129: LICENSE-MIT
-wasm-bindgen-macro@0.2.129: LICENSE-MIT
-wasm-bindgen-shared@0.2.129: LICENSE-MIT
-wasm-bindgen@0.2.129: LICENSE-MIT
-web-sys@0.3.106: LICENSE-MIT
+wasm-bindgen-futures@0.4.80: LICENSE-MIT
+wasm-bindgen-macro-support@0.2.130: LICENSE-MIT
+wasm-bindgen-macro@0.2.130: LICENSE-MIT
+wasm-bindgen-shared@0.2.130: LICENSE-MIT
+wasm-bindgen@0.2.130: LICENSE-MIT
+web-sys@0.3.107: LICENSE-MIT
 
 Copyright (c) 2014 Alex Crichton
 
@@ -10576,7 +10596,7 @@ THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 5b460f37be48ac4cf2181596181cc6cae432fc2caae05944873f380730829a4b
-ureq-proto@0.6.4: LICENSE-MIT.txt
+ureq-proto@0.7.1: LICENSE-MIT.txt
 
 Copyright 2022 Martin Algesten
 
@@ -10612,7 +10632,7 @@ third-party/chromium/LICENSE.
 
 ==============================================================================
 License/notice text SHA-256: 61d383b05b87d78f94d2937e2580cce47226d17823c0430fbcad09596537efcf
-crc32fast@1.5.2: LICENSE-MIT
+crc32fast@1.5.4: LICENSE-MIT
 
 MIT License
 
@@ -10729,7 +10749,7 @@ dyn-clone@1.0.20: LICENSE-APACHE
 enumn@0.1.14: LICENSE-APACHE
 glifo@0.2.0: LICENSE-APACHE
 itoa@1.0.18: LICENSE-APACHE
-libc@0.2.190: LICENSE-APACHE
+libc@0.2.191: LICENSE-APACHE
 litrs@1.0.1: LICENSE-APACHE
 num_enum@0.7.6: LICENSE-APACHE
 num_enum_derive@0.7.6: LICENSE-APACHE
@@ -10755,9 +10775,9 @@ thiserror-impl@1.0.69: LICENSE-APACHE
 thiserror-impl@2.0.21: LICENSE-APACHE
 thiserror@1.0.69: LICENSE-APACHE
 thiserror@2.0.21: LICENSE-APACHE
-tracing-tracy@0.11.4: LICENSE-APACHE
-tracy-client-sys@0.29.0: LICENSE-APACHE
-tracy-client@0.18.5: LICENSE-APACHE
+tracing-tracy@0.12.0: LICENSE-APACHE
+tracy-client-sys@0.30.1: LICENSE-APACHE
+tracy-client@0.19.0: LICENSE-APACHE
 typeid@1.0.3: LICENSE-APACHE
 unicode-ident@1.0.27: LICENSE-APACHE
 utf8-zero@0.8.1: LICENSE-APACHE
@@ -10983,7 +11003,7 @@ limitations under the License.
 License/notice text SHA-256: 6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb
 bitflags@1.3.2: LICENSE-MIT
 bitflags@2.13.2: LICENSE-MIT
-log@0.4.34: LICENSE-MIT
+log@0.4.35: LICENSE-MIT
 num-traits@0.2.19: LICENSE-MIT
 regex-automata@0.4.18: LICENSE-MIT
 regex-syntax@0.8.11: LICENSE-MIT
@@ -11574,7 +11594,7 @@ colorchoice@1.0.5: LICENSE-MIT
 is_terminal_polyfill@1.70.2: LICENSE-MIT
 once_cell_polyfill@1.70.2: LICENSE-MIT
 toml_datetime@1.1.2+spec-1.1.0: LICENSE-MIT
-toml_edit@0.25.17+spec-1.1.0: LICENSE-MIT
+toml_edit@0.25.18+spec-1.1.0: LICENSE-MIT
 toml_parser@1.1.5+spec-1.1.0: LICENSE-MIT
 
 Copyright (c) Individual contributors
@@ -11628,6 +11648,36 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
+License/notice text SHA-256: 70c9d40f1f9545c3f133b8a67206e89da850f6468eed072281bb3701514114a9
+hybrid-array@0.4.15: LICENSE-MIT
+
+Copyright (c) 2022-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 License/notice text SHA-256: 7101390b4c8edd752f4c0de47f35d61b44d9cf0ee8dd032115e25644e277cfff
 fax@0.2.7: LICENSE
 
@@ -11644,6 +11694,37 @@ License/notice text SHA-256: 7365cc8878a1d7ce155a58c4ca09c3d7a6be413efa5334a80ea
 equivalent@1.0.3: LICENSE-MIT
 
 Copyright (c) 2016--2023
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
+License/notice text SHA-256: 73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa
+const-oid@0.10.2: LICENSE-MIT
+cpufeatures@0.3.1: LICENSE-MIT
+
+Copyright (c) 2020-2026 The RustCrypto Project Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -12048,7 +12129,7 @@ untrusted@0.9.0: LICENSE.txt
 
 ==============================================================================
 License/notice text SHA-256: 7ad3ea8ca3caf894db98c3f31d5d4949173ffa93c883ef19a9e529ad48960f8c
-unicode-script@0.5.8: LICENSE-MIT
+unicode-script@0.5.9: LICENSE-MIT
 
 MIT License
 
@@ -12080,7 +12161,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 7b4c9a3946dfcea7967582760e963e27799e225dcf20565c8ef55324bb017427
-font-types@0.12.6: LICENSE-MIT
+font-types@0.12.7: LICENSE-MIT
 read-fonts@0.41.0: LICENSE-MIT
 skrifa@0.44.0: LICENSE-MIT
 
@@ -12115,7 +12196,7 @@ License/notice text SHA-256: 7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e
 heck@0.5.0: LICENSE-MIT
 unicode-bidi@0.3.18: LICENSE-MIT
 unicode-segmentation@1.13.3: LICENSE-MIT
-unicode-width@0.2.2: LICENSE-MIT
+unicode-width@0.2.3: LICENSE-MIT
 
 Copyright (c) 2015 The Rust Project Developers
 
@@ -12145,7 +12226,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 7cbb56d1b5d83d735056b363ab20958524120afafc4ad8206e6be98cdec5d737
-unicode-script@0.5.8: LICENSE-APACHE
+unicode-script@0.5.9: LICENSE-APACHE
 
                               Apache License
                         Version 2.0, January 2004
@@ -12401,7 +12482,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 7e5886959f67f8c75063a9d55cd3cb08c5a8cbea9a944fa1df2d4ae038f53721
-ureq@3.4.2: LICENSE-MIT
+ureq@3.5.1: LICENSE-MIT
 
 MIT License
 
@@ -12427,7 +12508,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 7ecb6108c3b8570339bb27e0f3affbe19300263a0e7a7e8c5f59a028a6eb70b3
-generator@0.8.11: LICENSE-APACHE
+generator@0.8.12: LICENSE-APACHE
 
                                Apache License
                            Version 2.0, January 2004
@@ -12633,7 +12714,7 @@ generator@0.8.11: LICENSE-APACHE
 
 ==============================================================================
 License/notice text SHA-256: 7f78b31de4e7a3e2ac8de40e2b409eda313f03637aa62b8416fbde9bdc5ce4c9
-inotify@0.11.1: LICENSE
+inotify@0.11.5: LICENSE
 
 Copyright (c) Hanno Braun and contributors
 
@@ -12656,6 +12737,7 @@ dispatch2@0.3.1: https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41
 objc2-app-kit@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 objc2-core-foundation@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 objc2-core-graphics@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
+objc2-core-services@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 objc2-encode@4.1.0: https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md
 objc2-foundation@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
 objc2-io-surface@0.3.2: https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
@@ -12762,7 +12844,7 @@ egui-wgpu@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49
 egui-winit@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
 egui@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
 egui_glow@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
-ehttp@0.7.1: https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-APACHE
+ehttp@0.7.3: https://raw.githubusercontent.com/emilk/ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-APACHE
 emath@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
 epaint@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
 epaint_default_fonts@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-APACHE
@@ -12969,6 +13051,39 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+==============================================================================
+License/notice text SHA-256: 831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25
+sha2@0.11.1: LICENSE-MIT
+
+Copyright (c) 2016-2026 The RustCrypto Project Developers
+Copyright (c) 2016 Artyom Pavlov
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2006-2009 Graydon Hoare
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 83c1763356e822adde0a2cae748d938a73fdc263849ccff6b27776dff213bd32
@@ -13873,7 +13988,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 8db3a8bca21e298fa56df51250b723d4253755966a5c7a92f8027cdd3aaf5972
-serial2@0.2.38: LICENSE-BSD
+serial2@0.2.39: LICENSE-BSD
 
 BSD 2-Clause License
 
@@ -14465,7 +14580,7 @@ egui-wgpu@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49
 egui-winit@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
 egui@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
 egui_glow@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
-ehttp@0.7.1: https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-MIT
+ehttp@0.7.3: https://raw.githubusercontent.com/emilk/ehttp/553b3110ff0fb9d2cac3581a44f3be3175786bbe/LICENSE-MIT
 emath@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
 epaint@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
 epaint_default_fonts@0.36.2: https://raw.githubusercontent.com/emilk/egui/49682f8baa058bf49e011035cfbd6e825f88a5ef/LICENSE-MIT
@@ -14873,6 +14988,36 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
 ==============================================================================
+License/notice text SHA-256: 98181e7249d0c01737645ec982499ce99a0f07eb8f7d625b8840d799d10dbc01
+block-buffer@0.12.1: LICENSE-MIT
+
+Copyright (c) 2018-2025 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+==============================================================================
 License/notice text SHA-256: 9885fa029a2925a4cb30a3f9d7cd2d7b7e627ddc8d3ffaafd4583332d026a5b4
 android-activity@0.6.1: LICENSE
 
@@ -14903,7 +15048,7 @@ at your option.
 
 ==============================================================================
 License/notice text SHA-256: 9bbc1b3dc4674a9ebb12c2a62f54fe3c08672539717f8d05828f684b6cc419a3
-combine@4.6.8: LICENSE
+combine@4.6.9: LICENSE
 
 The MIT License (MIT)
 
@@ -15225,36 +15370,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-==============================================================================
-License/notice text SHA-256: 9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba
-digest@0.10.7: LICENSE-MIT
-
-Copyright (c) 2017 Artyom Pavlov
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: 9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f
@@ -15702,7 +15817,7 @@ base64@0.23.1: LICENSE-APACHE
 bitflags@1.3.2: LICENSE-APACHE
 bitflags@2.13.2: LICENSE-APACHE
 bumpalo@3.20.3: LICENSE-APACHE
-cc@1.8.0: LICENSE-APACHE
+cc@1.11.0: LICENSE-APACHE
 cfg-if@1.0.5: LICENSE-APACHE
 cgl@0.3.2: LICENSE-APACHE
 concurrent-queue@2.5.0: LICENSE-APACHE
@@ -15717,7 +15832,7 @@ equivalent@1.0.3: LICENSE-APACHE
 errno@0.3.14: LICENSE-APACHE
 euclid@0.22.14: LICENSE-APACHE
 fastrand@2.5.0: LICENSE-APACHE
-find-msvc-tools@0.1.14: LICENSE-APACHE
+find-msvc-tools@0.1.15: LICENSE-APACHE
 flate2@1.1.10: LICENSE-APACHE
 form_urlencoded@1.2.2: LICENSE-APACHE
 gethostname@1.1.0: LICENSE
@@ -15731,14 +15846,14 @@ itertools@0.15.0: LICENSE-APACHE
 jni-macros@0.22.4: https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-APACHE
 jni@0.22.4: https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-APACHE
 jobserver@0.1.35: LICENSE-APACHE
-js-sys@0.3.106: LICENSE-APACHE
+js-sys@0.3.107: LICENSE-APACHE
 khronos-egl@6.0.0: LICENSE-APACHE
 lazy_static@1.5.1: LICENSE-APACHE
 linux-raw-sys@0.12.1: LICENSE-APACHE
 linux-raw-sys@0.4.15: LICENSE-APACHE
 lock_api@0.4.14: LICENSE-APACHE
-log@0.4.34: LICENSE-APACHE
-mime@0.3.17: LICENSE-APACHE
+log@0.4.35: LICENSE-APACHE
+mime@0.3.18: LICENSE-APACHE
 num-traits@0.2.19: LICENSE-APACHE
 once_cell@1.21.4: LICENSE-APACHE
 parking_lot@0.12.5: LICENSE-APACHE
@@ -15754,22 +15869,22 @@ regex-syntax@0.8.11: LICENSE-APACHE
 regex@1.13.1: LICENSE-APACHE
 renderdoc-sys@1.1.0: LICENSE-APACHE
 ring@0.17.14: src/polyfill/once_cell/LICENSE-APACHE
-ron@0.12.2: LICENSE-APACHE
-roxmltree@0.21.1: LICENSE-APACHE
+ron@0.12.3: LICENSE-APACHE
+roxmltree@0.21.2: LICENSE-APACHE
 rustc-hash@1.1.0: LICENSE-APACHE
 rustc_version@0.4.1: LICENSE-APACHE
 rustix@0.38.44: LICENSE-APACHE
-rustix@1.1.5: LICENSE-APACHE
+rustix@1.1.6: LICENSE-APACHE
 rustls@0.23.46: LICENSE-APACHE
 scoped-tls@1.0.1: LICENSE-APACHE
 scopeguard@1.2.0: LICENSE-APACHE
 signal-hook-registry@1.4.8: LICENSE-APACHE
 simd_cesu8@1.2.0: LICENSE-APACHE
 simplecss@0.2.2: LICENSE-APACHE
-smallvec@1.16.3: LICENSE-APACHE
+smallvec@1.16.4: LICENSE-APACHE
 smol_str@0.2.2: LICENSE-APACHE
 socket2@0.6.5: LICENSE-APACHE
-svgtypes@0.16.1: LICENSE-APACHE
+svgtypes@0.16.2: LICENSE-APACHE
 tempfile@3.27.0: LICENSE-APACHE
 thread_local@1.1.10: LICENSE-APACHE
 tracing-wasm@0.2.1: LICENSE-APACHE
@@ -15777,17 +15892,17 @@ unicase@2.10.0: LICENSE-APACHE
 unicode-bidi@0.3.18: LICENSE-APACHE
 unicode-segmentation@1.13.3: LICENSE-APACHE
 unicode-vo@0.1.0: LICENSE-APACHE
-unicode-width@0.2.2: LICENSE-APACHE
+unicode-width@0.2.3: LICENSE-APACHE
 uuid@1.29.0: LICENSE-APACHE
 version_check@0.9.5: LICENSE-APACHE
 wasi@0.11.1+wasi-snapshot-preview1: LICENSE-APACHE
 wasip2@1.0.4+wasi-0.2.12: LICENSE-APACHE
-wasm-bindgen-futures@0.4.79: LICENSE-APACHE
-wasm-bindgen-macro-support@0.2.129: LICENSE-APACHE
-wasm-bindgen-macro@0.2.129: LICENSE-APACHE
-wasm-bindgen-shared@0.2.129: LICENSE-APACHE
-wasm-bindgen@0.2.129: LICENSE-APACHE
-web-sys@0.3.106: LICENSE-APACHE
+wasm-bindgen-futures@0.4.80: LICENSE-APACHE
+wasm-bindgen-macro-support@0.2.130: LICENSE-APACHE
+wasm-bindgen-macro@0.2.130: LICENSE-APACHE
+wasm-bindgen-shared@0.2.130: LICENSE-APACHE
+wasm-bindgen@0.2.130: LICENSE-APACHE
+web-sys@0.3.107: LICENSE-APACHE
 wit-bindgen@0.57.1: LICENSE-APACHE
 
                               Apache License
@@ -16252,11 +16367,13 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5
-block-buffer@0.10.4: LICENSE-APACHE
-cpufeatures@0.2.17: LICENSE-APACHE
-crypto-common@0.1.7: LICENSE-APACHE
-digest@0.10.7: LICENSE-APACHE
-sha2@0.10.9: LICENSE-APACHE
+block-buffer@0.12.1: LICENSE-APACHE
+const-oid@0.10.2: LICENSE-APACHE
+cpufeatures@0.3.1: LICENSE-APACHE
+crypto-common@0.2.2: LICENSE-APACHE
+digest@0.11.3: LICENSE-APACHE
+hybrid-array@0.4.15: LICENSE-APACHE
+sha2@0.11.1: LICENSE-APACHE
 
                               Apache License
                         Version 2.0, January 2004
@@ -17415,10 +17532,11 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 
 ==============================================================================
-License/notice text SHA-256: ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985
-cpufeatures@0.2.17: LICENSE-MIT
+License/notice text SHA-256: af59cea35d7f5e2777a713b8d155d65efa2c339eb43f3c14e868c6ac8506edad
+digest@0.11.3: LICENSE-MIT
 
-Copyright (c) 2020-2025 The RustCrypto Project Developers
+Copyright (c) 2017-2025 RustCrypto Developers
+Copyright (c) 2017 Artyom Pavlov
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -17847,38 +17965,6 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-License/notice text SHA-256: b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1
-sha2@0.10.9: LICENSE-MIT
-
-Copyright (c) 2006-2009 Graydon Hoare
-Copyright (c) 2009-2013 Mozilla Foundation
-Copyright (c) 2016 Artyom Pavlov
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 License/notice text SHA-256: b59affd015e517ed998dd735757f9a3693643cd389609947ed54074234a10784
 cursor-icon@1.2.0: LICENSE-APACHE
 
@@ -18087,7 +18173,7 @@ cursor-icon@1.2.0: LICENSE-APACHE
 
 ==============================================================================
 License/notice text SHA-256: b5b413d7421d728c14f33d78198d6e255a0018beef717d78c4c3f6188be3dfb4
-notify-types@2.1.0: LICENSE-APACHE
+notify-types@2.2.0: LICENSE-APACHE
 
                               Apache License
                         Version 2.0, January 2004
@@ -18293,7 +18379,7 @@ limitations under the License.
 
 ==============================================================================
 License/notice text SHA-256: b63e167d61ced1d872a588c5ac764b0dda477d62209dc4f6b6bfea5517d0a24c
-notify-types@2.1.0: LICENSE-MIT
+notify-types@2.2.0: LICENSE-MIT
 
 Copyright (c) 2023 Notify Contributors
 
@@ -18684,32 +18770,6 @@ Permission is granted to anyone to use this software for any purpose, including 
      3. This notice may not be removed or altered from any source distribution.
 
 ==============================================================================
-License/notice text SHA-256: c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583
-generic-array@0.14.7: LICENSE
-
-The MIT License (MIT)
-
-Copyright (c) 2015 Bartłomiej Kamiński
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-==============================================================================
 License/notice text SHA-256: c138726a726ac37bae09d0f8a48e74e8e3aa8a8952fcd10fae0fb224cc1c05f1
 cursor-icon@1.2.0: LICENSE-MIT
 wayland-csd-frame@0.3.0: LICENSE
@@ -18943,17 +19003,22 @@ limitations under the License.
 ==============================================================================
 License/notice text SHA-256: c16f8dcf1a368b83be78d826ea23de4079fe1b4469a0ab9ee20563f37ff3d44b
 windows-collections@0.3.2: license-apache-2.0
+windows-core@0.100.0: license-apache-2.0
 windows-core@0.62.2: license-apache-2.0
 windows-future@0.3.2: license-apache-2.0
+windows-implement@0.100.0: license-apache-2.0
 windows-implement@0.60.2: license-apache-2.0
+windows-interface@0.100.0: license-apache-2.0
 windows-interface@0.59.3: license-apache-2.0
+windows-link@0.100.0: license-apache-2.0
 windows-link@0.2.1: license-apache-2.0
 windows-numerics@0.3.1: license-apache-2.0
+windows-result@0.100.0: license-apache-2.0
 windows-result@0.4.1: license-apache-2.0
+windows-strings@0.100.0: license-apache-2.0
 windows-strings@0.5.1: license-apache-2.0
 windows-sys@0.52.0: license-apache-2.0
 windows-sys@0.59.0: license-apache-2.0
-windows-sys@0.60.2: license-apache-2.0
 windows-sys@0.61.2: license-apache-2.0
 windows-targets@0.52.6: license-apache-2.0
 windows-targets@0.53.5: license-apache-2.0
@@ -19181,17 +19246,22 @@ windows_x86_64_msvc@0.53.1: license-apache-2.0
 ==============================================================================
 License/notice text SHA-256: c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383
 windows-collections@0.3.2: license-mit
+windows-core@0.100.0: license-mit
 windows-core@0.62.2: license-mit
 windows-future@0.3.2: license-mit
+windows-implement@0.100.0: license-mit
 windows-implement@0.60.2: license-mit
+windows-interface@0.100.0: license-mit
 windows-interface@0.59.3: license-mit
+windows-link@0.100.0: license-mit
 windows-link@0.2.1: license-mit
 windows-numerics@0.3.1: license-mit
+windows-result@0.100.0: license-mit
 windows-result@0.4.1: license-mit
+windows-strings@0.100.0: license-mit
 windows-strings@0.5.1: license-mit
 windows-sys@0.52.0: license-mit
 windows-sys@0.59.0: license-mit
-windows-sys@0.60.2: license-mit
 windows-sys@0.61.2: license-mit
 windows-targets@0.52.6: license-mit
 windows-targets@0.53.5: license-mit
@@ -19237,33 +19307,6 @@ windows_x86_64_msvc@0.53.1: license-mit
     SOFTWARE
 
 ==============================================================================
-License/notice text SHA-256: c4d64f0ce17c85d4a14e22d224fbbd76dbb1e03eb38f0d3c209fb38bdc8dc646
-fsevent-sys@4.1.0: LICENSE
-
-The MIT License (MIT)
-
-Copyright (c) 2015 Pierre Baillet
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-==============================================================================
 License/notice text SHA-256: c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08
 anstream@1.0.0: LICENSE-APACHE
 anstyle-parse@1.0.0: LICENSE-APACHE
@@ -19271,7 +19314,7 @@ anstyle-query@1.1.5: LICENSE-APACHE
 anstyle-wincon@3.0.11: LICENSE-APACHE
 anstyle@1.0.14: LICENSE-APACHE
 colorchoice@1.0.5: LICENSE-APACHE
-crc32fast@1.5.2: LICENSE-APACHE
+crc32fast@1.5.4: LICENSE-APACHE
 foreign-types-macros@0.2.4: LICENSE-APACHE
 foreign-types-shared@0.3.1: LICENSE-APACHE
 foreign-types@0.5.0: LICENSE-APACHE
@@ -19505,7 +19548,7 @@ ndk-context@0.1.1: https://raw.githubusercontent.com/rust-mobile/ndk/10f2ba388fc
 ndk-sys@0.6.0+11769913: https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-APACHE
 ndk@0.9.0: https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-APACHE
 self_cell@1.3.0: LICENSE-APACHE
-ureq@3.4.2: LICENSE-APACHE
+ureq@3.5.1: LICENSE-APACHE
 zune-core@0.5.3: LICENSE-APACHE
 zune-jpeg@0.5.15: LICENSE-APACHE
 
@@ -19959,7 +20002,7 @@ THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: cb5aedb296c5246d1f22e9099f925a65146f9f0d6b4eebba97fd27a6cdbbab2d
-winnow@1.0.4: LICENSE-MIT
+winnow@1.0.5: LICENSE-MIT
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -20283,7 +20326,7 @@ siphasher@1.0.4: LICENSE-APACHE
 spirv@0.4.0+sdk-1.4.341.0: https://raw.githubusercontent.com/gfx-rs/rspirv/8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4/LICENSE
 static_assertions@1.1.0: LICENSE-APACHE
 tinyvec@1.13.3: LICENSE-APACHE.md
-ureq-proto@0.6.4: LICENSE-APACHE.txt
+ureq-proto@0.7.1: LICENSE-APACHE.txt
 x11rb-protocol@0.13.2: LICENSE-APACHE
 x11rb@0.13.2: LICENSE-APACHE
 zeroize@1.9.1: LICENSE-APACHE
@@ -20573,7 +20616,7 @@ AUTHORS: (ordered alphabetically)
 
 ==============================================================================
 License/notice text SHA-256: d0efb39501d05934b5d141573627ab9ead815287bb49acb37855642cf6a7205b
-generator@0.8.11: LICENSE-MIT
+generator@0.8.12: LICENSE-MIT
 
 Copyright (c) 2017 Xudong Huang
 
@@ -20685,6 +20728,36 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+
+==============================================================================
+License/notice text SHA-256: d2e7ec5355c96eeade56b09187ceb48a6a30299da3ce7531a66d3d11405ab963
+crypto-common@0.2.2: LICENSE-MIT
+
+Copyright (c) 2021-2026 RustCrypto Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745
@@ -20945,38 +21018,8 @@ xkeysym@0.2.1: LICENSE-APACHE
    limitations under the License.
 
 ==============================================================================
-License/notice text SHA-256: d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef
-block-buffer@0.10.4: LICENSE-MIT
-
-Copyright (c) 2018-2019 The RustCrypto Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
-==============================================================================
 License/notice text SHA-256: da4d60bfcfd15870aa69e0d0891796d7075a860c54e7b38ec5ccd353c66049ed
-serial2@0.2.38: LICENSE-APACHE
+serial2@0.2.39: LICENSE-APACHE
 
 Copyright 2021, Maarten de Vries <maarten@de-vri.es>
 
@@ -21092,7 +21135,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: df9cfd06d8a44d9a671eadd39ffd97f166481da015a30f45dfd27886209c5922
-mime@0.3.17: LICENSE-MIT
+mime@0.3.18: LICENSE-MIT
 
 Copyright (c) 2014 Sean McArthur
 
@@ -21117,7 +21160,7 @@ THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: e0456cbab4f7b5e7203e678faff37eadbdfef02e822db3b7a52a1dd9d3dc514a
-notify@8.2.0: LICENSE-CC0
+notify@8.2.1: LICENSE-CC0
 
 Creative Commons CC0 1.0 Universal
 
@@ -21194,7 +21237,7 @@ USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ==============================================================================
 License/notice text SHA-256: e271993808fec50ab29350b39539cdec611a9103f827e0aa26d61da70e2d33f8
-webpki-roots@1.0.10: LICENSE
+webpki-roots@1.0.11: LICENSE
 
 # Community Data License Agreement - Permissive - Version 2.0
 
@@ -21609,7 +21652,7 @@ THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: eba684204073ed715c4abb48129acdfd2bff8ae48339e6a7da3b341d3027b7f0
-font-types@0.12.6: LICENSE-APACHE
+font-types@0.12.7: LICENSE-APACHE
 read-fonts@0.41.0: LICENSE-APACHE
 skrifa@0.44.0: LICENSE-APACHE
 
@@ -21817,7 +21860,7 @@ according to those terms.
 
 ==============================================================================
 License/notice text SHA-256: ef8a9b3247488f8901ca60de9b17b745d7bd67e5ec1e622f80d62364572200d8
-tracy-client-sys@0.29.0: tracy/libbacktrace/LICENSE
+tracy-client-sys@0.30.1: tracy/libbacktrace/LICENSE
 
 # Copyright (C) 2012-2016 Free Software Foundation, Inc.
 
@@ -21853,7 +21896,7 @@ tracy-client-sys@0.29.0: tracy/libbacktrace/LICENSE
 License/notice text SHA-256: efcfee7981ff72431fffb06925cad00a23dce079ed4354f61030ad5abdb78829
 redox_syscall@0.4.1: LICENSE
 redox_syscall@0.5.18: LICENSE
-redox_syscall@0.9.4: LICENSE
+redox_syscall@0.9.5: LICENSE
 
 Copyright (c) 2017 Redox OS Developers
 
@@ -21950,7 +21993,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ==============================================================================
 License/notice text SHA-256: f35468024534e0f4f16bb94cd0e88c87fbd1314f919c2645a07d350fb77b40c0
-arboard@3.6.1: LICENSE-MIT.txt
+arboard@3.7.0: LICENSE-MIT.txt
 
 MIT License
 
@@ -21976,7 +22019,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: f3c9fe731c701ed77fd5fbaac573872af04dc5869385eb9bd5e3c73c42713814
-svgtypes@0.16.1: LICENSE-MIT
+svgtypes@0.16.2: LICENSE-MIT
 
 Copyright (c) 2018 Yevhenii Reizner
 
@@ -22027,7 +22070,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: f49d7e15695022ed1dcd72eb88adf16c9e3fa7f2de63cd71963ba233d3d51264
-svgtypes@0.16.1: AUTHORS
+svgtypes@0.16.2: AUTHORS
 
 # This is the list of svgtypes' significant contributors.
 #
@@ -22100,7 +22143,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: f68878c9ca61b25d4b2c470de571cb85ce97804a62bb153607f7e0e0d2684c8a
-inotify-sys@0.1.5: LICENSE
+inotify-sys@0.1.8: LICENSE
 
 Copyright (c) Hanno Braun and contributors
 
@@ -22583,7 +22626,7 @@ DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: f7715d38a3fa1b4ac97c5729740752505a39cb92ee83ab5b102aeb5eaa7cdea4
-ordered-float@5.5.0: LICENSE-MIT
+ordered-float@5.5.1: LICENSE-MIT
 
 Copyright (c) 2015 Jonathan Reem
 
@@ -23259,7 +23302,7 @@ SOFTWARE.
 
 ==============================================================================
 License/notice text SHA-256: fa0598d520497731445a5bc89a2b3d47896d95568bd2be255b7bc43d771b9994
-ron@0.12.2: LICENSE-MIT
+ron@0.12.3: LICENSE-MIT
 
 Copyright (c) 2017 RON developers
 
@@ -23552,7 +23595,7 @@ AUTHORS: (ordered alphabetically)
 
 ==============================================================================
 License/notice text SHA-256: fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899
-roxmltree@0.21.1: LICENSE-MIT
+roxmltree@0.21.2: LICENSE-MIT
 
 The MIT License (MIT)
 

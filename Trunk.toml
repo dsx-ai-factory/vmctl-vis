@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: MIT
 
-trunk-version = ">=0.21.14"
+trunk-version = ">=0.22.1"
 
 [build]
 target = "web/index.html"

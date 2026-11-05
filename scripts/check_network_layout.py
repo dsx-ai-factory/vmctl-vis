@@ -4,7 +4,7 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2"]
+# dependencies = ["playwright>=1.64.1,<2"]
 # ///
 """Check both network layouts in the packaged browser app, without a backend.
 

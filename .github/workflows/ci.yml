@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
         with:
-          toolchain: '1.95.0'
+          toolchain: '1.99.1'
           components: rustfmt
       - run: cargo fmt --all --check
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
@@ -67,7 +67,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
         with:
-          toolchain: '1.95.0'
+          toolchain: '1.99.1'
           targets: wasm32-unknown-unknown
           components: clippy
       - name: Keep only the pinned Rust toolchain
@@ -89,8 +89,8 @@ jobs:
       - run: cargo clippy --locked -p vmctl-vis-web --target wasm32-unknown-unknown --all-features -- -D warnings
       - name: Install prebuilt Trunk
         run: |
-          curl --fail --location --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/trunk.tar.gz"
-          echo "f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b  $RUNNER_TEMP/trunk.tar.gz" | sha256sum --check
+          curl --fail --location --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.1/trunk-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/trunk.tar.gz"
+          echo "2ab8d548fd5ed9cda50906f61fd8654204e7893bd52ebbfd90533862b7d71ee1  $RUNNER_TEMP/trunk.tar.gz" | sha256sum --check
           mkdir -p "$RUNNER_TEMP/trunk-bin"
           tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$RUNNER_TEMP/trunk-bin" trunk
           echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
@@ -98,7 +98,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
-      - run: python -m pip install playwright==1.64.0
+      - run: python -m pip install playwright==1.64.1
       - name: Install Chromium and system dependencies
         run: |
           # Extra feeds on hosted runners can fail independently of Ubuntu.
@@ -162,7 +162,7 @@ jobs:
         run: sudo apt-get install -y xvfb ffmpeg libxkbcommon-x11-0 mesa-vulkan-drivers
       - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
         with:
-          toolchain: '1.95.0'
+          toolchain: '1.99.1'
           targets: ${{ matrix.target }}
           components: clippy
       - name: Keep only the pinned Rust toolchain

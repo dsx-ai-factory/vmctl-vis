@@ -4,7 +4,7 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["PyYAML>=6,<7"]
+# dependencies = ["PyYAML>=6.0.3,<7"]
 # ///
 """Generate real UDP, HTTP, and VXLAN traffic across a running vmctl stack.
 

@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 # /// script
-# requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2", "pillow>=13,<14"]
+# requires-python = ">=3.11"
+# dependencies = ["playwright>=1.64.1,<2", "pillow>=13,<14"]
 # ///
 """Bounded, offline interaction audit for the actual packaged canvas editor.
 

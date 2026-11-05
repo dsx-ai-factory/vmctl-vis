@@ -584,7 +584,9 @@ fn clipped_pulses_keep_every_visible_triangle_exactly() {
                 ] {
                     let visible = |mesh: &egui::Mesh| -> Vec<_> {
                         mesh.indices
-                            .chunks_exact(3)
+                            .as_chunks::<3>()
+                            .0
+                            .iter()
                             .map(|i| {
                                 [
                                     mesh.vertices[i[0] as usize],
@@ -630,7 +632,7 @@ fn nodule_is_local_centered_on_the_cable_and_invisible_at_wrap() {
     assert!(alphas.contains(&0));
     // Each cross-section widens symmetrically around the cable centerline;
     // only the edge antialiasing fades, while the belly stays solid.
-    for row in mesh.vertices.chunks_exact(5) {
+    for row in mesh.vertices.as_chunks::<5>().0 {
         assert_eq!(row[2].pos.y, 0.);
         assert!((row[0].pos.y + row[4].pos.y).abs() < 0.001);
         assert!((row[1].pos.y + row[3].pos.y).abs() < 0.001);

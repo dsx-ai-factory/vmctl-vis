@@ -78,7 +78,7 @@ and cleanup; ordinary unit tests do not validate real virtualization.
 
 | Component | Source-release relationship | Review action |
 | --- | --- | --- |
-| Rust 1.95.0, Trunk 0.21.14 and its downloaded tools | Build tools installed by the developer | Record tool versions and download sources; no tool binaries are shipped |
+| Rust 1.99.1, Trunk 0.22.1 and its downloaded tools | Build tools installed by the developer | Record tool versions and download sources; no tool binaries are shipped |
 | Python, Playwright/Chromium, actionlint, Gitleaks, cargo-audit and GitHub Actions | Test and review infrastructure | Review pinned workflow versions and keep scanner/database versions with results |
 | vmctl and its plugins | Separately installed external runtime | Confirm public availability, supported interface and its independent release approval |
 | Ubuntu images and apt-installed packages in examples | Downloaded/built when a user runs examples | Review recipes and third-party sources; built VM images are outside this release |

@@ -110,7 +110,7 @@ separately.
 ## Reproduce locally
 
 The Rust toolchain is pinned in `rust-toolchain.toml`. CI uses the same toolchain,
-the checked-in lockfile, and Trunk 0.21.14. After installing the Linux development
+the checked-in lockfile, and Trunk 0.22.1. After installing the Linux development
 libraries listed in the workflow, run:
 
 ```sh

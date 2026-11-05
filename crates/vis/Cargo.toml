@@ -16,13 +16,13 @@ profile-tracy = ["profile", "dep:tracing-tracy"]
 [dependencies]
 anyhow.workspace = true
 profiling.workspace = true
-regex = "1.11"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
-ehttp = { version = "0.7", features = ["json"] }
-resvg = { version = "0.49", default-features = false, features = ["text"] }
+regex = "1.13.1"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"], optional = true }
+ehttp = { version = "0.7.3", features = ["json"] }
+resvg = { version = "0.49.0", default-features = false, features = ["text"] }
 serde_json.workspace = true
 serde.workspace = true
-vt100 = "0.18"
+vt100 = "0.18.1"
 vmctl-vis-core.workspace = true
 vmctl-vis-api.workspace = true
 egui_dock = { version = "0.21.1", features = ["serde"] }
@@ -32,11 +32,11 @@ eframe = { workspace = true, features = ["wgpu", "x11", "wayland"] }
 tempfile.workspace = true
 tokio.workspace = true
 tracing-chrome = { version = "0.7.2", optional = true }
-tracing-tracy = { version = "0.11.4", default-features = false, features = ["enable", "only-localhost"], optional = true }
+tracing-tracy = { version = "0.12.0", default-features = false, features = ["enable", "only-localhost"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe = { workspace = true, features = ["glow"] }
-js-sys = "0.3.106"
+js-sys = "0.3.107"
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 tracing-wasm = { version = "0.2.1", optional = true }

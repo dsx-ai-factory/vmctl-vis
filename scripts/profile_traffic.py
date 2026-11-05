@@ -4,7 +4,7 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2"]
+# dependencies = ["playwright>=1.64.1,<2"]
 # ///
 """Profile a live stack's traffic visualization at a fixed 1500x960 viewport.
 

@@ -4,12 +4,12 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2"]
+# dependencies = ["playwright>=1.64.1,<2"]
 # ///
 """Exercise a packaged browser app, including real uploads and artifact downloads.
 
 Build with `just web-build`, install Chromium with
-`uv run --with 'playwright>=1.64,<2' playwright install chromium`, then run
+`uv run --with 'playwright>=1.64.1,<2' playwright install chromium`, then run
 `uv run scripts/check_web.py`. Use --browser to select an installed Chromium.
 Screenshots and downloaded artifacts are saved under artifacts/web-check/.
 

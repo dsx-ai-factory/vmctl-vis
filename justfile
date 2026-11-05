@@ -42,7 +42,7 @@ examples-check *args:
 # Install the browser target and current Trunk packaging tool.
 web-setup:
     rustup target add wasm32-unknown-unknown
-    cargo install --locked trunk --version 0.21.14
+    cargo install --locked trunk --version 0.22.1
 
 # Build and serve the optimized browser app and backend (accepts a stack path and backend flags).
 web *args:

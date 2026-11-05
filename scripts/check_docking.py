@@ -4,7 +4,7 @@
 
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["playwright>=1.64,<2"]
+# dependencies = ["playwright>=1.64.1,<2"]
 # ///
 """Exercise shared panel docking and integrated terminal groups using controlled fixtures.
 No real VMs are modified. The egui canvas uses a fixed 1500x960 viewport.

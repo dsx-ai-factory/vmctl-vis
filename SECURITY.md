@@ -35,6 +35,12 @@ grants the named browser origin full backend access; only configure origins you
 control. For remote access, use an authenticated SSH tunnel to a loopback listener.
 Do not expose this service through a public reverse proxy or port forward.
 
+The packaged browser UI sets a Content Security Policy that allows scripts from
+its own origin and the build's explicitly hashed inline scripts. It blocks other
+inline scripts and JavaScript evaluation while allowing WebAssembly compilation.
+Serve the UI only from an origin you control; scripts already hosted on that
+origin and browser extensions are outside this policy's protection.
+
 The app has no multi-user authorization, role separation, or tenant isolation.
 The intended boundary is one trusted user controlling their own vmctl host. Packet
 captures, terminal output, manifests, screenshots, scenario recordings, and saved

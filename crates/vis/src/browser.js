@@ -46,15 +46,51 @@ export function setDirty(value) {
     if (dirty) window.addEventListener("beforeunload", beforeUnload);
     else window.removeEventListener("beforeunload", beforeUnload);
 }
+const connectionStorageKey = "vmctl-vis.launcher-connection";
+
+function savedLauncherConnection() {
+    try {
+        const saved = JSON.parse(window.sessionStorage.getItem(connectionStorageKey));
+        if (Array.isArray(saved) && saved.length === 2
+            && saved.every(value => typeof value === "string") && saved[0]) {
+            return saved;
+        }
+    } catch { /* Storage may be unavailable or contain an older value. */ }
+    return null;
+}
+
+export function rememberLauncherConnection(endpoint, token) {
+    const url = new URL(window.location.href);
+    const connection = new URLSearchParams(url.hash.slice(1));
+    try {
+        // Keep credentials for this tab's reloads, not in persistent preferences.
+        window.sessionStorage.setItem(connectionStorageKey, JSON.stringify([endpoint, token]));
+        if (!connection.has("token") && !connection.has("backend")) return;
+        connection.delete("token");
+        connection.delete("backend");
+    } catch {
+        // If session storage is blocked, retain the launch information in the
+        // fragment so a refresh can still reconnect, including after dialog edits.
+        connection.set("backend", endpoint);
+        if (token) connection.set("token", token);
+        else connection.delete("token");
+    }
+    url.hash = connection.toString();
+    if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, "", url);
+    }
+}
+
 export function launcherConnection() {
     const url = new URL(window.location.href);
     const connection = new URLSearchParams(url.hash.slice(1));
-    const token = connection.get("token") || "";
-    if (token) {
-        url.hash = "";
-        window.history.replaceState(null, "", url);
-    }
-    const endpoint = connection.get("backend") || (url.port === "8080" ? "http://127.0.0.1:8787" : url.origin);
+    const saved = savedLauncherConnection();
+    const defaultEndpoint = url.port === "8080" ? "http://127.0.0.1:8787" : url.origin;
+    const explicit = connection.has("backend") || connection.has("token");
+    const endpoint = (explicit ? connection.get("backend") || defaultEndpoint
+        : saved?.[0] || defaultEndpoint).trim().replace(/\/+$/, "");
+    const token = connection.has("token") ? connection.get("token")
+        : saved?.[0] === endpoint ? saved[1] : "";
     return JSON.stringify([endpoint, token]);
 }
 

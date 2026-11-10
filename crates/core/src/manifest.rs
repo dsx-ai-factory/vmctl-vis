@@ -246,7 +246,7 @@ pub fn topology(doc: &Document) -> Topology {
                     .or_insert_with(|| external_network(name));
                 t.edges.push(edge(
                     format!("device-nic:{key}:{binding}"),
-                    &id,
+                    &format!("device:{}", d.source),
                     net.id.clone(),
                     EdgeKind::Nic,
                     format!("{binding}:{}", d.port),

@@ -40,11 +40,16 @@ pub(super) fn network_members(t: &Topology) -> BTreeMap<&str, BTreeSet<&str>> {
     members
 }
 
-fn machine_order<'a>(t: &'a Topology, counts: &BTreeMap<String, usize>) -> Vec<&'a Node> {
+fn endpoint_order<'a>(t: &'a Topology, counts: &BTreeMap<String, usize>) -> Vec<&'a Node> {
     let mut machines: Vec<_> = t
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Machine)
+        .filter(|n| {
+            matches!(
+                n.kind,
+                NodeKind::Machine | NodeKind::Device | NodeKind::Missing
+            )
+        })
         .collect();
     machines.sort_by_key(|n| (std::cmp::Reverse(counts[n.id.as_str()]), &n.id));
     machines
@@ -266,7 +271,7 @@ fn resource_groups<'a>(
     presidents: &'a BTreeMap<String, String>,
 ) -> Vec<ResourceGroup<'a>> {
     profiling::scope!("layout.resource_groups");
-    let machines = machine_order(t, counts);
+    let machines = endpoint_order(t, counts);
     let elected: BTreeSet<_> = presidents.values().map(String::as_str).collect();
     let leaders: Vec<_> = machines
         .iter()
@@ -596,7 +601,7 @@ pub(super) fn sync_overview(
                 owner_groups.insert(owner, group);
             }
         }
-        let machines = machine_order(t, counts);
+        let machines = endpoint_order(t, counts);
         order = machines
             .iter()
             .filter(|n| leaders.contains(&n.id) && owner_groups.contains_key(n.id.as_str()))
@@ -800,7 +805,7 @@ pub(super) fn sync_focus(
     let members = members(t, network);
     positions.retain(|id, _| members.contains(id.as_str()));
     let elected = presidents(t, counts).get(network).cloned();
-    let machines: Vec<_> = machine_order(t, counts)
+    let machines: Vec<_> = endpoint_order(t, counts)
         .into_iter()
         .filter(|n| members.contains(n.id.as_str()) && Some(&n.id) != elected.as_ref())
         .collect();

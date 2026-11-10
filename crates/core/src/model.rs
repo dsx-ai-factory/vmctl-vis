@@ -112,7 +112,7 @@ pub struct Edge {
 }
 
 impl Topology {
-    /// Count outgoing NIC connections, including native uplinks and parallel NICs.
+    /// Count outgoing NIC connections on their VM or device, including parallel NICs.
     /// Use the complete topology when counts must survive visibility filtering.
     pub fn nic_counts(&self) -> BTreeMap<String, usize> {
         profiling::scope!("topology.nic_counts");

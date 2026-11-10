@@ -46,6 +46,8 @@ impl Launcher {
     pub fn connect(&mut self, endpoint: String, token: String) {
         self.endpoint = endpoint.trim().trim_end_matches('/').into();
         self.token = token.trim().into();
+        #[cfg(target_arch = "wasm32")]
+        super::web::remember_launcher_connection(&self.endpoint, &self.token);
         self.draft_endpoint = self.endpoint.clone();
         self.draft_token = self.token.clone();
         self.draft_use_token = !self.token.is_empty();

@@ -40,6 +40,8 @@ Connection tokens are off by default. Use `just web --require-token` to require 
 
 Selecting **File → Open live stack** adds `?stack=<stack-id>` to the browser URL.
 Bookmark or copy this URL to reopen that config after connecting to its backend.
+Refreshing the page restores the selected stack and the backend connection saved
+for that browser tab, including settings entered in the connection dialog.
 If the backend requires a token, append the launcher's `#token=…` fragment.
 
 [Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)

@@ -29,6 +29,7 @@ OUT = ROOT / "artifacts/live-stack-url-check"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--browser")
 parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+parser.add_argument("--require-token", action="store_true")
 args = parser.parse_args()
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -51,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix="vmctl-stack-url-") as directory:
             "--listen", "127.0.0.1:0",
             "--vm-bin", str(vm),
             "--dist", str(args.dist.resolve()),
+            *(["--require-token"] if args.require_token else []),
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -196,10 +198,8 @@ with tempfile.TemporaryDirectory(prefix="vmctl-stack-url-") as directory:
             page.screenshot(path=str(OUT / "deep-link.png"))
             page.unroute(manifest_url, renamed_manifest)
 
-            # Reload keeps the selection. Authenticated deployments consume
-            # their token fragment, so supply it again before reloading.
-            if token:
-                page.evaluate("token => history.replaceState(null, '', location.href + '#token=' + token)", token)
+            # A normal reload must restore both the connection and selected
+            # stack after the launch token has been removed from the address.
             with page.expect_response(lambda response: response.url == manifest_url and response.ok):
                 page.reload()
                 loaded()

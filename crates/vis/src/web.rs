@@ -10,6 +10,8 @@ use wasm_bindgen::prelude::*;
 extern "C" {
     #[wasm_bindgen(js_name = launcherConnection)]
     fn launcher_connection() -> String;
+    #[wasm_bindgen(js_name = rememberLauncherConnection)]
+    pub(super) fn remember_launcher_connection(endpoint: &str, token: &str);
     #[wasm_bindgen(catch, js_name = chooseYaml)]
     async fn choose_yaml() -> std::result::Result<JsValue, JsValue>;
     #[wasm_bindgen(catch, js_name = downloadFile)]

@@ -123,7 +123,8 @@ jobs:
           name: web-dist
           path: ${{ runner.temp }}/web-dist-check
       - name: Verify browser artifact contents
-        run: diff --brief --recursive dist "$RUNNER_TEMP/web-dist-check"
+        # Trunk's transient lock is hidden and is not included in the artifact.
+        run: diff --brief --recursive --exclude=.trunk-lock dist "$RUNNER_TEMP/web-dist-check"
 
   native:
     name: ${{ matrix.platform }}

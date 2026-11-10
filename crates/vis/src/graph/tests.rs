@@ -244,7 +244,7 @@ fn single_vm_network_cards_select_focus_and_drag_with_their_vm() {
     assert!((g.scene(&t, &t.nic_counts()).cards[id].center() - center - delta).length() < 0.01);
     if let Some(group) = scene.groups.iter().find(|g| g.members.contains(owner)) {
         for member in &group.members {
-            assert_eq!(g.positions[member] - before[member], delta);
+            assert!((g.positions[member] - before[member] - delta).length() < 0.01);
         }
     }
     let point = h.point(&g, g.scene(&t, &t.nic_counts()).cards[id].center());
@@ -2335,4 +2335,51 @@ fn multiple_upstream_hubs_sort_by_nics_and_work_with_a_single_rack() {
         "no rack remains to justify an upstream tier"
     );
     assert_eq!(g.positions["vm:z-hub"].y, 0.0);
+}
+
+#[test]
+fn single_host_devices_stack_to_the_right_with_short_connections() {
+    for count in [1, 2, 3, 8] {
+        let mut source = String::from("version: '0.6'\ndevices:\n");
+        for i in 0..count {
+            source.push_str(&format!("  board-{i}: {{image: device}}\n"));
+        }
+        source.push_str("vms:\n  host:\n    image: base\n    devices:\n");
+        for i in 0..count {
+            source.push_str(&format!("      port-{i}: {{source: board-{i}, port: p}}\n"));
+        }
+        let t = manifest::topology(&Document::from_upload("row.yaml", source.as_bytes()).unwrap());
+        for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+            let mut g = Graph::default();
+            g.set_network_layout(mode);
+            g.sync(&t, &t.nic_counts());
+            let scene = g.scene(&t, &t.nic_counts());
+            let host = scene.cards["vm:host"];
+            let mut previous: Option<Rect> = None;
+            for i in 0..count {
+                let id = format!("device:board-{i}");
+                let device = scene.cards[&id];
+                assert!(host.right() < device.left());
+                assert!(device.top() >= host.top());
+                assert!(device.bottom() <= host.bottom());
+                if let Some(previous) = previous {
+                    assert_eq!(previous.left(), device.left());
+                    assert!(previous.bottom() < device.top());
+                }
+                let edge = t
+                    .edges
+                    .iter()
+                    .find(|e| e.kind == EdgeKind::Device && e.to == id)
+                    .unwrap();
+                let path = scene.attachment_path(&t, edge).unwrap();
+                assert_eq!(path.len(), 2);
+                assert_eq!(path[0].y, path[1].y);
+                assert_eq!(path[0].x, host.right());
+                assert_eq!(path[1].x, device.left());
+                assert!(path[1].x - path[0].x <= 50.0);
+                previous = Some(device);
+            }
+            assert_rack_boxes(&scene);
+        }
+    }
 }

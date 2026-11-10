@@ -165,6 +165,7 @@ pub(super) struct OverviewConstraints {
     egress: BTreeSet<String>,
     top_order: Vec<String>,
     rack_order: Vec<String>,
+    device_offsets: BTreeMap<String, (String, Vec2)>,
 }
 
 impl OverviewConstraints {
@@ -188,7 +189,23 @@ impl OverviewConstraints {
     }
 
     fn constrain(&self, positions: &mut BTreeMap<String, Pos2>) {
+        let devices: Vec<_> = self
+            .device_offsets
+            .keys()
+            .filter_map(|id| positions.get(id).map(|p| (id.clone(), *p)))
+            .collect();
         constrain_tiers(&self.egress, &self.upstream, positions);
+        positions.extend(devices);
+    }
+
+    fn constrain_devices(&self, positions: &mut BTreeMap<String, Pos2>) {
+        for (device, (host, offset)) in &self.device_offsets {
+            if let Some(origin) = positions.get(host).copied()
+                && let Some(position) = positions.get_mut(device)
+            {
+                *position = origin + *offset;
+            }
+        }
     }
 
     /// Leave incomplete or reordered layouts untouched for the full placement
@@ -353,7 +370,65 @@ fn resource_groups<'a>(
 
 // Keep device attachments next to their machines. Power-only controllers go
 // below the devices, so host traffic never has to wrap around a BMC card.
+fn device_stacks<'a>(
+    index: &TopologyIndex<'a>,
+    positions: &BTreeMap<String, Pos2>,
+) -> BTreeMap<&'a str, Vec<&'a str>> {
+    let mut stacks = BTreeMap::<&str, Vec<&str>>::new();
+    for node in positions
+        .keys()
+        .filter_map(|id| index.nodes.get(id.as_str()))
+        .filter(|n| n.kind == NodeKind::Device)
+    {
+        // A shared device retains the placement between its attached VMs.
+        let owners: BTreeSet<_> = index
+            .incoming(&node.id)
+            .filter(|e| e.kind == EdgeKind::Device)
+            .map(|e| e.from.as_str())
+            .collect();
+        if owners.len() != 1 {
+            continue;
+        }
+        let owner = index
+            .incoming(&node.id)
+            .filter(|e| e.kind == EdgeKind::Device && positions.contains_key(&e.from))
+            .min_by(|a, b| {
+                positions[&a.from]
+                    .x
+                    .total_cmp(&positions[&b.from].x)
+                    .then(a.from.cmp(&b.from))
+            });
+        if let Some(owner) = owner {
+            stacks
+                .entry(owner.from.as_str())
+                .or_default()
+                .push(node.id.as_str());
+        }
+    }
+    stacks
+}
+
 fn group_positions(
+    index: &TopologyIndex<'_>,
+    counts: &BTreeMap<String, usize>,
+    group: &ResourceGroup<'_>,
+    leaders: &BTreeSet<String>,
+) -> BTreeMap<String, Pos2> {
+    let mut positions = group_base_positions(index, counts, group, leaders);
+    for (host, devices) in device_stacks(index, &positions) {
+        let origin = positions[host];
+        let step = CARD_SIZE.y / devices.len() as f32;
+        for (i, device) in devices.iter().enumerate() {
+            positions.insert(
+                (*device).to_owned(),
+                origin + vec2(COLUMN, -CARD_SIZE.y / 2.0 + step * (i as f32 + 0.5)),
+            );
+        }
+    }
+    positions
+}
+
+fn group_base_positions(
     index: &TopologyIndex<'_>,
     counts: &BTreeMap<String, usize>,
     group: &ResourceGroup<'_>,
@@ -406,6 +481,22 @@ fn group_positions(
             *id,
         )
     });
+    // Reserve the column beside a single host for its device stack.
+    if endpoints.len() == 1
+        && !shared_devices.is_empty()
+        && group.ids.len() == 1 + shared_devices.len() + controllers.len()
+    {
+        let mut positions = BTreeMap::from([(endpoints[0].to_owned(), pos2(0.0, 0.0))]);
+        shared_devices.sort();
+        let management_y = DEVICE_ROW;
+        for (i, id) in shared_devices.into_iter().enumerate() {
+            positions.insert(id.to_owned(), pos2((i + 1) as f32 * COLUMN, 0.0));
+        }
+        for (i, id) in controllers.into_iter().enumerate() {
+            positions.insert(id.to_owned(), pos2(i as f32 * COLUMN, management_y));
+        }
+        return positions;
+    }
     if endpoints.len() == 2
         && (1..=2).contains(&shared_devices.len())
         && group.ids.len() == endpoints.len() + shared_devices.len() + controllers.len()
@@ -528,7 +619,7 @@ fn group_positions(
         .ids
         .iter()
         .copied()
-        .filter(|id| index.nodes[id].kind != NodeKind::Machine)
+        .filter(|id| index.nodes[id].kind != NodeKind::Machine && !positions.contains_key(*id))
         .collect();
     // Stable ownership order keeps shared devices between their attached groups.
     devices.sort();
@@ -631,7 +722,20 @@ pub(super) fn sync_overview(
             .filter(|id| !upstream.contains(*id))
             .collect();
     }
+    let mut device_offsets = BTreeMap::new();
+    for group in &groups {
+        let local = group_positions(&index, counts, group, &leaders);
+        for (host, devices) in device_stacks(&index, &local) {
+            for device in devices {
+                device_offsets.insert(
+                    device.to_owned(),
+                    (host.to_owned(), local[device] - local[host]),
+                );
+            }
+        }
+    }
     let constraints = OverviewConstraints {
+        device_offsets,
         valid: index
             .nodes
             .keys()
@@ -777,6 +881,10 @@ pub(super) fn sync_overview(
         occupied.insert(card(p).expand(24.0));
     }
     for (id, mut p) in desired {
+        if constraints.device_offsets.contains_key(&id) {
+            positions.entry(id).or_insert(p);
+            continue;
+        }
         if positions.contains_key(&id) {
             continue;
         }
@@ -791,6 +899,7 @@ pub(super) fn sync_overview(
         occupied.insert(card(p).expand(24.0));
     }
     constraints.constrain(positions);
+    constraints.constrain_devices(positions);
     constraints
 }
 
@@ -993,10 +1102,22 @@ impl Scene {
     ) -> Self {
         profiling::scope!("layout.overview");
         let index = TopologyIndex::new(t);
-        let cards = positions
+        let mut cards: BTreeMap<_, _> = positions
             .iter()
             .map(|(id, p)| (id.clone(), card(*p)))
             .collect();
+        for devices in device_stacks(&index, positions).values() {
+            let count = devices.len();
+            if count > 1 {
+                let height = CARD_SIZE.y / count as f32 * 0.9;
+                for device in devices {
+                    cards.insert(
+                        (*device).to_owned(),
+                        Rect::from_center_size(positions[*device], vec2(CARD_SIZE.x, height)),
+                    );
+                }
+            }
+        }
         let presidents = presidents(t, counts);
         let mut scene = Self {
             cards,
@@ -1343,12 +1464,9 @@ impl Scene {
         for edge in &edges {
             let a = self.cards[&edge.from];
             let b = self.cards[&edge.to];
-            if a.center().y == b.center().y {
-                continue;
-            }
             for (id, own, peer) in [(&edge.from, a, b), (&edge.to, b, a)] {
                 slots
-                    .entry((id, own.center().y >= peer.center().y, side(id, peer)))
+                    .entry((id, own.center().y > peer.center().y, side(id, peer)))
                     .or_default()
                     .push((&edge.id, peer.center()));
             }
@@ -1408,6 +1526,24 @@ impl Scene {
             .collect();
         let mut tracks = BTreeMap::<u32, Tracks>::new();
         for edge in edges {
+            let a = self.cards[&edge.from];
+            let b = self.cards[&edge.to];
+            // Stacked devices use matching side ports across the narrow gap.
+            if b.left() > a.right() && b.top() >= a.top() && b.bottom() <= a.bottom() {
+                let (i, count) = peers[edge.id.as_str()];
+                let spacing = 12.0_f32.min(b.height() / (count + 1) as f32);
+                let y = b.center().y + (i as f32 - (count - 1) as f32 / 2.0) * spacing;
+                let start = pos2(a.right(), y);
+                let end = pos2(b.left(), y);
+                if !self.cards.iter().any(|(id, rect)| {
+                    id != &edge.from
+                        && id != &edge.to
+                        && rect.intersects(Rect::from_two_pos(start, end))
+                }) {
+                    self.device_paths.insert(edge.id.clone(), vec![start, end]);
+                    continue;
+                }
+            }
             let same_row = self.cards[&edge.from].center().y == self.cards[&edge.to].center().y;
             if same_row {
                 let a = self.cards[&edge.from];
@@ -1428,12 +1564,26 @@ impl Scene {
                 if obstacle_index.any(Rect::from_two_pos(start, end), |index| {
                     card_ids[index] != &edge.from && card_ids[index] != &edge.to
                 }) {
-                    let stub = vec2(if right { 12.0 } else { -12.0 }, 0.0);
-                    if let Some(route) = router.route(start + stub, end - stub) {
-                        path = std::iter::once(start)
-                            .chain(route)
-                            .chain(std::iter::once(end))
-                            .collect();
+                    // Nonadjacent peers leave and enter from below; never
+                    // thread a horizontal cable through an intervening device.
+                    let start = port(&edge.from, false, &edge.id);
+                    let end = port(&edge.to, false, &edge.id);
+                    let track =
+                        cable_track(tracks.entry(start.y.to_bits()).or_default(), start.x, end.x);
+                    let y = start.y + 36.0 + track as f32 * 12.0;
+                    path = vec![start, pos2(start.x, y), pos2(end.x, y), end];
+                    if path.windows(2).any(|pair| {
+                        obstacle_index.any(Rect::from_two_pos(pair[0], pair[1]), |index| {
+                            card_ids[index] != &edge.from && card_ids[index] != &edge.to
+                        })
+                    }) {
+                        let stub = vec2(0.0, 12.0);
+                        if let Some(route) = router.route(start + stub, end + stub) {
+                            path = std::iter::once(start)
+                                .chain(route)
+                                .chain(std::iter::once(end))
+                                .collect();
+                        }
                     }
                 }
                 self.device_paths.insert(edge.id.clone(), path);

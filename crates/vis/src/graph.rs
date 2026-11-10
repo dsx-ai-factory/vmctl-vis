@@ -1021,6 +1021,26 @@ impl Graph {
                         StrokeKind::Outside,
                     );
                 }
+                if n.kind == NodeKind::Device && r.height() < 60.0 * view.zoom {
+                    painter.rect(
+                        r,
+                        3.0,
+                        colors.canvas,
+                        Stroke::new(if active { 2.0 } else { 1.0 }, accent),
+                        StrokeKind::Inside,
+                    );
+                    let font = (15.0 * view.zoom).min(r.height() * 0.6);
+                    view.text(
+                        &painter,
+                        r,
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
+                        FontId::proportional(font),
+                        colors.text,
+                    );
+                    continue;
+                }
                 paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
                 let font = (15.0 * view.zoom).max(9.0);
                 view.text(

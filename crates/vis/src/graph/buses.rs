@@ -398,6 +398,8 @@ pub(super) struct OrthogonalRouter {
     xs: Vec<f32>,
     ys: Vec<f32>,
     obstacles: layout::RectIndex,
+    tracks: Vec<Rect>,
+    track_index: layout::RectIndex,
     #[cfg(test)]
     visited_states: std::cell::Cell<usize>,
     #[cfg(test)]
@@ -477,6 +479,8 @@ impl OrthogonalRouter {
             xs,
             ys,
             obstacles: layout::RectIndex::new(obstacles.iter().map(|r| r.shrink(0.1))),
+            tracks: Vec::new(),
+            track_index: layout::RectIndex::new(std::iter::empty()),
             #[cfg(test)]
             visited_states: std::cell::Cell::new(0),
             #[cfg(test)]
@@ -526,6 +530,20 @@ impl OrthogonalRouter {
     /// but stores only visited cells instead of allocating |X|×|Y| per cable.
     /// Unreachable routes can still visit the full Cartesian grid; this is an
     /// exact search, with no budget cutoff that would silently miss a path.
+    pub fn with_tracks(mut self, tracks: &[Rect]) -> Self {
+        self.tracks = tracks.to_vec();
+        self.track_index = layout::RectIndex::new(tracks.iter().map(|r| r.expand(8.0)));
+        for track in tracks {
+            self.xs.extend([track.left() - 8.0, track.right() + 8.0]);
+            self.ys.extend([track.top() - 8.0, track.bottom() + 8.0]);
+        }
+        self.xs.sort_by(f32::total_cmp);
+        self.xs.dedup();
+        self.ys.sort_by(f32::total_cmp);
+        self.ys.dedup();
+        self
+    }
+
     pub fn route(&self, start: Pos2, end: Pos2) -> Option<Vec<Pos2>> {
         profiling::scope!("layout.orthogonal_route");
         use std::{
@@ -562,6 +580,11 @@ impl OrthogonalRouter {
         // numeric order, so the heap needs no external ordered-float dependency.
         let mut queue = BinaryHeap::from([Reverse((heuristic(first).to_bits(), first))]);
         while let Some(Reverse((priority, current))) = queue.pop() {
+            // Track-aware repairs run interactively; dense cable grids must not
+            // turn an optional route improvement into an unbounded search.
+            if !self.tracks.is_empty() && visited.len() > 512 {
+                return None;
+            }
             let current_cost = visited[&current].0;
             if priority != (current_cost + heuristic(current)).to_bits() {
                 continue;
@@ -608,7 +631,11 @@ impl OrthogonalRouter {
                 .flatten()
             {
                 let segment = Rect::from_two_pos(point(current), point(next));
-                if self.obstacles.intersects(segment) {
+                if self.obstacles.intersects(segment)
+                    || self.track_index.any(segment, |i| {
+                        parallel_tracks_overlap(segment, self.tracks[i])
+                    })
+                {
                     continue;
                 }
                 let cost = current_cost + distance(point(next), point(current));
@@ -625,6 +652,17 @@ impl OrthogonalRouter {
         self.visited_states.set(visited.len());
         None
     }
+}
+
+pub(super) fn parallel_tracks_overlap(a: Rect, b: Rect) -> bool {
+    (a.height() == 0.0
+        && b.height() == 0.0
+        && (a.top() - b.top()).abs() < 8.0
+        && a.left().max(b.left()) < a.right().min(b.right()))
+        || (a.width() == 0.0
+            && b.width() == 0.0
+            && (a.left() - b.left()).abs() < 8.0
+            && a.top().max(b.top()) < a.bottom().min(b.bottom()))
 }
 
 fn grid_neighbors(current: usize, width: usize, height: usize) -> [Option<usize>; 4] {

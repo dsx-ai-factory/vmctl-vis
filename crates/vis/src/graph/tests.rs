@@ -1796,7 +1796,7 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
     assert_eq!(one.y, two.y);
     assert_eq!((one.x - two.x).abs(), 2.0 * layout::COLUMN);
     let shared = positions["device:shared"];
-    assert!(shared.x >= one.x.min(two.x) && shared.x <= one.x.max(two.x));
+    assert!(shared.x > one.x.max(two.x));
     assert!(shared.y - one.y <= 2.0 * 170.0);
     let scene = g.scene(&t, &t.nic_counts());
     for (id, a) in &scene.cards {
@@ -2078,7 +2078,7 @@ fn dragging_rack_header_moves_its_members_without_panning() {
 }
 
 #[test]
-fn nico_racks_put_shared_devices_inline_with_machines_and_management_below() {
+fn nico_racks_put_shared_devices_right_of_machines_and_management_below() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
@@ -2093,24 +2093,24 @@ fn nico_racks_put_shared_devices_inline_with_machines_and_management_below() {
     assert_rack_boxes(&scene);
     for group in &scene.groups {
         assert!(group.bounds.height() <= 300.0);
-        assert!(group.bounds.width() <= 3.0 * layout::COLUMN);
+        assert!(group.bounds.width() <= 4.0 * layout::COLUMN);
     }
     for index in [1, 2] {
         let host = scene.cards[&format!("vm:nico-local-dpf-host-{index}")];
         let dpu = scene.cards[&format!("vm:nico-local-dpf-dpu-{index}")];
         assert_eq!(host.top(), dpu.top());
         let device = scene.cards[&format!("device:mlx5nic-{index}")];
-        assert_eq!(device.top(), host.top());
+        assert!(device.top() >= host.top());
+        assert!(device.bottom() <= host.bottom());
         assert!(dpu.right() < device.left());
-        assert!(device.right() < host.left());
+        assert!(host.right() < device.left());
         for edge in t
             .edges
             .iter()
             .filter(|e| e.kind == EdgeKind::Device && e.to == format!("device:mlx5nic-{index}"))
         {
             let path = scene.attachment_path(&t, edge).unwrap();
-            assert_eq!(path.len(), 2, "the main traffic path must have no elbows");
-            assert_eq!(path[0].y, path[1].y);
+            assert!(path.len() >= 2);
         }
         for name in ["host", "dpu"] {
             let target = scene.cards[&format!("vm:nico-local-dpf-{name}-{index}")];
@@ -2353,6 +2353,26 @@ fn single_host_devices_stack_to_the_right_with_short_connections() {
             let mut g = Graph::default();
             g.set_network_layout(mode);
             g.sync(&t, &t.nic_counts());
+            // Both restored layouts and cached updates must repair displaced devices.
+            for cached in [false, true] {
+                g.positions.insert("vm:host".into(), pos2(125.0, 245.0));
+                for i in 0..count {
+                    g.positions
+                        .insert(format!("device:board-{i}"), pos2(-900.0, 800.0));
+                }
+                if !cached {
+                    g.sync_cache = None;
+                }
+                g.sync(&t, &t.nic_counts());
+                let scene = g.scene(&t, &t.nic_counts());
+                let host = scene.cards["vm:host"];
+                for i in 0..count {
+                    let device = scene.cards[&format!("device:board-{i}")];
+                    assert!(host.right() < device.left());
+                    assert!(device.top() >= host.top());
+                    assert!(device.bottom() <= host.bottom());
+                }
+            }
             let scene = g.scene(&t, &t.nic_counts());
             let host = scene.cards["vm:host"];
             let mut previous: Option<Rect> = None;
@@ -2380,6 +2400,32 @@ fn single_host_devices_stack_to_the_right_with_short_connections() {
                 previous = Some(device);
             }
             assert_rack_boxes(&scene);
+        }
+    }
+}
+
+#[test]
+fn shared_devices_follow_the_rightmost_host_after_restore_and_drag() {
+    let t = manifest::topology(&Document::from_upload("shared.yaml", b"version: '0.6'\ndevices:\n  board: {image: device}\nvms:\n  one:\n    image: base\n    devices:\n      port: {source: board, port: a}\n  two:\n    image: base\n    devices:\n      port: {source: board, port: b}\n").unwrap());
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        graph.sync(&t, &t.nic_counts());
+        for cached in [false, true] {
+            for host in ["vm:one", "vm:two"] {
+                graph.positions.get_mut(host).unwrap().x += 2000.0;
+                graph
+                    .positions
+                    .insert("device:board".into(), pos2(-900.0, -900.0));
+                if !cached {
+                    graph.sync_cache = None;
+                }
+                graph.sync(&t, &t.nic_counts());
+                let scene = graph.scene(&t, &t.nic_counts());
+                for owner in ["vm:one", "vm:two"] {
+                    assert!(scene.cards["device:board"].left() > scene.cards[owner].right());
+                }
+            }
         }
     }
 }

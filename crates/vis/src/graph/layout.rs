@@ -165,7 +165,7 @@ pub(super) struct OverviewConstraints {
     egress: BTreeSet<String>,
     top_order: Vec<String>,
     rack_order: Vec<String>,
-    device_offsets: BTreeMap<String, (String, Vec2)>,
+    device_hosts: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl OverviewConstraints {
@@ -190,20 +190,37 @@ impl OverviewConstraints {
 
     fn constrain(&self, positions: &mut BTreeMap<String, Pos2>) {
         let devices: Vec<_> = self
-            .device_offsets
+            .device_hosts
             .keys()
             .filter_map(|id| positions.get(id).map(|p| (id.clone(), *p)))
             .collect();
         constrain_tiers(&self.egress, &self.upstream, positions);
         positions.extend(devices);
+        self.constrain_devices(positions);
     }
 
     fn constrain_devices(&self, positions: &mut BTreeMap<String, Pos2>) {
-        for (device, (host, offset)) in &self.device_offsets {
-            if let Some(origin) = positions.get(host).copied()
-                && let Some(position) = positions.get_mut(device)
+        let mut stacks = BTreeMap::<&str, Vec<&str>>::new();
+        for (device, hosts) in &self.device_hosts {
+            if !positions.contains_key(device) {
+                continue;
+            }
+            if let Some(host) = hosts
+                .iter()
+                .filter(|host| positions.contains_key(*host))
+                .max_by(|a, b| positions[*a].x.total_cmp(&positions[*b].x).then(a.cmp(b)))
             {
-                *position = origin + *offset;
+                stacks.entry(host).or_default().push(device);
+            }
+        }
+        for (host, devices) in stacks {
+            let origin = positions[host];
+            let step = CARD_SIZE.y / devices.len() as f32;
+            for (i, device) in devices.iter().enumerate() {
+                positions.insert(
+                    (*device).to_owned(),
+                    origin + vec2(COLUMN, -CARD_SIZE.y / 2.0 + step * (i as f32 + 0.5)),
+                );
             }
         }
     }
@@ -380,19 +397,10 @@ fn device_stacks<'a>(
         .filter_map(|id| index.nodes.get(id.as_str()))
         .filter(|n| n.kind == NodeKind::Device)
     {
-        // A shared device retains the placement between its attached VMs.
-        let owners: BTreeSet<_> = index
-            .incoming(&node.id)
-            .filter(|e| e.kind == EdgeKind::Device)
-            .map(|e| e.from.as_str())
-            .collect();
-        if owners.len() != 1 {
-            continue;
-        }
         let owner = index
             .incoming(&node.id)
             .filter(|e| e.kind == EdgeKind::Device && positions.contains_key(&e.from))
-            .min_by(|a, b| {
+            .max_by(|a, b| {
                 positions[&a.from]
                     .x
                     .total_cmp(&positions[&b.from].x)
@@ -722,20 +730,15 @@ pub(super) fn sync_overview(
             .filter(|id| !upstream.contains(*id))
             .collect();
     }
-    let mut device_offsets = BTreeMap::new();
-    for group in &groups {
-        let local = group_positions(&index, counts, group, &leaders);
-        for (host, devices) in device_stacks(&index, &local) {
-            for device in devices {
-                device_offsets.insert(
-                    device.to_owned(),
-                    (host.to_owned(), local[device] - local[host]),
-                );
-            }
-        }
+    let mut device_hosts = BTreeMap::<String, BTreeSet<String>>::new();
+    for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
+        device_hosts
+            .entry(edge.to.clone())
+            .or_default()
+            .insert(edge.from.clone());
     }
     let constraints = OverviewConstraints {
-        device_offsets,
+        device_hosts,
         valid: index
             .nodes
             .keys()
@@ -881,7 +884,7 @@ pub(super) fn sync_overview(
         occupied.insert(card(p).expand(24.0));
     }
     for (id, mut p) in desired {
-        if constraints.device_offsets.contains_key(&id) {
+        if constraints.device_hosts.contains_key(&id) {
             positions.entry(id).or_insert(p);
             continue;
         }
@@ -899,7 +902,6 @@ pub(super) fn sync_overview(
         occupied.insert(card(p).expand(24.0));
     }
     constraints.constrain(positions);
-    constraints.constrain_devices(positions);
     constraints
 }
 
@@ -1624,6 +1626,142 @@ impl Scene {
             }
             self.device_paths.insert(edge.id.clone(), path);
         }
+        let mut paths = std::mem::take(&mut self.device_paths);
+        self.clear_stacked_routes(t, &mut paths);
+        self.device_paths = paths;
+    }
+
+    // Compact device stacks need side ports: vertical stubs can cross a sibling.
+    fn clear_stacked_routes(&self, t: &Topology, paths: &mut BTreeMap<String, Vec<Pos2>>) {
+        let mut edges: Vec<_> = t
+            .edges
+            .iter()
+            .filter(|e| paths.contains_key(&e.id))
+            .collect();
+        edges.sort_by_key(|e| &e.id);
+        let mut used: Vec<Rect> = self
+            .nic_paths
+            .values()
+            .flat_map(|path| path.windows(2).map(|p| Rect::from_two_pos(p[0], p[1])))
+            .collect();
+        let card_ids: Vec<_> = self.cards.keys().collect();
+        let cards = RectIndex::new(self.cards.values().copied());
+        let groups = RectIndex::new(self.groups.iter().map(|group| group.bounds));
+        for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Power) {
+            if let Some(path) =
+                self.build_attachment_path(edge, &cards, &card_ids, &groups, self.bounds().right())
+            {
+                used.extend(path.windows(2).map(|p| Rect::from_two_pos(p[0], p[1])));
+            }
+        }
+        for (ordinal, edge) in edges.iter().enumerate() {
+            let target = self.endpoint(&edge.to);
+            let fraction = |node: &str| {
+                let peers: Vec<_> = edges
+                    .iter()
+                    .filter(|e| e.from == node || self.endpoint(&e.to) == node)
+                    .collect();
+                let height = self.cards[node].height();
+                let index = peers.iter().position(|e| e.id == edge.id).unwrap();
+                if peers.len() == 1 {
+                    0.5
+                } else {
+                    (4.0 + index as f32 * (height - 8.0) / (peers.len() - 1) as f32) / height
+                }
+            };
+            let clear = |path: &[Pos2]| {
+                path.windows(2).all(|pair| {
+                    let segment = Rect::from_two_pos(pair[0], pair[1]);
+                    !self.cards.iter().any(|(id, rect)| {
+                        id != &edge.from
+                            && id != target
+                            && rect
+                                .expand(8.0_f32.min(rect.height() * 0.4))
+                                .intersects(segment)
+                    }) && (edge.kind != EdgeKind::Device
+                        || !used
+                            .iter()
+                            .any(|other| super::buses::parallel_tracks_overlap(segment, *other)))
+                })
+            };
+            let path = paths.get_mut(&edge.id).unwrap();
+            if !clear(path) {
+                let a = self.cards[&edge.from];
+                let b = self.cards[target];
+                'route: {
+                    let padding = 10.0
+                        + if edge.kind == EdgeKind::Nic {
+                            ordinal as f32 * 0.001
+                        } else {
+                            0.0
+                        };
+                    let region = a.union(b).expand(COLUMN);
+                    let obstacles: Vec<_> = self
+                        .cards
+                        .values()
+                        .map(|r| r.expand(padding))
+                        .filter(|r| r.intersects(region))
+                        .collect();
+                    let tracks: Vec<_> = used
+                        .iter()
+                        .filter(|r| r.intersects(region))
+                        .map(|r| r.intersect(region))
+                        .collect();
+                    let router = super::buses::OrthogonalRouter::new(&obstacles);
+                    let router = if edge.kind == EdgeKind::Device {
+                        router.with_tracks(&tracks)
+                    } else {
+                        router
+                    };
+                    let stub = padding + 2.0;
+                    let ports = |rect: Rect, f: f32| {
+                        [
+                            (
+                                pos2(rect.right(), rect.top() + rect.height() * f),
+                                vec2(stub, 0.0),
+                            ),
+                            (
+                                pos2(rect.left(), rect.top() + rect.height() * f),
+                                vec2(-stub, 0.0),
+                            ),
+                            (
+                                pos2(rect.left() + rect.width() * f, rect.top()),
+                                vec2(0.0, -stub),
+                            ),
+                            (
+                                pos2(rect.left() + rect.width() * f, rect.bottom()),
+                                vec2(0.0, stub),
+                            ),
+                        ]
+                    };
+                    let starts: Vec<_> = [fraction(&edge.from), 0.15, 0.35, 0.65, 0.85]
+                        .into_iter()
+                        .flat_map(|f| ports(a, f))
+                        .collect();
+                    let ends: Vec<_> = [fraction(target), 0.15, 0.35, 0.65, 0.85]
+                        .into_iter()
+                        .flat_map(|f| ports(b, f))
+                        .collect();
+                    for ((start, start_offset), (end, end_offset)) in starts
+                        .into_iter()
+                        .flat_map(|start| ends.iter().copied().map(move |end| (start, end)))
+                        .take(16)
+                    {
+                        if let Some(route) = router.route(start + start_offset, end + end_offset) {
+                            let candidate: Vec<_> = std::iter::once(start)
+                                .chain(route)
+                                .chain(std::iter::once(end))
+                                .collect();
+                            if clear(&candidate) {
+                                *path = candidate;
+                                break 'route;
+                            }
+                        }
+                    }
+                }
+            }
+            used.extend(path.windows(2).map(|p| Rect::from_two_pos(p[0], p[1])));
+        }
     }
 
     fn route_nics(&mut self, t: &Topology) {
@@ -1809,6 +1947,7 @@ impl Scene {
             } // Preserve member -> network direction for traffic.
             paths.insert(edge.id.clone(), path);
         }
+        self.clear_stacked_routes(t, &mut paths);
         self.nic_paths = paths;
     }
 }
@@ -2114,6 +2253,14 @@ mod performance_tests {
         let counts = topology.nic_counts();
         let mut positions = BTreeMap::new();
         let constraints = sync_overview(topology, &counts, &mut positions, 3);
+        for edge in topology.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
+            assert!(
+                positions[&edge.to].x > positions[&edge.from].x,
+                "{} must be right of {}",
+                edge.to,
+                edge.from
+            );
+        }
         let mut results = Vec::new();
         let mut fast_paths = 0;
         let mut fallbacks = 0;
@@ -2134,6 +2281,14 @@ mod performance_tests {
             }
             let cached_ms = started.elapsed().as_secs_f64() * 1000.0;
             assert_eq!(actual, expected, "{case}");
+            for (device, hosts) in &constraints.device_hosts {
+                for host in hosts {
+                    assert!(
+                        actual[device].x > actual[host].x,
+                        "{case}: {device} must be right of {host}"
+                    );
+                }
+            }
             results.push(serde_json::json!({
                 "case":case,"fast_path":fast_path,"full_ms":full_ms,"cached_ms":cached_ms,
             }));
@@ -2165,10 +2320,27 @@ mod performance_tests {
     fn profile_stack_drag_constraints() {
         let path = std::env::var("VMCTL_VIS_PROFILE_STACK").expect("VMCTL_VIS_PROFILE_STACK");
         let doc = vmctl_vis_core::Document::load(std::path::Path::new(&path)).unwrap();
-        println!(
-            "{}",
-            compare_constraint_paths(&vmctl_vis_core::manifest::topology(&doc))
-        );
+        let topology = vmctl_vis_core::manifest::topology(&doc);
+        println!("{}", compare_constraint_paths(&topology));
+        let counts = topology.nic_counts();
+        let mut positions = BTreeMap::new();
+        sync_overview(&topology, &counts, &mut positions, 3);
+        let started = std::time::Instant::now();
+        let mut scene = Scene::overview_cards(&topology, &counts, &positions);
+        println!("cards: {:?}", started.elapsed());
+        scene.route_nics(&topology);
+        println!("nics: {:?}", started.elapsed());
+        scene.route_devices(&topology);
+        println!("devices: {:?}", started.elapsed());
+        scene.cache_attachment_paths(&topology);
+        for edge in topology.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
+            assert!(
+                scene.cards[&edge.to].left() > scene.cards[&edge.from].right(),
+                "{}",
+                edge.id
+            );
+        }
+        println!("scene: {:?}", started.elapsed());
     }
 
     #[test]
@@ -2289,7 +2461,7 @@ mod performance_tests {
             let dpu = positions[&format!("vm:dpu-{index}")];
             let device = positions[&format!("device:board-{index}")];
             assert_eq!(host - dpu, vec2(2.0 * COLUMN, 0.0));
-            assert_eq!(device - dpu, vec2(COLUMN, 0.0));
+            assert_eq!(device - host, vec2(COLUMN, 0.0));
             if index > 0 {
                 let previous = positions[&format!("vm:dpu-{}", index - 1)];
                 if index % 3 == 0 {

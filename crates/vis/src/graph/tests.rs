@@ -1485,7 +1485,7 @@ fn elections_update_after_edits_and_hiding_a_president() {
 }
 
 #[test]
-fn native_uplinks_count_and_unrelated_hidden_networks_do_not_change_the_president() {
+fn native_uplinks_belong_to_devices_and_hidden_networks_do_not_change_the_president() {
     let doc = Document::from_upload(
         "uplinks.yaml",
         br#"
@@ -1507,23 +1507,29 @@ vms:
         node.fields.clear();
     }
     let counts = t.nic_counts();
-    assert_eq!(layout::presidents(&t, &counts)["network:shared"], "vm:b");
+    assert_eq!(counts["device:switch"], 1);
+    assert_eq!(counts["vm:b"], 1);
+    assert_eq!(
+        layout::presidents(&t, &counts)["network:other"],
+        "device:switch"
+    );
+    assert_eq!(layout::presidents(&t, &counts)["network:shared"], "vm:a");
     let mut graph = Graph::default();
     graph.set_visible(&ResourceId::new(ResourceKind::Network, "other"), false);
     let visible = graph.visible_topology(&t);
     assert_eq!(
         layout::presidents(&visible, &counts)["network:shared"],
-        "vm:b"
+        "vm:a"
     );
     assert_eq!(visible.nic_counts()["vm:b"], 1);
     graph.sync(&visible, &counts);
     assert_eq!(
         graph.scene(&visible, &counts).presidents["network:shared"],
-        "vm:b"
+        "vm:a"
     );
     graph.focus("network:shared", &visible);
     graph.sync(&visible, &counts);
-    assert!(graph.focus_positions["vm:b"].y < graph.focus_positions["vm:a"].y);
+    assert!(graph.focus_positions["vm:a"].y < graph.focus_positions["vm:b"].y);
 
     graph.set_visible(&ResourceId::new(ResourceKind::Vm, "b"), false);
     let visible = graph.visible_topology(&t);

@@ -9,7 +9,12 @@ use std::hash::{Hash, Hasher};
 
 pub(super) struct AttachmentIndex {
     nics: HashMap<String, HashMap<String, Option<usize>>>,
-    bindings: HashMap<String, HashMap<String, usize>>,
+    bindings: HashMap<String, HashMap<String, BindingAttachment>>,
+}
+
+struct BindingAttachment {
+    edge: usize,
+    nic: Option<usize>,
 }
 
 impl AttachmentIndex {
@@ -19,6 +24,12 @@ impl AttachmentIndex {
             nics: HashMap::new(),
             bindings: HashMap::new(),
         };
+        let edges: HashMap<_, _> = t
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(ordinal, edge)| (edge.id.as_str(), ordinal))
+            .collect();
         for (ordinal, edge) in t.edges.iter().enumerate() {
             if edge.kind == EdgeKind::Nic {
                 let (Some(vm), Some(network)) = (
@@ -45,11 +56,26 @@ impl AttachmentIndex {
                     edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
                 );
                 if let Some(binding) = edge.id.strip_prefix(&prefix) {
+                    let nic = edges
+                        .get(format!("device-nic:{}:{binding}", vm.name).as_str())
+                        .copied();
+                    if let Some(nic) = nic
+                        && let Some(network) = lookups.snapshot_node(t, &t.edges[nic].to)
+                        && is_network(network.kind)
+                    {
+                        index
+                            .nics
+                            .entry(vm.name.clone())
+                            .or_default()
+                            .entry(network.name.clone())
+                            .and_modify(|entry| *entry = None)
+                            .or_insert(Some(nic));
+                    }
                     index
                         .bindings
                         .entry(vm.name.clone())
                         .or_default()
-                        .insert(binding.into(), ordinal);
+                        .insert(binding.into(), BindingAttachment { edge: ordinal, nic });
                 }
             }
         }
@@ -166,23 +192,31 @@ impl Graph {
                 let Some(vm) = endpoint.vm.as_deref() else {
                     continue;
                 };
-                let nic = attachments
-                    .nics
-                    .get(vm)
-                    .and_then(|networks| networks.get(&f.network))
-                    .copied()
-                    .flatten()
-                    .and_then(|index| t.edges.get(index));
-                let binding = endpoint
-                    .binding
-                    .as_deref()
-                    .and_then(|binding| {
-                        attachments
-                            .bindings
-                            .get(vm)
-                            .and_then(|bindings| bindings.get(binding))
-                    })
-                    .and_then(|&index| t.edges.get(index));
+                let binding = endpoint.binding.as_deref().and_then(|binding| {
+                    attachments
+                        .bindings
+                        .get(vm)
+                        .and_then(|bindings| bindings.get(binding))
+                });
+                // A measured binding identifies its own uplink even when the
+                // VM has ordinary NICs or other device ports on that network.
+                let nic = if endpoint.binding.is_some() {
+                    binding.and_then(|binding| binding.nic)
+                } else {
+                    attachments
+                        .nics
+                        .get(vm)
+                        .and_then(|networks| networks.get(&f.network))
+                        .copied()
+                        .flatten()
+                }
+                .and_then(|index| t.edges.get(index))
+                .filter(|edge| {
+                    lookups
+                        .snapshot_node(t, &edge.to)
+                        .is_some_and(|network| network.name == f.network)
+                });
+                let binding = binding.and_then(|binding| t.edges.get(binding.edge));
                 for edge in [nic, binding].into_iter().flatten() {
                     if !seen.insert((&edge.id, direction))
                         || !self.scene_edge_visible(edge, t, scene)

@@ -5,23 +5,38 @@
   "issues": [
     {
       "id": "dispatch-missing-upstream-notice",
-      "packages": ["dispatch@0.2.0"],
-      "status": "unresolved",
+      "packages": [
+        "dispatch@0.2.0"
+      ],
+      "status": "scope-clarified-osrb-assessment-requested",
       "finding": "The published crate declares MIT and names its author, but neither its Cargo VCS revision nor the current upstream repository includes a license or copyright notice. The included standard MIT reference text does not replace a missing upstream notice.",
       "evidence": "https://github.com/SSheldon/rust-dispatch/tree/82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748",
-      "required_action": "Obtain an OSRB disposition or an authoritative upstream notice for this source-only dependency. Do not invent a copyright notice or silently waive the gap."
+      "required_action": "OSRB to assess the recorded notice gap for the source-only/customer-fetched dependency scope; no authoritative upstream notice is invented.",
+      "distribution_scope": "Implementation sources and generated bindings are customer-fetched, not included in the NVIDIA source release. License/provenance evidence documents are included.",
+      "scope_evidence": "compliance/source-release-scope.md; Cargo.lock; compliance/dependencies.json; .cargo/config.toml; tracked-file inventory"
     },
     {
       "id": "objc2-apple-sdk-provenance",
-      "packages": ["objc2@0.6.5", "block2@0.6.2", "dispatch2@0.3.1", "objc2-encode@4.1.0", "objc2-*@0.3.2"],
-      "status": "unresolved",
+      "packages": [
+        "objc2@0.6.5",
+        "block2@0.6.2",
+        "dispatch2@0.3.1",
+        "objc2-encode@4.1.0",
+        "objc2-*@0.3.2"
+      ],
+      "status": "scope-clarified-osrb-assessment-requested",
       "finding": "Upstream LICENSE.md states that the crates derive from Apple SDKs and raises uncertainty about permission to distribute derived works. Its permissive Cargo license expressions do not settle this provenance question.",
       "evidence": "https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
-      "required_action": "Have OSRB assess Apple SDK-derived declarations for the planned public source release and customer build workflow."
+      "required_action": "OSRB to assess OSS compliance in the source-only/customer-fetched scope; refer unresolved Apple SDK/Xcode contractual interpretation to the BU attorney. The recorded question is not itself an approval blocker.",
+      "distribution_scope": "Implementation sources and generated bindings are customer-fetched, not included in the NVIDIA source release. License/provenance evidence documents are included.",
+      "scope_evidence": "compliance/source-release-scope.md; Cargo.lock; compliance/dependencies.json; .cargo/config.toml; tracked-file inventory"
     },
     {
       "id": "winapi-upstream-correspondence",
-      "packages": ["winapi-i686-pc-windows-gnu@0.4.0", "winapi-x86_64-pc-windows-gnu@0.4.0"],
+      "packages": [
+        "winapi-i686-pc-windows-gnu@0.4.0",
+        "winapi-x86_64-pc-windows-gnu@0.4.0"
+      ],
       "status": "review-required",
       "finding": "The published architecture crates omit license files and Cargo VCS revision metadata. Supplements use the pinned winapi 0.3.9 tag, where both architecture manifests declare version 0.4.0 and MIT/Apache-2.0. This is version-correspondence evidence, not a claim that the full published crate was rebuilt from that commit.",
       "evidence": "https://github.com/retep998/winapi-rs/tree/796a8e6c2971dc2ff1bcff166e6671284f9b5b6b",
@@ -29,7 +44,17 @@
     },
     {
       "id": "compound-and-alternative-licenses",
-      "packages": ["dpi@0.1.2", "epaint_default_fonts@0.36.2", "matchit@0.8.4", "r-efi@5.3.0", "r-efi@6.0.0", "ring@0.17.14", "self_cell@1.3.0", "tracy-client-sys@0.30.1", "unicode-ident@1.0.27"],
+      "packages": [
+        "dpi@0.1.2",
+        "epaint_default_fonts@0.36.2",
+        "matchit@0.8.4",
+        "r-efi@5.3.0",
+        "r-efi@6.0.0",
+        "ring@0.17.14",
+        "self_cell@1.3.0",
+        "tracy-client-sys@0.30.1",
+        "unicode-ident@1.0.27"
+      ],
       "status": "review-required",
       "finding": "The inventory preserves complete upstream license expressions, including AND obligations, font licenses, exceptions, and OR alternatives. No alternative has been selected and no copyleft exception has been approved.",
       "evidence": "compliance/dependencies.json",

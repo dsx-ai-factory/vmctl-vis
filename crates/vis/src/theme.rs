@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: MIT
 
-//! Gruvbox-inspired hard-contrast palettes, shared by widgets and canvas painting.
-//! Includes palette values from Gruvbox by Pavel Pertsev (morhetz), declared MIT.
+//! NVIDIA-authored cool neutral palettes, shared by widgets and canvas painting.
 //! Pinned reference and complete license terms: see NOTICE and compliance/manual-assets.json.
 use eframe::egui::{self, Color32, Stroke};
 use vmctl_vis_core::NodeKind;
@@ -38,42 +37,42 @@ impl Palette {
     pub fn for_theme(theme: egui::Theme) -> Self {
         match theme {
             egui::Theme::Dark => Self {
-                canvas: hex(0x1d2021),
-                panel: hex(0x282828),
-                raised: hex(0x3c3836),
-                border: hex(0x7c6f64),
-                grid: hex(0x3c3836),
-                text: hex(0xfbf1c7),
-                muted: hex(0xbdae93),
-                accent: hex(0xfabd2f),
-                on_accent: hex(0x1d2021),
-                warning: hex(0xfe8019),
-                red: hex(0xff6b59), // Lifted red keeps small error labels readable.
-                green: hex(0xb8bb26),
-                yellow: hex(0xfabd2f),
-                blue: hex(0x83a598),
-                purple: hex(0xd3869b),
-                aqua: hex(0x8ec07c),
-                orange: hex(0xfe8019),
+                canvas: hex(0x101722),
+                panel: hex(0x182333),
+                raised: hex(0x233145),
+                border: hex(0x72849b),
+                grid: hex(0x28384c),
+                text: hex(0xeef4fc),
+                muted: hex(0xa6b5c8),
+                accent: hex(0xb4df63),
+                on_accent: hex(0x14200b),
+                warning: hex(0xffbc66),
+                red: hex(0xff8495),
+                green: hex(0xa9d56e),
+                yellow: hex(0xe6cb75),
+                blue: hex(0x8bc7ff),
+                purple: hex(0xc4acff),
+                aqua: hex(0x78d8cb),
+                orange: hex(0xffb386),
             },
             egui::Theme::Light => Self {
-                canvas: hex(0xf9f5d7),
-                panel: hex(0xfbf1c7),
-                raised: hex(0xebdbb2),
-                border: hex(0x928374),
-                grid: hex(0xd5c4a1),
-                text: hex(0x282828),
-                muted: hex(0x665c54),
-                accent: hex(0xaf3a03),
-                on_accent: hex(0xfbf1c7),
-                warning: hex(0xaf3a03),
-                red: hex(0x9d0006),
-                green: hex(0x66680d),
-                yellow: hex(0x805400), // Deeper accents keep small labels legible on ivory.
-                blue: hex(0x076678),
-                purple: hex(0x8f3f71),
-                aqua: hex(0x356a46),
-                orange: hex(0xaf3a03),
+                canvas: hex(0xf4f7fc),
+                panel: hex(0xffffff),
+                raised: hex(0xe8eef7),
+                border: hex(0x67758a),
+                grid: hex(0xced8e6),
+                text: hex(0x182538),
+                muted: hex(0x52647d),
+                accent: hex(0x35671c),
+                on_accent: hex(0xffffff),
+                warning: hex(0x875000),
+                red: hex(0xb0213b),
+                green: hex(0x35671c),
+                yellow: hex(0x765400),
+                blue: hex(0x175b9b),
+                purple: hex(0x6341a5),
+                aqua: hex(0x126a65),
+                orange: hex(0x904600),
             },
         }
     }
@@ -237,4 +236,57 @@ pub fn save(storage: &mut dyn eframe::Storage, theme: egui::Theme) {
         }
         .into(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn luminance(color: Color32) -> f64 {
+        let linear = |channel: u8| {
+            let value = f64::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f64 {
+        let a = luminance(a);
+        let b = luminance(b);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn palette_text_remains_readable_in_both_themes() {
+        for theme in [egui::Theme::Dark, egui::Theme::Light] {
+            let palette = Palette::for_theme(theme);
+            for background in [palette.canvas, palette.panel, palette.raised] {
+                for text in [palette.text, palette.muted] {
+                    assert!(
+                        contrast(text, background) >= 4.5,
+                        "{theme:?}: {text:?} on {background:?}"
+                    );
+                }
+            }
+            assert!(contrast(palette.on_accent, palette.accent) >= 4.5);
+            for semantic in [
+                palette.red,
+                palette.green,
+                palette.yellow,
+                palette.blue,
+                palette.purple,
+                palette.aqua,
+                palette.orange,
+            ] {
+                assert!(
+                    contrast(semantic, palette.panel) >= 3.0,
+                    "{theme:?}: {semantic:?}"
+                );
+            }
+        }
+    }
 }

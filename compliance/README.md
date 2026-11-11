@@ -44,10 +44,7 @@ copies are retained to preserve distinct upstream notices and pinned provenance.
 Standard license references under `compliance/license-reference-texts/` are
 identified by SPDX license name and exact text path in
 [license-reference-texts.json](license-reference-texts.json). They
-are evidence copies, not a second project license grant. The Gruvbox MIT
-reference and attribution are under
-[compliance/manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/](manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/),
-including [MIT-license-reference.txt](manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/MIT-license-reference.txt).
+are evidence copies, not a second project license grant.
 
 ## Release scope and scanner identities
 

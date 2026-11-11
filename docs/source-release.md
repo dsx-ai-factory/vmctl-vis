@@ -29,7 +29,7 @@ adding them to the public source tree.
 | `compliance/license-supplements.json` | Pinned upstream texts omitted from crate archives |
 | `compliance/license-reference-texts.json` | Pinned standard license references; these do not substitute for missing author notices |
 | `compliance/dependency-review.json` | Unresolved dependency license and provenance questions |
-| `compliance/manual-assets.json`, `.csv` | Manually inventoried copied palette and its provenance |
+| `compliance/manual-assets.json`, `.csv` | Inventory of any non-Cargo copied assets (currently empty) |
 | `SECURITY.md`, `docs/architecture.md` | Trust boundaries, supported deployment and reporting route |
 | CI and Security workflow results | Tests, Clippy, advisory scan, notice freshness and history secret scan |
 
@@ -84,7 +84,6 @@ and cleanup; ordinary unit tests do not validate real virtualization.
 | Ubuntu images and apt-installed packages in examples | Downloaded/built when a user runs examples | Review recipes and third-party sources; built VM images are outside this release |
 | FFmpeg and Linux graphics/capture tools | Optional external runtime tools | Keep external installation and redistribution scope explicit |
 | DSX/GB300 reference models and screenshots | Generated source/data and recorded images | Review cited public documents and local model provenance; inspect images for private data |
-| Gruvbox palette | Copied/adapted source values | Preserve upstream MIT declaration, author attribution and complete MIT terms in the manual inventory |
 
 Embedded fonts are included in the Cargo inventory and notice collection. Review
 Ubuntu-font-1.0/OFL terms and exported font outlines if binary or generated-asset

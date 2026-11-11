@@ -1,0 +1,211 @@
+{
+  "scanner_evidence": [
+    "nspect-vmctl-vis-13.json: two linebender/vello@0.1.0 records",
+    "nspect-vmctl-vis-26.json: two tower-rs/tower@0.3.3 records"
+  ],
+  "interpretation": "Repository labels merged distinct crate identities during name/version deduplication. Resolve each label to the full set of exact locked crates; the raw API does not identify which identical row belongs to which crate. No arbitrary one-to-one scanner row assignment is claimed.",
+  "packages": [
+    {
+      "name": "vello_common",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/vello_common@0.1.0",
+      "repository": "https://github.com/linebender/vello",
+      "source_revision": "1b63b04c03873d81109b25316a7a523bec17b5e6",
+      "crate_sha256": "b2e9aed918117e8152c9eddfd8362d73c465c23f26c44786aa331707b8a64fa2",
+      "license_expression": "Apache-2.0 OR MIT",
+      "download_url": "https://static.crates.io/crates/vello_common/vello_common-0.1.0.crate",
+      "license_url": "https://docs.rs/crate/vello_common/0.1.0/source/Cargo.toml",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+          "url": "https://docs.rs/crate/vello_common/0.1.0/source/LICENSE-APACHE",
+          "origin": "crate"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec",
+          "url": "https://docs.rs/crate/vello_common/0.1.0/source/LICENSE-MIT",
+          "origin": "crate"
+        }
+      ],
+      "dependency_edges": [
+        {
+          "from": "glifo@0.2.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "vello_cpu@0.1.0",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        }
+      ],
+      "vcs_path_in_repository": "sparse_strips/vello_common",
+      "archive_notice_paths": [
+        "vello_common-0.1.0/LICENSE-APACHE",
+        "vello_common-0.1.0/LICENSE-MIT"
+      ],
+      "scanner_label": "linebender/vello",
+      "baseline_id": "B180",
+      "selected_license": "MIT",
+      "verification": "Cached published crate checksum matches Cargo.lock/inventory; manifest identity and Cargo VCS source revision verified"
+    },
+    {
+      "name": "vello_cpu",
+      "version": "0.1.0",
+      "purl": "pkg:cargo/vello_cpu@0.1.0",
+      "repository": "https://github.com/linebender/vello",
+      "source_revision": "1b63b04c03873d81109b25316a7a523bec17b5e6",
+      "crate_sha256": "ac7349e1f55f6b801c7c277958df4ea53e7f20f21e8014910ad888b2ecda93ea",
+      "license_expression": "Apache-2.0 OR MIT",
+      "download_url": "https://static.crates.io/crates/vello_cpu/vello_cpu-0.1.0.crate",
+      "license_url": "https://docs.rs/crate/vello_cpu/0.1.0/source/Cargo.toml",
+      "notice_files": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9",
+          "url": "https://docs.rs/crate/vello_cpu/0.1.0/source/LICENSE-APACHE",
+          "origin": "crate"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "adf157330f722fe7cfd5964a2a6974eff851b718228c6735724a11706e6f4dec",
+          "url": "https://docs.rs/crate/vello_cpu/0.1.0/source/LICENSE-MIT",
+          "origin": "crate"
+        }
+      ],
+      "dependency_edges": [
+        {
+          "from": "epaint@0.36.2",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        }
+      ],
+      "vcs_path_in_repository": "sparse_strips/vello_cpu",
+      "archive_notice_paths": [
+        "vello_cpu-0.1.0/LICENSE-APACHE",
+        "vello_cpu-0.1.0/LICENSE-MIT"
+      ],
+      "scanner_label": "linebender/vello",
+      "baseline_id": "B180",
+      "selected_license": "MIT",
+      "verification": "Cached published crate checksum matches Cargo.lock/inventory; manifest identity and Cargo VCS source revision verified"
+    },
+    {
+      "name": "tower-layer",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/tower-layer@0.3.3",
+      "repository": "https://github.com/tower-rs/tower",
+      "source_revision": "fec9e559e276ba9609f939d3b0d2e4fa0504de6f",
+      "crate_sha256": "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e",
+      "license_expression": "MIT",
+      "download_url": "https://static.crates.io/crates/tower-layer/tower-layer-0.3.3.crate",
+      "license_url": "https://docs.rs/crate/tower-layer/0.3.3/source/Cargo.toml",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "4249c8e6c5ebb85f97c77e6457c6fafc1066406eb8f1ef61e796fbdc5ff18482",
+          "url": "https://docs.rs/crate/tower-layer/0.3.3/source/LICENSE",
+          "origin": "crate"
+        }
+      ],
+      "dependency_edges": [
+        {
+          "from": "axum-core@0.5.6",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "axum@0.8.9",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "tower-http@0.7.1",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "tower@0.5.3",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        }
+      ],
+      "vcs_path_in_repository": "tower-layer",
+      "archive_notice_paths": [
+        "tower-layer-0.3.3/LICENSE"
+      ],
+      "scanner_label": "tower-rs/tower",
+      "baseline_id": "B346",
+      "selected_license": "MIT",
+      "verification": "Cached published crate checksum matches Cargo.lock/inventory; manifest identity and Cargo VCS source revision verified"
+    },
+    {
+      "name": "tower-service",
+      "version": "0.3.3",
+      "purl": "pkg:cargo/tower-service@0.3.3",
+      "repository": "https://github.com/tower-rs/tower",
+      "source_revision": "646804d77eebf072dac180cb5e1256b9ee7e0229",
+      "crate_sha256": "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3",
+      "license_expression": "MIT",
+      "download_url": "https://static.crates.io/crates/tower-service/tower-service-0.3.3.crate",
+      "license_url": "https://docs.rs/crate/tower-service/0.3.3/source/Cargo.toml",
+      "notice_files": [
+        {
+          "path": "LICENSE",
+          "sha256": "4249c8e6c5ebb85f97c77e6457c6fafc1066406eb8f1ef61e796fbdc5ff18482",
+          "url": "https://docs.rs/crate/tower-service/0.3.3/source/LICENSE",
+          "origin": "crate"
+        }
+      ],
+      "dependency_edges": [
+        {
+          "from": "axum-core@0.5.6",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "axum@0.8.9",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "hyper-util@0.1.21",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "tower-http@0.7.1",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        },
+        {
+          "from": "tower@0.5.3",
+          "workspace": false,
+          "kind": "normal",
+          "target": null
+        }
+      ],
+      "vcs_path_in_repository": "tower-service",
+      "archive_notice_paths": [
+        "tower-service-0.3.3/LICENSE"
+      ],
+      "scanner_label": "tower-rs/tower",
+      "baseline_id": "B346",
+      "selected_license": "MIT",
+      "verification": "Cached published crate checksum matches Cargo.lock/inventory; manifest identity and Cargo VCS source revision verified"
+    }
+  ]
+}

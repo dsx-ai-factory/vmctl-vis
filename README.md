@@ -59,5 +59,8 @@ cargo run --release -- --scenario examples/scenarios/editor.yaml
 
 [MIT](LICENSE). See [NOTICE](NOTICE) for file-specific exceptions and
 [THIRD_PARTY_NOTICE](THIRD_PARTY_NOTICE) for dependency licenses.
+The retained [Apache-2.0 license text](LICENSES/Apache-2.0.txt) covers the
+file-specific Apache exceptions. The [supplementary license inventory](compliance/README.md)
+links the collected upstream notices and provenance evidence.
 
 [Security policy](SECURITY.md) · [Contribution policy](CONTRIBUTING.md)

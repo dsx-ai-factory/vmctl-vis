@@ -48,3 +48,10 @@ are evidence copies, not a second project license grant. The Gruvbox MIT
 reference and attribution are under
 [compliance/manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/](manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/),
 including [MIT-license-reference.txt](manual-assets/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/MIT-license-reference.txt).
+
+## Release scope and scanner identities
+
+[Source release scope and Apple-related provenance](source-release-scope.md)
+distinguishes included evidence from customer-fetched implementations.
+[Exact package identity reconciliation](scanner-identity-reconciliation.json)
+resolves repository-level Vello and Tower scanner labels to their locked crates.

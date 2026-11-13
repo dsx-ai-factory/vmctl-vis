@@ -213,14 +213,51 @@ NICs to one network remain distinct. Network headers and borders select the
 existing network resource; the band's interior remains available for panning.
 External networks have a second outline and an explicit external label.
 
-Power and device bindings form resource groups. For two machines sharing one
-or two devices, the device with the most bindings sits between the machines;
-other devices and power-only controllers sit below. Same-row device bindings
-use separate, straight side ports, keeping the main traffic path clear of BMC
-cards. Larger groups put devices before power-only controllers and reserve
-space for their cable fans. Obstructed management NICs use the outside of the
-group. Device routes use distinct ports and tracks, avoid intervening cards
-after dragging, and are shared by cable drawing, traffic animation, and exports.
+Power and device bindings form resource groups. A device docks into its host:
+it sits flush against the host's right edge, keyed into it by a tab, and the
+binding draws no cable. The devices of one host stack top to bottom. Up to
+three fit a standard host; more make the host taller, downward, so it keeps its
+row. A docked device has no placement of its own and follows its host through
+restores and drags. Only a declared device docks: a binding to a missing source
+keeps the free card that reports it, joined to its host by a link.
+
+A device bound by several machines docks a card into each of them, so no
+binding ever needs a cable. The cards are one resource: each counts the hosts
+and, where the piece has room, names the ports its host binds; selecting any of
+them selects the device and highlights them all, and a dashed tie joins them
+while the device is highlighted. The tie passes below any taller host standing between two cards.
+The device is still counted, framed, hidden and inspected once. Its own ID
+names the card in its rightmost host's dock, which is where its stored position
+points; its other cards are derived from their hosts.
+
+Every cable ending at a docked device gets its own port on the card's free
+right edge and its own lane beside the dock. Docks stacked in one column share
+the gutter beside it, so lanes are numbered across the column and no two of its
+cables run along the same line; a column with more cables than fit at the
+standard pitch spaces them closer instead of widening the gutter. A shared
+device's native NIC belongs to the card on the machine whose binding declares
+it. Cables leaving upward take the upper ports, and the inner lanes of those
+starting above them, so cables leaving one way do not cross each other; a cable
+turning back into the same dock may cross the others at a right angle. A cable
+meets its own cards only at their edge. One rerouted around a card keeps to its
+lane beside the docks of its column, unless a card stands in the lane itself,
+and a bus cable whose lane is blocked moves to the nearest free channel at its
+own offset.
+
+Layout reserves the column beside each host and moves lower rows below a taller
+host. That room is made when cards are placed, so an edit that gives a host its
+first dock, or more devices than a standard host holds, places the overview
+again. A dock covers its host's right edge: the host's own cables use its other
+edges, and supporting links take the first gutter clear of every card they
+pass, running under any taller host between their upper end and that gutter.
+Links between cards on one row, or on rows with no clear band between them,
+pass over the top. A link of a network led by a docked device takes a port and
+a lane there like a cable. Resources placed below a taller host, egress
+included, start below its whole dock. Rack boxes enclose the lanes their docks can use, identically in both
+network layouts. Power-only controllers sit below their targets. Obstructed
+management NICs use the outside of the group. Measured traffic on a binding
+crosses its joint, above both cards. Joints and device cables are shared by
+cable drawing, traffic animation, and exports.
 
 Network focus projects the same topology into an enclosing rectangle containing
 only member VMs and labeled NIC ports. Each port retains its edge identity and

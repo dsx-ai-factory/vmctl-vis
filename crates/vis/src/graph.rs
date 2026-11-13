@@ -67,6 +67,7 @@ pub struct Graph {
     positions: BTreeMap<String, Pos2>,
     rack_memberships: Vec<BTreeSet<String>>,
     upstream_nodes: BTreeSet<String>,
+    dock_footprints: BTreeMap<String, usize>,
     focus_positions: BTreeMap<String, Pos2>,
     focused: Option<String>,
     overview_camera: Option<(f32, Vec2)>,
@@ -106,6 +107,7 @@ impl Default for Graph {
             positions: BTreeMap::new(),
             rack_memberships: Vec::new(),
             upstream_nodes: BTreeSet::new(),
+            dock_footprints: BTreeMap::new(),
             focus_positions: BTreeMap::new(),
             focused: None,
             overview_camera: None,
@@ -520,11 +522,18 @@ impl Graph {
                 .filter(|members| members.len() > 1)
                 .collect();
             let upstream = layout::upstream_nodes(t, &layout::presidents(t, nic_counts));
-            if self.rack_memberships != memberships || self.upstream_nodes != upstream {
+            // A host that gains a dock, or outgrows a standard card, needs room
+            // that only a fresh placement makes.
+            let footprints = layout::dock_footprints(t);
+            if self.rack_memberships != memberships
+                || self.upstream_nodes != upstream
+                || self.dock_footprints != footprints
+            {
                 self.fit |= !self.positions.is_empty();
                 self.positions.clear();
                 self.rack_memberships = memberships;
                 self.upstream_nodes = upstream;
+                self.dock_footprints = footprints;
             }
         }
         let overview_constraints = self
@@ -677,7 +686,7 @@ impl Graph {
             self.fit = false;
         }
         if let Some(id) = self.reveal.take()
-            && let Some(bounds) = scene.rect(&id)
+            && let Some(bounds) = scene.extent(&id)
         {
             self.frame_bounds(rect, bounds.expand(60.0), 1.4);
         }
@@ -689,7 +698,7 @@ impl Graph {
             } else {
                 nodes
                     .iter()
-                    .filter_map(|id| scene.rect(id))
+                    .filter_map(|id| scene.extent(id))
                     .fold(Rect::NOTHING, |bounds, node| bounds.union(node))
             };
             self.frame_bounds(rect, bounds.expand(60.0), 2.0);
@@ -959,11 +968,21 @@ impl Graph {
                 focus_request = Some(network);
             }
         }
-        self.draw_traffic(ui, &painter, t, &scene, view);
+        let seam_traffic = self.draw_traffic(ui, &painter, t, &scene, view);
         {
             profiling::scope!("graph.paint.cards");
-            for (id, bounds) in &scene.cards {
-                let n = lookups.node(t, id).unwrap();
+            // Docked devices paint after their hosts: each tab overlaps its host.
+            let docked = |(id, _): &(&String, &Rect)| scene.docks.contains_key(*id);
+            for (id, bounds) in scene
+                .cards
+                .iter()
+                .filter(|card| !docked(card))
+                .chain(scene.cards.iter().filter(docked))
+            {
+                // A shared device has a card in each host's dock. Every one of
+                // them selects, drags and highlights as that one device.
+                let resource = scene.resource(id);
+                let n = lookups.node(t, resource).unwrap();
                 let r = view.rect(*bounds);
                 let interaction_id = ui.id().with(id);
                 if !painter.clip_rect().intersects(r.expand(6.0)) && dragged != Some(interaction_id)
@@ -973,14 +992,17 @@ impl Graph {
                 let hit = ui.interact(r.intersect(rect), interaction_id, Sense::click_and_drag());
                 if hit.clicked() || hit.drag_started() {
                     selection_clicked = true;
-                    self.click_node(id, additive, t);
+                    self.click_node(resource, additive, t);
                 }
                 if hit.double_clicked() && is_network(n.kind) {
-                    focus_request = Some(id.clone());
+                    focus_request = Some(resource.to_owned());
                 }
                 if hit.dragged() {
                     let delta = ui.input(|i| i.pointer.delta()) / view.zoom;
-                    let target = scene.network_owners.get(id).unwrap_or(id);
+                    let target = scene
+                        .network_owners
+                        .get(resource)
+                        .map_or(resource, String::as_str);
                     if let Some(group) = scene
                         .groups
                         .iter()
@@ -1001,57 +1023,18 @@ impl Graph {
                 if !painter.clip_rect().intersects(r.expand(6.0)) {
                     continue;
                 }
-                let active = self.node_active(id, t);
-                let related = self.node_related(t, &scene, id);
+                let active = self.node_active(resource, t);
+                let related = self.node_related(t, &scene, resource);
                 let dim = !matches_filter(n, &filter);
                 let painter = dimmed_painter(
                     &painter,
                     (dim && !active) || (self.highlighting() && !active && !related),
                 );
                 let accent = if is_network(n.kind) {
-                    scene.network_color(colors, id)
+                    scene.network_color(colors, resource)
                 } else {
                     colors.node(n.kind)
                 };
-                if related {
-                    painter.rect_stroke(
-                        r.expand(4.0),
-                        7.0,
-                        Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
-                        StrokeKind::Outside,
-                    );
-                }
-                if n.kind == NodeKind::Device && r.height() < 60.0 * view.zoom {
-                    painter.rect(
-                        r,
-                        3.0,
-                        colors.canvas,
-                        Stroke::new(if active { 2.0 } else { 1.0 }, accent),
-                        StrokeKind::Inside,
-                    );
-                    let font = (15.0 * view.zoom).min(r.height() * 0.6);
-                    view.text(
-                        &painter,
-                        r,
-                        r.center(),
-                        Align2::CENTER_CENTER,
-                        ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
-                        FontId::proportional(font),
-                        colors.text,
-                    );
-                    continue;
-                }
-                paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
-                let font = (15.0 * view.zoom).max(9.0);
-                view.text(
-                    &painter,
-                    r,
-                    r.center() + vec2(0.0, 4.0) * view.zoom,
-                    Align2::CENTER_CENTER,
-                    ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
-                    FontId::proportional(font),
-                    colors.text,
-                );
                 let live = if matches!(
                     n.kind,
                     NodeKind::Machine
@@ -1071,10 +1054,136 @@ impl Graph {
                 let subtitle = live
                     .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.label()))
                     .unwrap_or_else(|| paint::short_kind(n.kind).into());
+                let subtitle_color = live.map(|live| live.color(colors)).unwrap_or(accent);
+                if scene.docks.contains_key(id) {
+                    paint::draw_docked_device(&painter, r, accent, active, view.zoom);
+                    if related {
+                        // The ring sits inside the piece: its neighbours are flush.
+                        // It closes in on the edge as the piece shrinks, clear of the name.
+                        painter.rect_stroke(
+                            r.shrink((2.0 * view.zoom).clamp(1.0, 3.0)),
+                            2.0,
+                            Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    // Only a full-height piece has room for the kind and state.
+                    let detailed = r.height() >= 60.0 * view.zoom;
+                    let name = t.short_name(&n.name);
+                    let font = (15.0 * view.zoom).min(r.height() * 0.6);
+                    let note = FontId::monospace((9.0 * view.zoom).max(6.0));
+                    let unit = note.size * 0.6;
+                    // A shared device's card names the ports its host binds
+                    // and counts the hosts holding a card of it.
+                    let shared = scene
+                        .shared(id)
+                        .map(|(ports, hosts)| (ports, format!("×{hosts}")));
+                    let mut rows = vec![(name.to_owned(), FontId::proportional(font), colors.text)];
+                    match shared {
+                        // A slim piece has one line: the name, then the note.
+                        // The name keeps as much room as an unshared piece gives it.
+                        Some((ports, count)) if r.height() < 38.0 * view.zoom => {
+                            let pad = 8.0 * view.zoom;
+                            let glyph = font * 0.55;
+                            let most =
+                                r.width() - 2.0 * pad - (count.chars().count() + 1) as f32 * unit;
+                            let fits = ((most / glyph).max(3.0)) as usize;
+                            let name = if name.chars().count() <= fits {
+                                name.to_owned()
+                            } else {
+                                format!("{}…", name.chars().take(fits - 1).collect::<String>())
+                            };
+                            let room = most - unit - name.chars().count() as f32 * glyph;
+                            let tag = if room >= 3.0 * unit {
+                                format!("{} {count}", ellipsize(ports, room, note.size))
+                            } else {
+                                count
+                            };
+                            let name_right =
+                                r.right() - pad - (tag.chars().count() + 1) as f32 * unit;
+                            view.text(
+                                &painter,
+                                r,
+                                pos2((r.left() + pad + name_right) / 2.0, r.center().y),
+                                Align2::CENTER_CENTER,
+                                name,
+                                FontId::proportional(font),
+                                colors.text,
+                            );
+                            view.text(
+                                &painter,
+                                r,
+                                r.right_center() - vec2(pad, 0.0),
+                                Align2::RIGHT_CENTER,
+                                tag,
+                                note,
+                                colors.muted,
+                            );
+                            continue;
+                        }
+                        Some((ports, count)) => {
+                            let room = r.width() - 16.0 * view.zoom - count.len() as f32 * unit;
+                            rows.push((
+                                format!("{} {count}", ellipsize(ports, room, note.size)),
+                                note.clone(),
+                                colors.muted,
+                            ));
+                        }
+                        None => {}
+                    }
+                    if detailed {
+                        rows.push((subtitle, note, subtitle_color));
+                    }
+                    rows[0].0 = ellipsize(name, r.width() - 12.0, font);
+                    // Center the lines as a block: the name, then smaller notes.
+                    let pitch = 18.0 * view.zoom;
+                    let first = -(rows.len() as f32 - 1.0) / 2.0 * pitch
+                        - if rows.len() > 1 { 2.0 * view.zoom } else { 0.0 };
+                    for (index, (text, font, color)) in rows.into_iter().enumerate() {
+                        view.text(
+                            &painter,
+                            r,
+                            r.center() + vec2(0.0, first + index as f32 * pitch),
+                            Align2::CENTER_CENTER,
+                            text,
+                            font,
+                            color,
+                        );
+                    }
+                    continue;
+                }
+                if related {
+                    painter.rect_stroke(
+                        r.expand(4.0),
+                        7.0,
+                        Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
+                        StrokeKind::Outside,
+                    );
+                }
+                paint::draw_node(&painter, r, n.kind, accent, active, view.zoom);
+                // A host grown by its dock keeps its title where a standard card has it.
+                let center = if r.height() > (layout::CARD_SIZE.y + 1.0) * view.zoom {
+                    pos2(
+                        r.center().x,
+                        r.top() + layout::CARD_SIZE.y / 2.0 * view.zoom,
+                    )
+                } else {
+                    r.center()
+                };
+                let font = (15.0 * view.zoom).max(9.0);
                 view.text(
                     &painter,
                     r,
-                    r.center()
+                    center + vec2(0.0, 4.0) * view.zoom,
+                    Align2::CENTER_CENTER,
+                    ellipsize(t.short_name(&n.name), r.width() - 12.0, font),
+                    FontId::proportional(font),
+                    colors.text,
+                );
+                view.text(
+                    &painter,
+                    r,
+                    center
                         + vec2(
                             0.0,
                             if n.kind == NodeKind::Volume {
@@ -1086,10 +1195,27 @@ impl Graph {
                     Align2::CENTER_CENTER,
                     subtitle,
                     FontId::monospace((9.0 * view.zoom).max(6.0)),
-                    live.map(|live| live.color(colors)).unwrap_or(accent),
+                    subtitle_color,
                 );
             }
         }
+        // The cards of a highlighted shared device are tied together.
+        for device in scene
+            .shared_devices()
+            .filter(|device| self.node_active(device, t))
+        {
+            for tie in scene.ties(device).iter().copied() {
+                let points = tie.map(|point| view.point(point));
+                painter.extend(egui::Shape::dashed_line(
+                    &points,
+                    Stroke::new(1.5, colors.node(NodeKind::Device)),
+                    5.0,
+                    4.0,
+                ));
+            }
+        }
+        // Traffic through a docked binding crosses the seam on top of both cards.
+        painter.extend(seam_traffic);
         {
             profiling::scope!("graph.paint.ports");
             for port in &scene.ports {

@@ -55,9 +55,10 @@ impl Scene {
             );
             top += BUS_HEIGHT + BUS_GAP;
         }
+        scene.plan_dock_ports(t);
         scene.route_local_nics(t);
         scene.route_bus_nics(t);
-        scene.route_devices(t);
+        scene.join_bindings(t);
         scene.cache_attachment_paths(t);
         scene.index_related(t);
         scene
@@ -186,7 +187,10 @@ impl Scene {
         });
         let mut ports = BTreeMap::<&str, Vec<&str>>::new();
         for edge in &cables {
-            ports.entry(&edge.from).or_default().push(&edge.id);
+            ports
+                .entry(self.member_card(edge))
+                .or_default()
+                .push(&edge.id);
         }
         let ports: BTreeMap<_, _> = ports
             .into_values()
@@ -202,7 +206,7 @@ impl Scene {
             &cables
                 .iter()
                 .map(|edge| {
-                    let card = self.cards.get(&edge.from);
+                    let card = self.cards.get(self.member_card(edge));
                     (card.map_or(0.0, |card| card.center().x), card.is_some())
                 })
                 .collect::<Vec<_>>(),
@@ -215,12 +219,46 @@ impl Scene {
             boundaries.sort_by(f32::total_cmp);
             boundaries.dedup();
         }
+        let mut paths = BTreeMap::new();
         for (index, edge) in cables.iter().enumerate() {
-            let (Some(card), Some(bus)) = (self.cards.get(&edge.from), self.bands.get(&edge.to))
-            else {
+            // A shared device's NIC leaves the copy on the host that declares it.
+            let from = self.member_card(edge);
+            let (Some(card), Some(bus)) = (self.cards.get(from), self.bands.get(&edge.to)) else {
                 continue;
             };
             let (slot, port_count) = ports[edge.id.as_str()];
+            let clear = |a: Pos2, b: Pos2| {
+                let segment = Rect::from_two_pos(a, b).expand(1.0);
+                !obstacles.any(segment, |index| card_ids[index] != from)
+            };
+            let end_y = bus.center().y;
+            // A docked device's cable leaves its right edge and drops along
+            // its own lane beside the dock.
+            if let Some(port) = self.dock_port(from, &edge.id) {
+                let turn = pos2(port.lane, port.at.y);
+                let x = if clear(turn, pos2(port.lane, end_y)) {
+                    port.lane
+                } else {
+                    // A blocked lane moves to the nearest free channel right
+                    // of the dock. Each cable keeps its own offset there, so
+                    // the cables of one column still run apart.
+                    let gutter = 10.0 + port.lane - card.right() - layout::DOCK_GUTTER;
+                    nearest_channels(&right_boundaries, &left_boundaries, gutter, port.lane)
+                        .find(|x| {
+                            *x > bus.left() + HEADER_WIDTH + 12.0
+                                && *x < bus.right() - 14.0
+                                && *x > card.right() + 2.0
+                                && clear(turn, pos2(*x, turn.y))
+                                && clear(pos2(*x, turn.y), pos2(*x, end_y))
+                        })
+                        .unwrap_or(port.lane)
+                };
+                paths.insert(
+                    edge.id.clone(),
+                    vec![port.at, pos2(x, turn.y), pos2(x, end_y)],
+                );
+                continue;
+            }
             let spacing = 14.0_f32.min((card.width() - 32.0) / port_count as f32);
             let start = pos2(
                 card.center().x + (slot as f32 - (port_count - 1) as f32 / 2.0) * spacing,
@@ -231,11 +269,6 @@ impl Scene {
             let lane = lanes[index];
             let gutter = 10.0 + lane * 28.0;
             let y = start.y + 10.0 + (1.0 - (slot + 1) as f32 / (port_count + 1) as f32) * 16.0;
-            let clear = |a: Pos2, b: Pos2| {
-                let segment = Rect::from_two_pos(a, b).expand(1.0);
-                !obstacles.any(segment, |index| card_ids[index] != &edge.from)
-            };
-            let end_y = bus.center().y;
             let x = if clear(start, pos2(start.x, end_y)) {
                 start.x
             } else if !clear(start, pos2(start.x, y)) {
@@ -254,11 +287,12 @@ impl Scene {
                     })
                     .unwrap_or(card.right() + gutter)
             };
-            self.nic_paths.insert(
+            paths.insert(
                 edge.id.clone(),
                 vec![start, pos2(start.x, y), pos2(x, y), pos2(x, end_y)],
             );
         }
+        self.nic_paths.extend(paths);
     }
 
     fn route_local_nics(&mut self, t: &Topology) {
@@ -278,12 +312,13 @@ impl Scene {
                 .then(a.to.cmp(&b.to))
                 .then(a.id.cmp(&b.id))
         });
-        let right = |e: &Edge| self.cards[&e.to].center().x > self.cards[&e.from].center().x;
+        let right =
+            |e: &Edge| self.cards[&e.to].center().x > self.cards[self.member_card(e)].center().x;
         let mut peers = BTreeMap::<(&str, bool), Vec<&str>>::new();
         let mut attachments = BTreeMap::<&str, Vec<&str>>::new();
         for edge in &edges {
             peers
-                .entry((&edge.from, right(edge)))
+                .entry((self.member_card(edge), right(edge)))
                 .or_default()
                 .push(&edge.id);
             attachments.entry(&edge.to).or_default().push(&edge.id);
@@ -301,8 +336,11 @@ impl Scene {
         };
         let peers = ranks(peers.into_values().collect());
         let attachments = ranks(attachments.into_values().collect());
+        let hosts: BTreeSet<_> = self.docks.values().map(String::as_str).collect();
+        let mut paths = BTreeMap::new();
         for edge in &edges {
-            let vm = self.cards[&edge.from];
+            let from = self.member_card(edge);
+            let vm = self.cards[from];
             let network = self.cards[&edge.to];
             let side = right(edge);
             let (slot, peer_count) = peers[&edge.id];
@@ -323,16 +361,40 @@ impl Scene {
                     + (attachment as f32 - (attachment_count - 1) as f32 / 2.0) * end_spacing,
             );
             let direction = if side { 1.0 } else { -1.0 };
-            let start_stub = start
-                + vec2(
-                    direction * (10.0 + (slot + 1) as f32 / (peer_count + 1) as f32 * 18.0),
-                    0.0,
-                );
+            let dock = self.dock_port(from, &edge.id);
+            // A docked device's left edge is its host: always leave by the right.
+            let start = dock.map_or(start, |port| port.at);
+            let start_stub = match dock {
+                Some(port) => pos2(port.lane, start.y),
+                None => {
+                    start
+                        + vec2(
+                            direction * (10.0 + (slot + 1) as f32 / (peer_count + 1) as f32 * 18.0),
+                            0.0,
+                        )
+                }
+            };
             let end_stub = end - vec2(direction * 10.0, 0.0);
             let mut path = vec![start, start_stub, pos2(start_stub.x, end.y), end];
+            // A dock covers its host's right edge: that cable leaves by the
+            // top instead and passes over the dock.
+            let (start, start_stub) = if side && hosts.contains(from) {
+                let start = pos2(vm.right() - 16.0 - slot as f32 * spacing, vm.top());
+                let stub = start - vec2(0.0, start_stub.x - vm.right());
+                path = vec![
+                    start,
+                    stub,
+                    pos2(end_stub.x, stub.y),
+                    pos2(end_stub.x, end.y),
+                    end,
+                ];
+                (start, stub)
+            } else {
+                (start, start_stub)
+            };
             let blocked = path.windows(2).any(|pair| {
                 blocked_cards.any(Rect::from_two_pos(pair[0], pair[1]), |index| {
-                    card_ids[index] != &edge.from && card_ids[index] != &edge.to
+                    card_ids[index] != from && card_ids[index] != &edge.to
                 })
             });
             if blocked && let Some(route) = router.route(start_stub, end_stub) {
@@ -341,8 +403,9 @@ impl Scene {
                     .chain(std::iter::once(end))
                     .collect();
             }
-            self.nic_paths.insert(edge.id.clone(), path);
+            paths.insert(edge.id.clone(), path);
         }
+        self.nic_paths.extend(paths);
     }
 }
 
@@ -398,8 +461,6 @@ pub(super) struct OrthogonalRouter {
     xs: Vec<f32>,
     ys: Vec<f32>,
     obstacles: layout::RectIndex,
-    tracks: Vec<Rect>,
-    track_index: layout::RectIndex,
     #[cfg(test)]
     visited_states: std::cell::Cell<usize>,
     #[cfg(test)]
@@ -479,8 +540,6 @@ impl OrthogonalRouter {
             xs,
             ys,
             obstacles: layout::RectIndex::new(obstacles.iter().map(|r| r.shrink(0.1))),
-            tracks: Vec::new(),
-            track_index: layout::RectIndex::new(std::iter::empty()),
             #[cfg(test)]
             visited_states: std::cell::Cell::new(0),
             #[cfg(test)]
@@ -530,20 +589,6 @@ impl OrthogonalRouter {
     /// but stores only visited cells instead of allocating |X|×|Y| per cable.
     /// Unreachable routes can still visit the full Cartesian grid; this is an
     /// exact search, with no budget cutoff that would silently miss a path.
-    pub fn with_tracks(mut self, tracks: &[Rect]) -> Self {
-        self.tracks = tracks.to_vec();
-        self.track_index = layout::RectIndex::new(tracks.iter().map(|r| r.expand(8.0)));
-        for track in tracks {
-            self.xs.extend([track.left() - 8.0, track.right() + 8.0]);
-            self.ys.extend([track.top() - 8.0, track.bottom() + 8.0]);
-        }
-        self.xs.sort_by(f32::total_cmp);
-        self.xs.dedup();
-        self.ys.sort_by(f32::total_cmp);
-        self.ys.dedup();
-        self
-    }
-
     pub fn route(&self, start: Pos2, end: Pos2) -> Option<Vec<Pos2>> {
         profiling::scope!("layout.orthogonal_route");
         use std::{
@@ -580,11 +625,6 @@ impl OrthogonalRouter {
         // numeric order, so the heap needs no external ordered-float dependency.
         let mut queue = BinaryHeap::from([Reverse((heuristic(first).to_bits(), first))]);
         while let Some(Reverse((priority, current))) = queue.pop() {
-            // Track-aware repairs run interactively; dense cable grids must not
-            // turn an optional route improvement into an unbounded search.
-            if !self.tracks.is_empty() && visited.len() > 512 {
-                return None;
-            }
             let current_cost = visited[&current].0;
             if priority != (current_cost + heuristic(current)).to_bits() {
                 continue;
@@ -631,11 +671,7 @@ impl OrthogonalRouter {
                 .flatten()
             {
                 let segment = Rect::from_two_pos(point(current), point(next));
-                if self.obstacles.intersects(segment)
-                    || self.track_index.any(segment, |i| {
-                        parallel_tracks_overlap(segment, self.tracks[i])
-                    })
-                {
+                if self.obstacles.intersects(segment) {
                     continue;
                 }
                 let cost = current_cost + distance(point(next), point(current));
@@ -652,17 +688,6 @@ impl OrthogonalRouter {
         self.visited_states.set(visited.len());
         None
     }
-}
-
-pub(super) fn parallel_tracks_overlap(a: Rect, b: Rect) -> bool {
-    (a.height() == 0.0
-        && b.height() == 0.0
-        && (a.top() - b.top()).abs() < 8.0
-        && a.left().max(b.left()) < a.right().min(b.right()))
-        || (a.width() == 0.0
-            && b.width() == 0.0
-            && (a.left() - b.left()).abs() < 8.0
-            && a.top().max(b.top()) < a.bottom().min(b.bottom()))
 }
 
 fn grid_neighbors(current: usize, width: usize, height: usize) -> [Option<usize>; 4] {

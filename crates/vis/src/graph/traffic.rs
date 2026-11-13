@@ -267,6 +267,8 @@ impl Graph {
         targets
     }
 
+    /// Paints traffic on cables. Pulses crossing a docked binding lie over
+    /// both of its cards, so they are returned for painting after the cards.
     pub(super) fn draw_traffic(
         &mut self,
         ui: &mut egui::Ui,
@@ -274,7 +276,7 @@ impl Graph {
         t: &Topology,
         scene: &Scene,
         view: View,
-    ) {
+    ) -> Vec<egui::Shape> {
         profiling::scope!("graph.draw_traffic");
         self.vni_colors.observe(
             self.traffic
@@ -286,8 +288,9 @@ impl Graph {
             .traffic_time
             .replace(now)
             .map_or(0., |last| (now - last).max(0.) as f32);
+        let mut seams = Vec::new();
         if self.traffic.is_empty() && self.traffic_lines.is_empty() {
-            return;
+            return seams;
         }
         let mut targets = self.traffic_targets(t, scene);
         let lookups = self.topology_lookups(t);
@@ -380,13 +383,13 @@ impl Graph {
                 (TrafficColorMode::Vni, None) => colors.untagged_traffic(),
                 _ => scene.network_color(colors, &key.to),
             };
-            p.add(egui::Shape::mesh(pulse_mesh(
-                &path,
-                line,
-                color,
-                view.zoom,
-                p.clip_rect(),
-            )));
+            let pulses =
+                egui::Shape::mesh(pulse_mesh(&path, line, color, view.zoom, p.clip_rect()));
+            if edge.is_some_and(|edge| scene.joint(edge).is_some()) {
+                seams.push(pulses);
+            } else {
+                p.add(pulses);
+            }
             if let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
                 && p.clip_rect().contains(pointer)
             {
@@ -440,6 +443,7 @@ impl Graph {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
+        seams
     }
 }
 
@@ -449,7 +453,9 @@ fn same_edge(key: &LinkKey, edge: &Edge) -> bool {
 
 fn traffic_path(t: &Topology, edge: &Edge, scene: &Scene, focused: bool) -> Option<Vec<Pos2>> {
     if edge.kind == EdgeKind::Device {
-        return scene.attachment_path(t, edge);
+        return scene
+            .attachment_path(t, edge)
+            .or_else(|| scene.joint(edge).map(Vec::from));
     }
     if focused {
         let port = scene.port(&edge.id)?;

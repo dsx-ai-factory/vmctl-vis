@@ -325,7 +325,11 @@ mod tests {
             for network in t.nodes.iter().filter(|n| crate::graph::is_network(n.kind)) {
                 assert!(labels(&buses).contains(t.short_name(&network.name)));
             }
-            assert_eq!(paths(&buses), t.edges.len());
+            // Every connection is a cable except a binding docked into its host.
+            let scene = graph.scene(&t, &t.nic_counts());
+            let docked = t.edges.iter().filter(|e| scene.joint(e).is_some()).count();
+            assert!(docked > 0);
+            assert_eq!(paths(&buses), t.edges.len() - docked);
             assert_ne!(buses, compact);
             assert_eq!(graph.positions, positions);
             let png = graph.render(&t, Format::Png, options).unwrap();
@@ -466,6 +470,7 @@ mod tests {
             .descendants()
             .filter(|n| n.has_tag_name("polyline"))
             .count();
+        let scene = graph.scene(&t, &t.nic_counts());
         let attachments = t
             .edges
             .iter()
@@ -480,6 +485,8 @@ mod tests {
                         | crate::graph::EdgeKind::Egress
                 )
             })
+            // A binding docked into its host is a joint, not a cable.
+            .filter(|e| scene.joint(e).is_none())
             .count();
         assert!(attachments > 0);
         assert_eq!(
@@ -556,6 +563,7 @@ mod tests {
                         && scene.endpoint(&e.from) != node
                         && scene.endpoint(&e.to) != node
                         && (e.kind != crate::graph::EdgeKind::Nic || scene.nic_path(e).is_some())
+                        && scene.joint(e).is_none()
                 })
                 .count();
             assert_eq!(paths, remaining);

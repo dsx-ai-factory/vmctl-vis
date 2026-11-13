@@ -1195,7 +1195,9 @@ vms:
         assert_eq!(key.direction, Direction::Inbound);
         let edge = t.edges.iter().find(|e| e.id == key.edge).unwrap();
         assert_eq!(edge.kind, EdgeKind::Device);
-        assert_eq!(line.path, scene.attachment_path(&t, edge).unwrap());
+        // The host's binding is docked: its traffic crosses the joint itself.
+        assert!(scene.attachment_path(&t, edge).is_none());
+        assert_eq!(line.path, scene.joint(edge).unwrap());
         assert_eq!(line.bytes, 500.);
         // The same measured native binding now carries real plain TCP metadata.
         // Its inferred VNI must color only this host edge, in either direction.

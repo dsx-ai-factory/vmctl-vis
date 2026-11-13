@@ -4,6 +4,32 @@
 use super::*;
 use vmctl_vis_core::{Document, ResourceId, ResourceKind, manifest, schema};
 
+/// A docked device is flush against its host and the devices stacked with it.
+fn docked_together(scene: &Scene, a: &str, b: &str) -> bool {
+    let host = |id| scene.docks.get(id).map_or(id, String::as_str);
+    (scene.docks.contains_key(a) || scene.docks.contains_key(b)) && host(a) == host(b)
+}
+
+/// Cards filed under their resource's own ID. Every placed resource has one;
+/// a device bound by several hosts has a further card in each other dock.
+fn own_cards(scene: &Scene) -> usize {
+    scene
+        .cards
+        .keys()
+        .filter(|card| scene.resource(card) == card.as_str())
+        .count()
+}
+
+/// The cards showing `device`, each with the host it is docked into.
+fn device_cards<'a>(scene: &'a Scene, device: &str) -> Vec<(&'a str, Rect)> {
+    scene
+        .cards
+        .iter()
+        .filter(|(card, _)| scene.resource(card) == device)
+        .map(|(card, rect)| (scene.docks[card].as_str(), *rect))
+        .collect()
+}
+
 #[test]
 fn wrapped_layout_controls_keep_group_columns_and_value_together() {
     for width in [260., 360., 600., 900.] {
@@ -281,14 +307,16 @@ fn buses_preserve_cards_and_racks_and_route_every_nic_to_its_declared_network() 
         let scene = g.scene(&t, &t.nic_counts());
         assert_eq!(g.positions, positions);
         assert!(scene.presidents.is_empty());
-        assert_eq!(scene.cards.len() + scene.bands.len(), t.nodes.len());
+        assert_eq!(own_cards(&scene) + scene.bands.len(), t.nodes.len());
         for (id, rect) in &scene.cards {
-            if !is_network(t.node(id).unwrap().kind) {
+            if !is_network(t.node(scene.resource(id)).unwrap().kind) {
                 assert_eq!(*rect, compact.cards[id]);
             }
             for (other, other_rect) in &scene.cards {
                 assert!(
-                    id == other || !rect.intersects(*other_rect),
+                    id == other
+                        || docked_together(&scene, id, other)
+                        || !rect.intersects(*other_rect),
                     "{id} overlaps {other}"
                 );
             }
@@ -330,13 +358,16 @@ fn buses_preserve_cards_and_racks_and_route_every_nic_to_its_declared_network() 
         }
         for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
             let points = scene.nic_path(e).unwrap();
-            assert!(scene.cards[&e.from].contains(points[0]));
+            // A shared device's NIC leaves the card on the host that declares it.
+            let from = scene.member_card(e);
+            assert_eq!(scene.resource(from), e.from);
+            assert!(scene.cards[from].contains(points[0]));
             assert!(scene.rect(&e.to).unwrap().contains(*points.last().unwrap()));
             for pair in points.windows(2) {
                 assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
                 for (id, rect) in &scene.cards {
                     assert!(
-                        id == &e.from
+                        id == from
                             || id == &e.to
                             || !rect.intersects(Rect::from_two_pos(pair[0], pair[1]).expand(0.1)),
                         "{} crosses {id}: {points:?}",
@@ -684,10 +715,10 @@ fn overview_routes_members_to_presidents_without_network_bands() {
         g.sync(&t, &t.nic_counts());
         let scene = g.scene(&t, &t.nic_counts());
         assert!(scene.bands.is_empty());
-        assert_eq!(scene.cards.len() + scene.presidents.len(), t.nodes.len());
+        assert_eq!(own_cards(&scene) + scene.presidents.len(), t.nodes.len());
         for (id, a) in &scene.cards {
             for (other, b) in &scene.cards {
-                if id != other {
+                if id != other && !docked_together(&scene, id, other) {
                     assert!(!a.intersects(*b));
                 }
             }
@@ -698,14 +729,18 @@ fn overview_routes_members_to_presidents_without_network_bands() {
                 assert!(scene.nic_path(e).is_none(), "presidents have no self-cable");
                 continue;
             }
+            // A shared device's cable ends at the copy whose host declares the NIC.
+            let (from, to) = (scene.member_card(e), scene.leader_card(e));
+            assert_eq!(scene.resource(from), e.from);
+            assert_eq!(scene.resource(to), president);
             let points = scene.nic_path(e).unwrap();
-            assert!(scene.cards[&e.from].contains(points[0]));
-            assert!(scene.cards[president].contains(*points.last().unwrap()));
+            assert!(scene.cards[from].contains(points[0]));
+            assert!(scene.cards[to].contains(*points.last().unwrap()));
             for pair in points.windows(2) {
                 assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
                 let segment = Rect::from_two_pos(pair[0], pair[1]).expand(0.1);
                 for (id, card) in &scene.cards {
-                    if id != &e.from && id != president {
+                    if id != from && id != to {
                         assert!(!card.intersects(segment), "{} crosses {id}", e.id);
                     }
                 }
@@ -733,7 +768,7 @@ fn additions_keep_columns_and_reserve_space_for_cable_tracks() {
     let scene = g.scene(&t, &t.nic_counts());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
-            if id != other {
+            if id != other && !docked_together(&scene, id, other) {
                 assert!(!a.expand(12.0).intersects(*b));
             }
         }
@@ -808,7 +843,12 @@ fn auxiliary_connections_do_not_cross_unrelated_cards() {
         g.sync(&t, &t.nic_counts());
         let scene = g.scene(&t, &t.nic_counts());
         for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
-            let path = scene.attachment_path(&t, e).unwrap();
+            // A binding is the joint between a host and its card of the device.
+            let Some(path) = scene.attachment_path(&t, e) else {
+                assert_eq!(e.kind, EdgeKind::Device, "{}", e.id);
+                assert!(scene.joint(e).is_some(), "{}", e.id);
+                continue;
+            };
             for points in path.windows(2) {
                 assert!(points[0].x == points[1].x || points[0].y == points[1].y);
                 let segment = Rect::from_two_pos(points[0], points[1]).expand(0.1);
@@ -1787,7 +1827,7 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
         {
             assert!(
                 positions[&device.to].y < controller.y,
-                "device traffic must stay above the power controller"
+                "docked devices stay above the power controller"
             );
         }
     }
@@ -1801,7 +1841,7 @@ fn power_pairs_and_shared_devices_override_different_network_affiliations() {
     let scene = g.scene(&t, &t.nic_counts());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
-            if id != other {
+            if id != other && !docked_together(&scene, id, other) {
                 assert!(!a.expand(12.0).intersects(*b), "{id} overlaps {other}");
             }
         }
@@ -1865,7 +1905,7 @@ fn groups_without_networks_and_power_cycles_remain_finite_and_separate() {
     assert!(scene.bounds().is_finite());
     for (id, a) in &scene.cards {
         for (other, b) in &scene.cards {
-            if id != other {
+            if id != other && !docked_together(&scene, id, other) {
                 assert!(!a.intersects(*b));
             }
         }
@@ -1881,7 +1921,10 @@ fn assert_rack_boxes(scene: &Scene) {
             assert!(group.bounds.contains_rect(scene.cards[id]));
         }
         for (id, card) in &scene.cards {
-            if !group.members.contains(id) {
+            // Every card of a shared device belongs to the device's group.
+            if group.members.contains(scene.resource(id)) {
+                assert!(group.bounds.contains_rect(*card), "{id} leaves its group");
+            } else {
                 assert!(
                     !group.bounds.intersects(*card),
                     "{} encloses unrelated {id}",
@@ -2078,7 +2121,7 @@ fn dragging_rack_header_moves_its_members_without_panning() {
 }
 
 #[test]
-fn nico_racks_put_shared_devices_right_of_machines_and_management_below() {
+fn nico_racks_dock_shared_devices_into_each_machine_and_put_management_below() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
@@ -2103,14 +2146,35 @@ fn nico_racks_put_shared_devices_right_of_machines_and_management_below() {
         assert!(device.top() >= host.top());
         assert!(device.bottom() <= host.bottom());
         assert!(dpu.right() < device.left());
-        assert!(host.right() < device.left());
-        for edge in t
+        // Each machine holds its own card of the shared device, flush against
+        // it. The device's own ID names the card on the rightmost machine.
+        assert_eq!(host.right(), device.left());
+        let nic = format!("device:mlx5nic-{index}");
+        let cards = device_cards(&scene, &nic);
+        assert_eq!(cards.len(), 2);
+        for (machine, card) in cards {
+            assert_eq!(card.left(), scene.cards[machine].right());
+        }
+        assert_bindings_join(&t, &scene);
+        // The DPU declares the uplinks, so they leave the DPU's card.
+        let uplinks: Vec<_> = t
             .edges
             .iter()
-            .filter(|e| e.kind == EdgeKind::Device && e.to == format!("device:mlx5nic-{index}"))
-        {
-            let path = scene.attachment_path(&t, edge).unwrap();
-            assert!(path.len() >= 2);
+            .filter(|e| e.kind == EdgeKind::Nic && e.from == nic)
+            .collect();
+        assert!(!uplinks.is_empty());
+        for edge in uplinks {
+            let card = scene.member_card(edge);
+            assert_eq!(
+                scene.docks[card],
+                format!("vm:nico-local-dpf-dpu-{index}"),
+                "{}",
+                edge.id
+            );
+            assert_eq!(
+                scene.nic_path(edge).unwrap()[0].x,
+                scene.cards[card].right()
+            );
         }
         for name in ["host", "dpu"] {
             let target = scene.cards[&format!("vm:nico-local-dpf-{name}-{index}")];
@@ -2122,40 +2186,7 @@ fn nico_racks_put_shared_devices_right_of_machines_and_management_below() {
 }
 
 #[test]
-fn device_routes_avoid_cards_after_dragging_to_another_row() {
-    let t = grouped_topology();
-    let mut g = Graph::default();
-    g.sync(&t, &t.nic_counts());
-    let right = g.positions.values().map(|p| p.x).fold(0.0, f32::max) + 2.0 * layout::COLUMN;
-    for y in [-128.0, 0.0, 240.0] {
-        g.positions.insert("device:shared".into(), pos2(right, y));
-        let scene = g.scene(&t, &t.nic_counts());
-        for edge in t
-            .edges
-            .iter()
-            .filter(|e| e.kind == EdgeKind::Device && e.to == "device:shared")
-        {
-            let path = scene.attachment_path(&t, edge).unwrap();
-            assert!(scene.cards[&edge.from].contains(path[0]));
-            assert!(scene.cards[&edge.to].contains(*path.last().unwrap()));
-            for pair in path.windows(2) {
-                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
-                for (id, card) in &scene.cards {
-                    if id != &edge.from && id != &edge.to {
-                        assert!(
-                            !card.intersects(Rect::from_two_pos(pair[0], pair[1])),
-                            "{} crosses {id} after dragging: {path:?}",
-                            edge.id
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn device_traffic_has_clear_separate_routes_in_both_network_layouts() {
+fn device_cables_have_clear_separate_routes_in_both_network_layouts() {
     let t = manifest::topology(
         &Document::from_upload(
             "nico.yaml",
@@ -2171,32 +2202,37 @@ fn device_traffic_has_clear_separate_routes_in_both_network_layouts() {
         let paths: Vec<_> = t
             .edges
             .iter()
-            .filter_map(|e| {
-                if e.kind == EdgeKind::Nic {
-                    scene.nic_path(e).map(|p| (e, p.to_vec()))
-                } else if matches!(e.kind, EdgeKind::Device | EdgeKind::Power) {
-                    scene.attachment_path(&t, e).map(|p| (e, p))
-                } else {
-                    None
-                }
-            })
+            .filter(|e| e.kind == EdgeKind::Nic)
+            .filter_map(|e| scene.nic_path(e).map(|p| (e, p.to_vec())))
             .collect();
-        for (edge, path) in paths.iter().filter(|(e, _)| e.kind == EdgeKind::Device) {
-            assert!(scene.cards[&edge.from].contains(path[0]));
-            assert!(scene.cards[&edge.to].contains(*path.last().unwrap()));
+        let device_cables: Vec<_> = paths
+            .iter()
+            .filter(|(e, _)| scene.docks.contains_key(scene.member_card(e)))
+            .collect();
+        assert!(!device_cables.is_empty());
+        for (edge, path) in &device_cables {
+            let from = scene.member_card(edge);
+            assert_eq!(path[0].x, scene.cards[from].right(), "{}", edge.id);
             for segment in path.windows(2) {
                 assert!(segment[0].x == segment[1].x || segment[0].y == segment[1].y);
                 for (id, card) in &scene.cards {
-                    if id != &edge.from && id != &edge.to {
+                    if id != from && id != scene.leader_card(edge) {
+                        // The rest of the cable's own dock is flush with it.
+                        let margin = if docked_together(&scene, id, from) {
+                            -0.5
+                        } else {
+                            8.0
+                        };
                         assert!(
                             !card
-                                .expand(8.0)
+                                .expand(margin)
                                 .intersects(Rect::from_two_pos(segment[0], segment[1])),
                             "{} obscured by {id}",
                             edge.id
                         );
                     }
                 }
+                // No other cable runs along the same line.
                 for (other, other_path) in &paths {
                     if edge.id == other.id {
                         continue;
@@ -2209,11 +2245,11 @@ fn device_traffic_has_clear_separate_routes_in_both_network_layouts() {
                         let horizontal = a.height() == 0.0
                             && b.height() == 0.0
                             && a.left().max(b.left()) < a.right().min(b.right())
-                            && (a.top() - b.top()).abs() < 8.0;
+                            && (a.top() - b.top()).abs() < 2.0;
                         let vertical = a.width() == 0.0
                             && b.width() == 0.0
                             && a.top().max(b.top()) < a.bottom().min(b.bottom())
-                            && (a.left() - b.left()).abs() < 8.0;
+                            && (a.left() - b.left()).abs() < 2.0;
                         assert!(
                             !horizontal && !vertical,
                             "{} merges with {}: {segment:?} / {peer:?}",
@@ -2229,8 +2265,8 @@ fn device_traffic_has_clear_separate_routes_in_both_network_layouts() {
         reversed.nodes.reverse();
         reversed.edges.reverse();
         let reordered = g.scene(&reversed, &reversed.nic_counts());
-        for (edge, path) in paths.iter().filter(|(e, _)| e.kind == EdgeKind::Device) {
-            assert_eq!(reordered.attachment_path(&t, edge).as_ref(), Some(path));
+        for (edge, path) in &device_cables {
+            assert_eq!(reordered.nic_path(edge), Some(path.as_slice()));
         }
     }
 }
@@ -2337,9 +2373,51 @@ fn multiple_upstream_hubs_sort_by_nics_and_work_with_a_single_rack() {
     assert_eq!(g.positions["vm:z-hub"].y, 0.0);
 }
 
+fn docking_topology(source: &str) -> Topology {
+    manifest::topology(&Document::from_upload("dock.yaml", source.as_bytes()).unwrap())
+}
+
+/// Every device binding is a joint between its host and that host's card of
+/// the device. No binding draws a cable.
+fn assert_bindings_join(t: &Topology, scene: &Scene) {
+    for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
+        assert!(scene.attachment_path(t, edge).is_none(), "{}", edge.id);
+        let joint = scene.joint(edge).unwrap();
+        let host = scene.cards[&edge.from];
+        let card = device_cards(scene, &edge.to)
+            .into_iter()
+            .find(|(machine, _)| *machine == edge.from)
+            .unwrap()
+            .1;
+        assert_eq!(card.left(), host.right(), "{}", edge.id);
+        assert!(host.contains(joint[0]), "{}", edge.id);
+        assert!(card.contains(joint[1]), "{}", edge.id);
+    }
+}
+
+fn assert_only_docks_touch(scene: &Scene) {
+    for (id, a) in &scene.cards {
+        for (other, b) in &scene.cards {
+            if id == other {
+                continue;
+            }
+            if docked_together(scene, id, other) {
+                // Flush pieces share an edge and nothing more.
+                let overlap = a.intersect(*b);
+                assert!(
+                    overlap.width() <= 0.0 || overlap.height() <= 0.0,
+                    "{id} overlaps {other}"
+                );
+            } else {
+                assert!(!a.expand(12.0).intersects(*b), "{id} crowds {other}");
+            }
+        }
+    }
+}
+
 #[test]
-fn single_host_devices_stack_to_the_right_with_short_connections() {
-    for count in [1, 2, 3, 8] {
+fn devices_dock_flush_into_their_host_without_cables() {
+    for count in [1, 2, 3, 4, 8] {
         let mut source = String::from("version: '0.6'\ndevices:\n");
         for i in 0..count {
             source.push_str(&format!("  board-{i}: {{image: device}}\n"));
@@ -2348,7 +2426,7 @@ fn single_host_devices_stack_to_the_right_with_short_connections() {
         for i in 0..count {
             source.push_str(&format!("      port-{i}: {{source: board-{i}, port: p}}\n"));
         }
-        let t = manifest::topology(&Document::from_upload("row.yaml", source.as_bytes()).unwrap());
+        let t = docking_topology(&source);
         for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
             let mut g = Graph::default();
             g.set_network_layout(mode);
@@ -2366,46 +2444,256 @@ fn single_host_devices_stack_to_the_right_with_short_connections() {
                 g.sync(&t, &t.nic_counts());
                 let scene = g.scene(&t, &t.nic_counts());
                 let host = scene.cards["vm:host"];
+                // Up to three devices fit a standard host; more make it taller.
+                // It grows downward, so it never leaves its row.
+                assert_eq!(host.top(), 245.0 - layout::CARD_SIZE.y / 2.0);
+                assert_eq!(host.width(), layout::CARD_SIZE.x);
+                assert_eq!(
+                    host.height(),
+                    if count <= 3 {
+                        layout::CARD_SIZE.y
+                    } else {
+                        count as f32 * layout::CARD_SIZE.y / 3.0
+                    }
+                );
+                let mut previous: Option<Rect> = None;
                 for i in 0..count {
-                    let device = scene.cards[&format!("device:board-{i}")];
-                    assert!(host.right() < device.left());
-                    assert!(device.top() >= host.top());
-                    assert!(device.bottom() <= host.bottom());
+                    let id = format!("device:board-{i}");
+                    let device = scene.cards[&id];
+                    assert_eq!(scene.docks[&id], "vm:host");
+                    assert_eq!(device.left(), host.right());
+                    assert_eq!(device.width(), layout::DEVICE_WIDTH);
+                    assert_eq!(g.positions[&id], device.center());
+                    match previous {
+                        Some(previous) => assert!(previous.bottom() < device.top()),
+                        None => assert_eq!(device.top(), host.top()),
+                    }
+                    previous = Some(device);
                 }
+                assert!((previous.unwrap().bottom() - host.bottom()).abs() < 0.01);
+                assert_bindings_join(&t, &scene);
+                assert_only_docks_touch(&scene);
+                assert_rack_boxes(&scene);
             }
-            let scene = g.scene(&t, &t.nic_counts());
-            let host = scene.cards["vm:host"];
-            let mut previous: Option<Rect> = None;
-            for i in 0..count {
-                let id = format!("device:board-{i}");
-                let device = scene.cards[&id];
-                assert!(host.right() < device.left());
-                assert!(device.top() >= host.top());
-                assert!(device.bottom() <= host.bottom());
-                if let Some(previous) = previous {
-                    assert_eq!(previous.left(), device.left());
-                    assert!(previous.bottom() < device.top());
-                }
-                let edge = t
-                    .edges
-                    .iter()
-                    .find(|e| e.kind == EdgeKind::Device && e.to == id)
-                    .unwrap();
-                let path = scene.attachment_path(&t, edge).unwrap();
-                assert_eq!(path.len(), 2);
-                assert_eq!(path[0].y, path[1].y);
-                assert_eq!(path[0].x, host.right());
-                assert_eq!(path[1].x, device.left());
-                assert!(path[1].x - path[0].x <= 50.0);
-                previous = Some(device);
-            }
-            assert_rack_boxes(&scene);
         }
     }
 }
 
 #[test]
-fn shared_devices_follow_the_rightmost_host_after_restore_and_drag() {
+fn taller_docks_move_lower_rows_and_egress_below_the_host() {
+    let mut source = String::from("version: '0.6'\nnetworks: {lan: {}}\ndevices:\n");
+    for i in 0..6 {
+        source.push_str(&format!("  gpu-{i}: {{image: device}}\n"));
+    }
+    source.push_str(
+        "vms:\n  peer: {image: base, nics: [{network: lan}, {network: lan}]}\n  bmc: {image: base, nics: [], power_target: host}\n  host:\n    image: base\n    allow_egress: true\n    nics: [{network: lan}]\n    devices:\n",
+    );
+    for i in 0..6 {
+        source.push_str(&format!("      slot-{i}: {{source: gpu-{i}, port: p}}\n"));
+    }
+    let t = docking_topology(&source);
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t, &t.nic_counts());
+        let positions = g.positions.clone();
+        let scene = g.scene(&t, &t.nic_counts());
+        let host = scene.cards["vm:host"];
+        assert_eq!(host.height(), 2.0 * layout::CARD_SIZE.y);
+        assert_eq!(scene.cards["device:gpu-5"].bottom(), host.bottom());
+        assert!(scene.cards["vm:bmc"].top() > host.bottom() + 24.0);
+        let egress = t.nodes.iter().find(|n| n.kind == NodeKind::Egress).unwrap();
+        assert!(scene.cards[&egress.id].top() > scene.cards["vm:bmc"].bottom());
+        assert_only_docks_touch(&scene);
+        assert_rack_boxes(&scene);
+        assert_bindings_join(&t, &scene);
+        // The network cable leaves the host's own edges, never through the dock.
+        for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+            if let Some(path) = scene.nic_path(edge) {
+                for pair in path.windows(2) {
+                    let segment = Rect::from_two_pos(pair[0], pair[1]).expand(0.1);
+                    for (id, card) in &scene.cards {
+                        if id != &edge.from && id != scene.endpoint(&edge.to) {
+                            assert!(!card.intersects(segment), "{} crosses {id}", edge.id);
+                        }
+                    }
+                }
+            }
+        }
+        g.sync(&t, &t.nic_counts());
+        assert_eq!(g.positions, positions);
+        // Dragging the rack keeps the dock assembled.
+        let group = scene
+            .groups
+            .iter()
+            .find(|group| group.members.contains("vm:host"))
+            .unwrap();
+        g.move_rack_group(group, &scene, vec2(40.0, 0.0));
+        g.sync(&t, &t.nic_counts());
+        let moved = g.scene(&t, &t.nic_counts());
+        for id in &group.members {
+            assert_eq!(moved.cards[id], scene.cards[id].translate(vec2(40.0, 0.0)));
+        }
+    }
+}
+
+#[test]
+fn docked_device_cables_use_the_free_edge_and_never_cross_the_dock() {
+    // The middle device of a stack is enclosed above, below and on its left.
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}, mgmt: {}}\ndevices: {a: {image: device}, b: {image: device}, c: {image: device}}\nvms:\n  hub: {image: base, nics: [{network: lan}, {network: lan}, {network: mgmt}, {network: mgmt}]}\n  host:\n    image: base\n    devices:\n      a: {source: a, port: p, network: lan}\n      b: {source: b, port: p, network: lan}\n      b2: {source: b, port: q, network: mgmt}\n      c: {source: c, port: p, network: mgmt}\n",
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
+        let mut ports = Vec::new();
+        for edge in t
+            .edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Nic && scene.docks.contains_key(&e.from))
+        {
+            let path = scene.nic_path(edge).unwrap();
+            let device = scene.cards[&edge.from];
+            assert_eq!(path[0].x, device.right(), "{}", edge.id);
+            assert!(path[0].y > device.top() && path[0].y < device.bottom());
+            assert!(path[1].x > device.right() && path[1].y == path[0].y);
+            for pair in path.windows(2) {
+                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                let segment = Rect::from_two_pos(pair[0], pair[1]).expand(0.1);
+                for (id, card) in &scene.cards {
+                    if id != &edge.from && id != scene.endpoint(&edge.to) {
+                        assert!(
+                            !card.intersects(segment),
+                            "{} crosses {id}: {path:?}",
+                            edge.id
+                        );
+                    }
+                }
+            }
+            ports.push((path[0], path[1].x));
+        }
+        assert_eq!(ports.len(), 4);
+        // Every cable has its own port and its own lane beside the dock.
+        for (index, (port, lane)) in ports.iter().enumerate() {
+            for (other, other_lane) in &ports[index + 1..] {
+                assert!((port.y - other.y).abs() >= 4.0);
+                assert!((lane - other_lane).abs() >= 8.0);
+            }
+        }
+        assert_rack_boxes(&scene);
+        let group = &scene.groups[0];
+        for (_, lane) in &ports {
+            assert!(*lane < group.bounds.right());
+        }
+    }
+}
+
+#[test]
+fn every_host_of_a_shared_device_docks_its_own_card_of_it() {
+    // Three machines in a two-column grid. The first two each have a device
+    // of their own; all three share another. One binding declares an uplink.
+    let mut t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {a: {image: device}, b: {image: device}, shared: {image: device}}\nvms:\n  hub: {image: base, nics: [{network: lan}, {network: lan}]}\n  one:\n    image: base\n    nics: []\n    devices:\n      own: {source: a, port: p}\n      bus: {source: shared, port: one}\n  three:\n    image: base\n    nics: []\n    devices:\n      bus: {source: shared, port: three}\n  two:\n    image: base\n    nics: []\n    devices:\n      own: {source: b, port: p}\n      bus: {source: shared, port: two}\n      aux: {source: shared, port: aux, network: lan}\n",
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.sync(&t, &t.nic_counts());
+        let positions = g.positions.clone();
+        let scene = g.scene(&t, &t.nic_counts());
+        let hosts = |device: &str| {
+            device_cards(&scene, device)
+                .into_iter()
+                .map(|(host, _)| host)
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(hosts("device:a"), BTreeSet::from(["vm:one"]));
+        assert_eq!(hosts("device:b"), BTreeSet::from(["vm:two"]));
+        assert_eq!(
+            hosts("device:shared"),
+            BTreeSet::from(["vm:one", "vm:two", "vm:three"])
+        );
+        // One resource and one stored position, however many cards show it.
+        assert_eq!(
+            own_cards(&scene) + scene.bands.len() + scene.presidents.len(),
+            t.nodes.len()
+        );
+        assert_eq!(scene.shared("device:a"), None);
+        let ports: BTreeSet<_> = scene
+            .cards
+            .keys()
+            .filter_map(|card| scene.shared(card))
+            .collect();
+        assert_eq!(
+            ports,
+            BTreeSet::from([("one", 3), ("three", 3), ("aux, two", 3)])
+        );
+        // The machine beside a dock moves over a column rather than under it.
+        for (id, card) in &scene.cards {
+            if scene.docks.get(id).is_some_and(|host| host == "vm:one") {
+                assert!(scene.cards["vm:three"].left() > card.right() + 24.0);
+            }
+        }
+        assert_only_docks_touch(&scene);
+        assert_rack_boxes(&scene);
+        assert_bindings_join(&t, &scene);
+        // The uplink leaves the card on the machine that declares it.
+        let uplink = t
+            .edges
+            .iter()
+            .find(|e| e.kind == EdgeKind::Nic && e.from == "device:shared")
+            .unwrap();
+        let card = scene.member_card(uplink);
+        assert_eq!(scene.docks[card], "vm:two");
+        let path = scene.nic_path(uplink).unwrap();
+        assert_eq!(path[0].x, scene.cards[card].right());
+        assert!(scene.cards[card].contains(path[0]));
+        for pair in path.windows(2) {
+            let segment = Rect::from_two_pos(pair[0], pair[1]).expand(0.1);
+            for (id, other) in &scene.cards {
+                if id != card && id != scene.leader_card(uplink) {
+                    assert!(!other.intersects(segment), "uplink crosses {id}: {path:?}");
+                }
+            }
+        }
+        // The cards are framed as one resource, and ties join them.
+        let extent = scene.extent("device:shared").unwrap();
+        let ties = scene.ties("device:shared");
+        assert_eq!(ties.len(), 2);
+        for (_, card) in device_cards(&scene, "device:shared") {
+            assert!(extent.contains_rect(card));
+            assert!(ties.iter().flatten().any(|point| card.contains(*point)));
+        }
+        for tie in ties {
+            for pair in tie.windows(2) {
+                assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                let segment = Rect::from_two_pos(pair[0], pair[1]);
+                for (id, other) in &scene.cards {
+                    if scene.resource(id) != "device:shared" {
+                        assert!(
+                            !other.shrink(0.5).intersects(segment),
+                            "tie crosses {id}: {tie:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(scene.ties("device:a").is_empty());
+        g.sync(&t, &t.nic_counts());
+        assert_eq!(g.positions, positions);
+        // Layout identity cannot depend on manifest order.
+        t.nodes.reverse();
+        t.edges.reverse();
+        g.reset();
+        g.sync(&t, &t.nic_counts());
+        assert_eq!(g.positions, positions);
+    }
+}
+
+#[test]
+fn shared_device_cards_follow_their_hosts_after_restore_and_drag() {
     let t = manifest::topology(&Document::from_upload("shared.yaml", b"version: '0.6'\ndevices:\n  board: {image: device}\nvms:\n  one:\n    image: base\n    devices:\n      port: {source: board, port: a}\n  two:\n    image: base\n    devices:\n      port: {source: board, port: b}\n").unwrap());
     for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
         let mut graph = Graph::default();
@@ -2422,10 +2710,718 @@ fn shared_devices_follow_the_rightmost_host_after_restore_and_drag() {
                 }
                 graph.sync(&t, &t.nic_counts());
                 let scene = graph.scene(&t, &t.nic_counts());
-                for owner in ["vm:one", "vm:two"] {
-                    assert!(scene.cards["device:board"].left() > scene.cards[owner].right());
+                let cards = device_cards(&scene, "device:board");
+                assert_eq!(cards.len(), 2);
+                for (machine, card) in cards {
+                    assert_eq!(card.left(), scene.cards[machine].right());
+                    assert_eq!(card.top(), scene.cards[machine].top());
+                }
+                // The device's own ID names the card on its rightmost host,
+                // which is also where its stored position points.
+                assert_eq!(scene.docks["device:board"], host);
+                assert_eq!(
+                    graph.positions["device:board"],
+                    scene.cards["device:board"].center()
+                );
+                assert_bindings_join(&t, &scene);
+                assert_only_docks_touch(&scene);
+            }
+        }
+    }
+}
+
+fn laid_out(t: &Topology, mode: NetworkLayout) -> (Graph, Arc<Scene>) {
+    let mut g = Graph::default();
+    g.set_network_layout(mode);
+    g.sync(t, &t.nic_counts());
+    let scene = g.scene(t, &t.nic_counts());
+    (g, scene)
+}
+
+/// Network cables that pass through a card they do not end at, or through
+/// the inside of one they do.
+fn cables_through_cards(t: &Topology, scene: &Scene) -> Vec<String> {
+    let mut crossings = Vec::new();
+    for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+        let (from, to) = (scene.member_card(e), scene.leader_card(e));
+        for pair in scene.nic_path(e).unwrap_or_default().windows(2) {
+            let segment = Rect::from_two_pos(pair[0], pair[1]);
+            for (id, card) in &scene.cards {
+                let crossed = if id == from || id == to {
+                    card.shrink(0.5).intersects(segment)
+                } else {
+                    card.intersects(segment.expand(0.1))
+                };
+                if crossed {
+                    crossings.push(format!("{} crosses {id}", e.id));
                 }
             }
         }
+    }
+    crossings
+}
+
+/// Faults in the route of a docked device's cable: a point where it doubles
+/// back along its own line, or a run beside a dock of its column that lies
+/// nearer the dock than its lane.
+fn lane_faults(t: &Topology, scene: &Scene) -> Vec<String> {
+    let mut faults = Vec::new();
+    for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+        let Some(path) = scene.nic_path(e) else {
+            continue;
+        };
+        for triple in path.windows(3) {
+            let (a, b, c) = (triple[0], triple[1], triple[2]);
+            let collinear = (a.x == b.x && b.x == c.x) || (a.y == b.y && b.y == c.y);
+            if collinear && (b - a).dot(c - b) < 0.0 {
+                faults.push(format!("{} doubles back at {b:?}", e.id));
+            }
+        }
+        for (card, lane) in [
+            (scene.member_card(e), path[1].x),
+            (scene.leader_card(e), path[path.len() - 2].x),
+        ] {
+            if !scene.docks.contains_key(card) {
+                continue;
+            }
+            let right = scene.cards[card].right();
+            for (id, dock) in &scene.cards {
+                if !scene.docks.contains_key(id) || (dock.right() - right).abs() > 0.25 {
+                    continue;
+                }
+                for pair in path.windows(2) {
+                    let x = pair[0].x;
+                    if pair[1].x == x
+                        && x > right
+                        && x < lane - 0.5
+                        && pair[0].y.min(pair[1].y) < dock.bottom()
+                        && pair[0].y.max(pair[1].y) > dock.top()
+                    {
+                        faults.push(format!("{} leaves its lane beside {id}", e.id));
+                    }
+                }
+            }
+        }
+    }
+    faults
+}
+
+/// The run of each docked device's cable along its gutter lane: the lane,
+/// then the span it covers.
+fn lane_runs(t: &Topology, scene: &Scene) -> Vec<(String, f32, f32, f32)> {
+    let mut runs = Vec::new();
+    for e in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
+        let Some(path) = scene.nic_path(e) else {
+            continue;
+        };
+        for (card, turn) in [
+            (scene.member_card(e), [path[1], path[2]]),
+            (
+                scene.leader_card(e),
+                [path[path.len() - 2], path[path.len() - 3]],
+            ),
+        ] {
+            if scene.docks.contains_key(card) {
+                assert_eq!(turn[0].x, turn[1].x, "{} leaves its lane", e.id);
+                runs.push((
+                    e.id.clone(),
+                    turn[0].x,
+                    turn[0].y.min(turn[1].y),
+                    turn[0].y.max(turn[1].y),
+                ));
+            }
+        }
+    }
+    runs
+}
+
+/// Docked devices' cables that run along the same line beside their docks.
+fn merged_lanes(t: &Topology, scene: &Scene) -> Vec<String> {
+    let runs = lane_runs(t, scene);
+    let mut merged = Vec::new();
+    for (index, (a, x, top, bottom)) in runs.iter().enumerate() {
+        for (b, other, other_top, other_bottom) in &runs[index + 1..] {
+            if a != b && (x - other).abs() < 0.5 && top.max(*other_top) < bottom.min(*other_bottom)
+            {
+                merged.push(format!("{a} merges with {b} at {x}"));
+            }
+        }
+    }
+    merged
+}
+
+fn reference_stacks() -> Vec<Topology> {
+    [
+        &include_bytes!("../../../../examples/reference/dsx-gb300/rack.yaml")[..],
+        include_bytes!("../../../../examples/reference/dsx-gb300/overview.yaml"),
+        include_bytes!("../../../../examples/reference/dsx-gb300/tray.yaml"),
+        include_bytes!("../../../../examples/reference/dsx-gb300/dpu-detail.yaml"),
+    ]
+    .into_iter()
+    .map(|source| manifest::topology(&Document::from_upload("stack.yaml", source).unwrap()))
+    .collect()
+}
+
+#[test]
+fn hosts_with_docks_route_their_cables_around_every_card() {
+    // The cable of the machine under a dock has to be rerouted, and its own
+    // dock covers the edge a reroute tries first.
+    let shared = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {board: {image: x}}\nvms:\n  hub: {image: x, nics: [{network: lan}, {network: lan}]}\n  v0: {image: x, nics: [{network: lan}], devices: {s: {source: board, port: p0}}}\n  v1: {image: x, nics: [{network: lan}], devices: {s: {source: board, port: p1}}}\n  v2: {image: x, nics: [{network: lan}], devices: {s: {source: board, port: p2}}}\n  v3: {image: x, nics: [{network: lan}], devices: {s: {source: board, port: p3}}}\n",
+    );
+    // A leader grown by five devices reaches below the top of the second row
+    // of the rack beside it, where one of its members sits.
+    let grown = docking_topology(
+        "version: '0.6'\nnetworks: {n: {}}\ndevices: {g0: {image: x}, g1: {image: x}, g2: {image: x}, g3: {image: x}, g4: {image: x}}\nvms:\n  a:\n    image: x\n    nics: [{network: n}, {network: n}]\n    devices: {g0: {source: g0, port: p}, g1: {source: g1, port: p}, g2: {source: g2, port: p}, g3: {source: g3, port: p}, g4: {source: g4, port: p}}\n  b1: {image: x, nics: []}\n  b2: {image: x, nics: [{network: n}], power_target: b1}\n",
+    );
+    for t in [shared, grown].into_iter().chain(reference_stacks()) {
+        let (_, scene) = laid_out(&t, NetworkLayout::Compact);
+        assert!(!scene.docks.is_empty());
+        assert_eq!(cables_through_cards(&t, &scene), Vec::<String>::new());
+        assert_eq!(lane_faults(&t, &scene), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn docks_stacked_in_a_column_give_every_cable_its_own_line() {
+    // Four racks in three columns: the fourth sits under the first, and both
+    // docks cable up to the same leaf.
+    let trays = docking_topology(
+        "version: '0.6'\nnetworks: {up1: {}, up2: {}, up3: {}, up4: {}}\ndevices: {dpu1: {image: x}, dpu2: {image: x}, dpu3: {image: x}, dpu4: {image: x}}\nvms:\n  leaf: {image: x, nics: [{network: up1}, {network: up2}, {network: up3}, {network: up4}]}\n  t1: {image: x, nics: [], devices: {p0: {source: dpu1, port: p0, network: up1}}}\n  t2: {image: x, nics: [], devices: {p0: {source: dpu2, port: p0, network: up2}}}\n  t3: {image: x, nics: [], devices: {p0: {source: dpu3, port: p0, network: up3}}}\n  t4: {image: x, nics: [], devices: {p0: {source: dpu4, port: p0, network: up4}}}\n",
+    );
+    for t in std::iter::once(trays).chain(reference_stacks()) {
+        for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+            let (_, scene) = laid_out(&t, mode);
+            assert_eq!(merged_lanes(&t, &scene), Vec::<String>::new(), "{mode:?}");
+            assert_eq!(lane_faults(&t, &scene), Vec::<String>::new(), "{mode:?}");
+            assert_rack_boxes(&scene);
+        }
+    }
+}
+
+#[test]
+fn blocked_dock_lanes_fall_back_to_separate_channels() {
+    // In one column of racks an egress card sits under each dock's gutter.
+    let t = manifest::topology(
+        &Document::from_upload(
+            "nico.yaml",
+            include_bytes!("../../../../tests/fixtures/large-topology.yaml"),
+        )
+        .unwrap(),
+    );
+    let mut g = Graph::default();
+    g.set_network_layout(NetworkLayout::Buses);
+    g.set_group_columns(1);
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
+    let cables: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Nic && scene.docks.contains_key(scene.member_card(e)))
+        .map(|e| (e, scene.nic_path(e).unwrap()))
+        .collect();
+    assert!(cables.len() > 1);
+    for (index, (edge, path)) in cables.iter().enumerate() {
+        // Each leaves its device rightward and never doubles back through it.
+        let card = scene.cards[scene.member_card(edge)];
+        assert_eq!(path[0].x, card.right(), "{}", edge.id);
+        assert!(path[1].x > card.right(), "{}", edge.id);
+        for (other, peer) in &cables[index + 1..] {
+            let (a, b) = (path.last().unwrap(), peer.last().unwrap());
+            assert!(
+                (a.x - b.x).abs() >= 0.5,
+                "{} merges with {}",
+                edge.id,
+                other.id
+            );
+        }
+    }
+}
+
+#[test]
+fn supporting_links_pass_beside_docks() {
+    // The controller's egress link drops past the host below it, whose dock
+    // fills the gutter such links use.
+    let egress = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {gpu-0: {image: d}, gpu-1: {image: d}, gpu-2: {image: d}}\nvms:\n  bmc: {image: b, nics: [{network: lan}], allow_egress: true, power_target: host}\n  host:\n    image: b\n    nics: [{network: lan}]\n    devices: {a: {source: gpu-0, port: p}, b: {source: gpu-1, port: p}, c: {source: gpu-2, port: p}}\n",
+    );
+    let grid = manifest::topology(
+        &Document::from_upload(
+            "grid.yaml",
+            include_bytes!("../../../../tests/fixtures/grid-groups.yaml"),
+        )
+        .unwrap(),
+    );
+    let five = "d0: {source: d0, port: p}, d1: {source: d1, port: p}, d2: {source: d2, port: p}, d3: {source: d3, port: p}, d4: {source: d4, port: p}";
+    let devices = "devices: {s: {image: x}, d0: {image: x}, d1: {image: x}, d2: {image: x}, d3: {image: x}, d4: {image: x}}";
+    // A volume shared by a host taller than a standard card and its peer.
+    let volume = docking_topology(&format!(
+        "version: '0.6'\nnetworks: {{lan: {{}}}}\n{devices}\nvolumes: {{data: {{size: 1GiB}}}}\nvms:\n  host: {{image: x, nics: [{{network: lan}}], volumes: [{{source: data}}], devices: {{{five}}}}}\n  peer: {{image: x, nics: [{{network: lan}}], volumes: [{{source: data}}]}}\n"
+    ));
+    // The third controller lands under the taller of two hosts on one row.
+    let controllers = docking_topology(&format!(
+        "version: '0.6'\n{devices}\nvms:\n  a: {{image: x, nics: [], devices: {{s: {{source: s, port: a}}, {five}}}}}\n  b: {{image: x, nics: [], devices: {{s: {{source: s, port: b}}}}}}\n  c1: {{image: x, nics: [], power_target: b}}\n  c2: {{image: x, nics: [], power_target: b}}\n  c3: {{image: x, nics: [], power_target: b}}\n"
+    ));
+    // A taller host stands between two machines that share a volume.
+    let between = docking_topology(&format!(
+        "version: '0.6'\n{devices}\nvolumes: {{v: {{size: 1GiB}}}}\nvms:\n  a: {{image: x, nics: [], volumes: [{{source: v}}], devices: {{s: {{source: s, port: a}}}}}}\n  g: {{image: x, nics: [], devices: {{s: {{source: s, port: g}}, {five}}}}}\n  z: {{image: x, nics: [], volumes: [{{source: v}}], devices: {{s: {{source: s, port: z}}}}}}\n"
+    ));
+    // A docked device leads a network linked to a host interface: only the
+    // device's right edge is free for the link.
+    let leader = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {link: {interface: eth0}}}\ndevices: {nic0: {image: x}, nic1: {image: x}, nic2: {image: x}}\nvms:\n  host:\n    image: x\n    nics: [{network: lan}]\n    devices:\n      a: {source: nic0, port: p0, network: lan}\n      b: {source: nic1, port: p0}\n      c: {source: nic2, port: p0}\n",
+    );
+    for (t, docked_ends) in [
+        (egress, 0),
+        (grid, 0),
+        (volume, 0),
+        (controllers, 0),
+        (between, 0),
+        (leader, 1),
+    ] {
+        for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+            let mut g = Graph::default();
+            g.set_network_layout(mode);
+            g.show_dependencies = true;
+            g.sync(&t, &t.nic_counts());
+            let scene = g.scene(&t, &t.nic_counts());
+            let (mut links, mut docked) = (0, 0);
+            for e in t.edges.iter().filter(|e| e.kind != EdgeKind::Nic) {
+                let Some(path) = scene.attachment_path(&t, e) else {
+                    continue;
+                };
+                links += 1;
+                let ends = [scene.endpoint(&e.from), scene.endpoint(&e.to)];
+                for (end, point) in ends.into_iter().zip([path[0], path[path.len() - 1]]) {
+                    // A docked end is reached by its free right edge.
+                    if scene.docks.contains_key(end) {
+                        docked += 1;
+                        assert_eq!(point.x, scene.cards[end].right(), "{}", e.id);
+                    }
+                }
+                for pair in path.windows(2) {
+                    assert!(pair[0].x == pair[1].x || pair[0].y == pair[1].y);
+                    let segment = Rect::from_two_pos(pair[0], pair[1]);
+                    for (id, card) in &scene.cards {
+                        // A link meets its own cards only at their edge.
+                        let crossed = if ends.contains(&id.as_str()) {
+                            card.shrink(0.5).intersects(segment)
+                        } else {
+                            card.intersects(segment.expand(0.1))
+                        };
+                        assert!(!crossed, "{} crosses {id} in {mode:?}", e.id);
+                    }
+                }
+            }
+            assert!(links > 0);
+            if mode == NetworkLayout::Compact {
+                assert_eq!(docked, docked_ends);
+            }
+            assert_only_docks_touch(&scene);
+            assert_rack_boxes(&scene);
+        }
+    }
+}
+
+#[test]
+fn egress_cards_stay_apart_below_a_host_grown_by_shared_devices() {
+    // The lowest host holds only further cards of the shared devices, which
+    // have no position of their own to lift the egress row.
+    let mut source = String::from("version: '0.6'\nnetworks: {lan: {}}\ndevices:\n");
+    for i in 0..7 {
+        source.push_str(&format!("  d{i}: {{image: x}}\n"));
+    }
+    source.push_str("vms:\n");
+    for vm in ["a", "b", "c"] {
+        source.push_str(&format!(
+            "  {vm}:\n    image: x\n    nics: []\n    devices:\n"
+        ));
+        for i in 0..7 {
+            source.push_str(&format!("      s{i}: {{source: d{i}, port: {vm}}}\n"));
+        }
+    }
+    source.push_str("  v: {image: x, nics: [{network: lan}], allow_egress: true}\n  u: {image: x, nics: [{network: lan}], power_target: v, allow_egress: true}\n");
+    let t = docking_topology(&source);
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (_, scene) = laid_out(&t, mode);
+        let egress: Vec<_> = t
+            .nodes
+            .iter()
+            .filter(|node| node.kind == NodeKind::Egress)
+            .map(|node| scene.cards[&node.id])
+            .collect();
+        assert_eq!(egress.len(), 2);
+        let lowest = scene
+            .cards
+            .iter()
+            .filter(|(id, _)| scene.resource(id).starts_with("vm:"))
+            .map(|(_, card)| card.bottom())
+            .fold(f32::MIN, f32::max);
+        assert!(egress.iter().all(|card| card.top() > lowest));
+        assert_only_docks_touch(&scene);
+    }
+}
+
+#[test]
+fn a_binding_to_a_missing_device_keeps_a_free_card() {
+    for devices in ["", "devices: {a: {image: x}}\n"] {
+        let real = if devices.is_empty() {
+            ""
+        } else {
+            "      p: {source: a, port: p, network: lan}\n"
+        };
+        let t = docking_topology(&format!(
+            "version: '0.6'\nnetworks: {{lan: {{}}}}\n{devices}vms:\n  hub: {{image: x, nics: [{{network: lan}}, {{network: lan}}]}}\n  host:\n    image: x\n    nics: [{{network: lan}}]\n    devices:\n      q: {{source: typo, port: q, network: lan}}\n{real}"
+        ));
+        let missing = t
+            .nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Missing)
+            .unwrap();
+        for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+            let (mut g, scene) = laid_out(&t, mode);
+            // The missing source is no dock piece: it keeps a card of its
+            // own, clear of the host and of any device docked there.
+            assert!(!scene.docks.contains_key(&missing.id));
+            assert_eq!(scene.cards[&missing.id].size(), layout::CARD_SIZE);
+            assert_only_docks_touch(&scene);
+            assert_eq!(scene.docks.len(), usize::from(!devices.is_empty()));
+            let positions = g.positions.clone();
+            g.sync(&t, &t.nic_counts());
+            assert_eq!(g.positions, positions);
+        }
+    }
+}
+
+#[test]
+fn rack_boxes_hold_only_the_lanes_their_docks_use() {
+    // One device with sixty uplinks: its lanes close up rather than spread
+    // over the rack beside it.
+    let mut source = String::from("version: '0.6'\nnetworks:\n");
+    for i in 0..60 {
+        source.push_str(&format!("  n{i}: {{}}\n"));
+    }
+    source.push_str("devices: {ports: {image: x}, other: {image: x}}\nvms:\n  spine:\n    image: x\n    nics: []\n    devices:\n");
+    for i in 0..60 {
+        source.push_str(&format!(
+            "      p{i}: {{source: ports, port: p{i}, network: n{i}}}\n"
+        ));
+    }
+    source.push_str(
+        "  zleaf:\n    image: x\n    devices: {o: {source: other, port: o}}\n    nics:\n",
+    );
+    for i in 0..60 {
+        source.push_str(&format!("      - {{network: n{i}}}\n"));
+    }
+    let t = docking_topology(&source);
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (_, scene) = laid_out(&t, mode);
+        assert_rack_boxes(&scene);
+        let dock = scene.cards["device:ports"];
+        let rack = scene
+            .groups
+            .iter()
+            .find(|group| group.members.contains("vm:spine"))
+            .unwrap();
+        let lanes = lane_runs(&t, &scene);
+        assert_eq!(lanes.len(), 60);
+        for (edge, lane, _, _) in lanes {
+            assert!(lane > dock.right() && lane < rack.bounds.right(), "{edge}");
+        }
+        assert!(rack.bounds.right() < dock.right() + 160.0);
+    }
+}
+
+#[test]
+fn ties_pass_below_taller_hosts_between_shared_cards() {
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {s: {image: x}, c0: {image: x}, c1: {image: x}, c2: {image: x}, c3: {image: x}, c4: {image: x}, c5: {image: x}}\nvms:\n  a: {image: x, nics: [], devices: {s: {source: s, port: a}}}\n  b: {image: x, nics: [], devices: {s: {source: s, port: b}}}\n  c:\n    image: x\n    nics: []\n    power_target: a\n    devices: {c0: {source: c0, port: p}, c1: {source: c1, port: p}, c2: {source: c2, port: p}, c3: {source: c3, port: p}, c4: {source: c4, port: p}, c5: {source: c5, port: p}}\n",
+    );
+    let (mut g, _) = laid_out(&t, NetworkLayout::Compact);
+    // The tall host stands on the shared cards' row, between them.
+    for (id, x) in [("vm:a", 0.0), ("vm:c", 520.0), ("vm:b", 1040.0)] {
+        g.positions.insert(id.into(), pos2(x, 0.0));
+    }
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
+    let tall = scene.cards["vm:c"];
+    assert!(tall.height() > layout::CARD_SIZE.y);
+    let ties = scene.ties("device:s");
+    assert_eq!(ties.len(), 1);
+    assert!(ties[0][2].x < tall.left() && ties[0][3].x > tall.right());
+    for pair in ties[0].windows(2) {
+        let segment = Rect::from_two_pos(pair[0], pair[1]);
+        for (id, card) in &scene.cards {
+            if scene.resource(id) != "device:s" {
+                assert!(!card.shrink(0.5).intersects(segment), "tie crosses {id}");
+            }
+        }
+    }
+}
+
+#[test]
+fn growing_a_dock_by_an_edit_makes_room_for_it() {
+    let stack = |extra: &str| {
+        docking_topology(&format!(
+            "version: '0.6'\nnetworks: {{lan: {{}}}}\ndevices: {{d0: {{image: x}}, d1: {{image: x}}, d2: {{image: x}}, s0: {{image: x}}, s1: {{image: x}}}}\nvms:\n  hub: {{image: x, nics: [{{network: lan}}, {{network: lan}}]}}\n  a: {{image: x, nics: [{{network: lan}}], devices: {{b0: {{source: d0, port: p}}, b1: {{source: d1, port: p}}, b2: {{source: d2, port: p}}{extra}}}}}\n  b: {{image: x, nics: [{{network: lan}}], devices: {{b0: {{source: d0, port: q}}, s0: {{source: s0, port: p}}, s1: {{source: s1, port: p}}}}}}\n  c: {{image: x, nics: [{{network: lan}}], devices: {{s0: {{source: s0, port: q}}}}}}\n"
+        ))
+    };
+    let before = stack("");
+    // The host binds two more devices of its own rack: membership is unchanged.
+    let after = stack(", s0: {source: s0, port: r}, s1: {source: s1, port: r}");
+    assert_eq!(
+        layout::rack_memberships(&before),
+        layout::rack_memberships(&after)
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (mut g, _) = laid_out(&before, mode);
+        g.sync(&after, &after.nic_counts());
+        let scene = g.scene(&after, &after.nic_counts());
+        assert!(scene.cards["vm:a"].height() > layout::CARD_SIZE.y);
+        assert_only_docks_touch(&scene);
+        let (fresh, _) = laid_out(&after, mode);
+        assert_eq!(g.positions, fresh.positions);
+        // An edit that leaves every dock's footprint alone keeps the layout,
+        // including a card the user moved.
+        g.positions.get_mut("vm:hub").unwrap().x += 600.0;
+        g.sync(&after, &after.nic_counts());
+        let dragged = g.positions.clone();
+        assert_ne!(dragged, fresh.positions);
+        let same = stack(", s0: {source: s0, port: z}, s1: {source: s1, port: z}");
+        assert_eq!(
+            layout::dock_footprints(&same),
+            layout::dock_footprints(&after)
+        );
+        g.sync(&same, &same.nic_counts());
+        assert_eq!(g.positions, dragged);
+    }
+}
+
+#[test]
+fn egress_and_rack_rows_stay_below_grown_hosts() {
+    // A grown host is the lowest card above its egress: dragging the egress
+    // up leaves it below the whole dock.
+    let mut source = String::from("version: '0.6'\nnetworks: {lan: {}}\ndevices:\n");
+    for i in 0..9 {
+        source.push_str(&format!("  gpu-{i}: {{image: d}}\n"));
+    }
+    source.push_str("vms:\n  hub: {image: b, nics: [{network: lan}, {network: lan}]}\n  host:\n    image: b\n    allow_egress: true\n    nics: [{network: lan}]\n    devices:\n");
+    for i in 0..9 {
+        source.push_str(&format!("      s{i}: {{source: gpu-{i}, port: p}}\n"));
+    }
+    let t = docking_topology(&source);
+    let egress = t.nodes.iter().find(|n| n.kind == NodeKind::Egress).unwrap();
+    let (mut g, _) = laid_out(&t, NetworkLayout::Compact);
+    g.positions.get_mut(&egress.id).unwrap().y = 0.0;
+    g.sync(&t, &t.nic_counts());
+    let scene = g.scene(&t, &t.nic_counts());
+    assert_eq!(scene.cards["vm:host"].height(), 3.0 * layout::CARD_SIZE.y);
+    assert!(scene.cards[&egress.id].top() > scene.cards["vm:host"].bottom());
+    assert_only_docks_touch(&scene);
+
+    // Five racks wrap onto a second row, which starts below the docks above.
+    let mut source = String::from("version: '0.6'\ndevices:\n");
+    for rack in 0..5 {
+        for i in 0..8 {
+            source.push_str(&format!("  d{rack}-{i}: {{image: d}}\n"));
+        }
+    }
+    source.push_str("vms:\n");
+    for rack in 0..5 {
+        source.push_str(&format!(
+            "  host-{rack}:\n    image: b\n    nics: []\n    devices:\n"
+        ));
+        for i in 0..8 {
+            source.push_str(&format!("      s{i}: {{source: d{rack}-{i}, port: p}}\n"));
+        }
+    }
+    let t = docking_topology(&source);
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (_, scene) = laid_out(&t, mode);
+        assert!(scene.cards["vm:host-3"].top() > scene.cards["vm:host-0"].bottom());
+        assert_only_docks_touch(&scene);
+        assert_rack_boxes(&scene);
+    }
+}
+
+#[test]
+fn cables_into_a_docked_leader_end_on_its_free_edge() {
+    // Three devices of one host share a network: the first leads it, and the
+    // others' cables arrive at it beside the dock.
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {x: {}}\ndevices: {a: {image: d}, b: {image: d}, c: {image: d}}\nvms:\n  host:\n    image: v\n    nics: []\n    devices:\n      a: {source: a, port: p, network: x}\n      b: {source: b, port: p, network: x}\n      c: {source: c, port: p, network: x}\n",
+    );
+    let (_, scene) = laid_out(&t, NetworkLayout::Compact);
+    let leader = scene.presidents["network:x"].as_str();
+    assert_eq!(leader, "device:a");
+    let cables: Vec<_> = t
+        .edges
+        .iter()
+        .filter(|e| e.kind == EdgeKind::Nic)
+        .filter_map(|e| scene.nic_path(e).map(|path| (e, path)))
+        .collect();
+    assert_eq!(cables.len(), 2);
+    let right = scene.cards[leader].right();
+    for (edge, path) in &cables {
+        assert_eq!(scene.leader_card(edge), leader);
+        let end = *path.last().unwrap();
+        assert_eq!(end.x, right, "{}", edge.id);
+        assert!(scene.cards[leader].contains(end), "{}", edge.id);
+        assert_eq!(path[0].x, right, "{}", edge.id);
+        assert!(path.iter().all(|point| point.x >= right), "{}", edge.id);
+    }
+    // Each end has its own port and its own lane.
+    let lanes = lane_runs(&t, &scene);
+    assert_eq!(lanes.len(), 4);
+    for (index, (_, lane, _, _)) in lanes.iter().enumerate() {
+        for (_, other, _, _) in &lanes[index + 1..] {
+            assert!((lane - other).abs() >= 1.0);
+        }
+    }
+    assert_eq!(cables_through_cards(&t, &scene), Vec::<String>::new());
+}
+
+#[test]
+fn any_card_of_a_shared_device_selects_and_drags_that_device() {
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {shared: {image: device}}\nvms:\n  hub: {image: base, nics: [{network: lan}, {network: lan}]}\n  one: {image: base, nics: [{network: lan}], devices: {bus: {source: shared, port: one}}}\n  two: {image: base, nics: [{network: lan}], devices: {bus: {source: shared, port: two}}}\n",
+    );
+    let mut g = Graph::default();
+    let mut h = Harness::new();
+    h.warm(&mut g, &t);
+    let scene = g.scene(&t, &t.nic_counts());
+    let cards = device_cards(&scene, "device:shared");
+    assert_eq!(cards.len(), 2);
+    assert_eq!(
+        scene.shared_devices().collect::<Vec<_>>(),
+        ["device:shared"]
+    );
+    for (_, card) in cards {
+        g.selected = None;
+        let at = h.point(&g, card.center());
+        h.click(&mut g, &t, at);
+        assert_eq!(g.selected.as_deref(), Some("device:shared"));
+        assert!(g.node_active("device:shared", &t));
+        assert!(g.selected_resource(&t, None).is_some());
+    }
+    // Dragging a card other than the home one moves the device's whole rack.
+    let (_, copy) = device_cards(&scene, "device:shared")
+        .into_iter()
+        .find(|(host, _)| *host != scene.docks["device:shared"])
+        .unwrap();
+    let before = g.positions.clone();
+    let at = h.point(&g, copy.center());
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(at), Harness::button(at, true)],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![egui::Event::PointerMoved(at + vec2(30.0, 0.0))],
+    );
+    h.frame(
+        &mut g,
+        &t,
+        vec![Harness::button(at + vec2(30.0, 0.0), false)],
+    );
+    for id in ["vm:one", "vm:two", "device:shared"] {
+        let moved = g.positions[id].x - before[id].x;
+        assert!((moved - 30.0 / g.zoom).abs() < 0.5, "{id} moved {moved}");
+    }
+    let scene = g.scene(&t, &t.nic_counts());
+    // Inspecting it while other resources hold the focus leaves it unlit.
+    g.selected = None;
+    for id in ["vm:hub", "vm:one"] {
+        let at = h.point(&g, scene.cards[id].center());
+        h.frame_with_modifiers(
+            &mut g,
+            &t,
+            vec![egui::Event::PointerMoved(at), Harness::button(at, true)],
+            egui::Modifiers::COMMAND,
+        );
+        h.frame_with_modifiers(
+            &mut g,
+            &t,
+            vec![Harness::button(at, false)],
+            egui::Modifiers::COMMAND,
+        );
+    }
+    let at = h.point(&g, scene.cards["device:shared"].center());
+    h.click(&mut g, &t, at);
+    assert_eq!(g.selected.as_deref(), Some("device:shared"));
+    assert!(!g.node_active("device:shared", &t));
+}
+
+#[test]
+fn separator_characters_in_names_do_not_alias_cards() {
+    // The keys of a shared device's further cards are built from two IDs and
+    // a control character. Devices named like such a key, and names that
+    // contain the character, still show their own resource.
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {a: {image: x}, \"a\\x1Fvm:beta\": {image: x}, \"a\\x1Fvm:gamma\": {image: x}}\nvms:\n  alpha: {image: x, nics: [{network: lan}, {network: lan}]}\n  beta: {image: x, nics: [{network: lan}], devices: {t: {source: a, port: p}, u: {source: \"a\\x1Fvm:beta\", port: p}, w: {source: \"a\\x1Fvm:gamma\", port: p}}}\n  gamma: {image: x, nics: [{network: lan}], devices: {t: {source: a, port: q}}}\n",
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        let mut h = Harness::new();
+        h.warm(&mut g, &t);
+        let scene = g.scene(&t, &t.nic_counts());
+        for id in scene.cards.keys() {
+            assert!(t.node(scene.resource(id)).is_some(), "{id:?}");
+        }
+        // The shared device has a card in both docks; the others have one.
+        assert_eq!(scene.docks.len(), 4);
+        assert_eq!(device_cards(&scene, "device:a").len(), 2);
+        for device in ["device:a\u{1f}vm:beta", "device:a\u{1f}vm:gamma"] {
+            assert_eq!(
+                device_cards(&scene, device),
+                [("vm:beta", scene.cards[device])]
+            );
+        }
+        assert_eq!(
+            own_cards(&scene) + scene.bands.len() + scene.presidents.len(),
+            t.nodes.len()
+        );
+    }
+}
+
+#[test]
+fn resources_and_links_account_for_hosts_taller_than_a_card() {
+    let five = "d0: {source: d0, port: p}, d1: {source: d1, port: p}, d2: {source: d2, port: p}, d3: {source: d3, port: p}, d4: {source: d4, port: p}";
+    let devices = "devices: {s: {image: x}, d0: {image: x}, d1: {image: x}, d2: {image: x}, d3: {image: x}, d4: {image: x}}";
+    // A volume owned by a taller host is placed below its whole dock.
+    let t = docking_topology(&format!(
+        "version: '0.6'\nnetworks: {{lan: {{}}}}\n{devices}\nvolumes: {{data: {{size: 1GiB}}}}\nvms:\n  host: {{image: x, nics: [{{network: lan}}], volumes: [{{source: data}}], devices: {{{five}}}}}\n  peer: {{image: x, nics: [{{network: lan}}], volumes: [{{source: data}}]}}\n"
+    ));
+    let volume = t.nodes.iter().find(|n| n.kind == NodeKind::Volume).unwrap();
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (_, scene) = laid_out(&t, mode);
+        let host = scene.cards["vm:host"];
+        assert!(host.height() > layout::CARD_SIZE.y);
+        assert!(scene.cards[&volume.id].top() > host.bottom() + 24.0);
+    }
+    // Two machines on one row, one taller: their link passes over the row.
+    let t = docking_topology(&format!(
+        "version: '0.6'\n{devices}\nvms:\n  a: {{image: x, nics: [], devices: {{s: {{source: s, port: a}}, {five}}}}}\n  b: {{image: x, nics: [], depends_on: [a], devices: {{s: {{source: s, port: b}}}}}}\n"
+    ));
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut g = Graph::default();
+        g.set_network_layout(mode);
+        g.show_dependencies = true;
+        g.sync(&t, &t.nic_counts());
+        let scene = g.scene(&t, &t.nic_counts());
+        let (a, b) = (scene.cards["vm:a"], scene.cards["vm:b"]);
+        assert_eq!(a.top(), b.top());
+        assert!(a.height() > b.height());
+        let edge = t
+            .edges
+            .iter()
+            .find(|e| e.kind == EdgeKind::Dependency)
+            .unwrap();
+        let path = scene.attachment_path(&t, edge).unwrap();
+        assert_eq!(path.len(), 4);
+        assert!(path.iter().all(|point| point.y <= a.top()));
     }
 }

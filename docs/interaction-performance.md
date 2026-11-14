@@ -324,6 +324,10 @@ Reconciliation and local block placement can step through occupied slots;
 fractional focus placement and routing-channel search also depend on geometry.
 The exact A* router can still visit a Cartesian obstacle grid for adversarial
 cases. Its fast paths preserve the existing result and do not truncate search.
+On a grid of at most 2^18 cells it keeps the state of every cell in flat arrays
+and marks every blocked step before searching; that lowers its cost per cell
+without changing the cells it visits or the route it returns. Route repair finds
+the cards near a cable through a spatial index instead of walking every card.
 Removing the identified unconditional all-pairs scans does not establish a linear
 bound for every possible layout.
 

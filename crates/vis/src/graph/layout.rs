@@ -2706,6 +2706,13 @@ impl Scene {
                 blocks.insert(a, b);
             }
         }
+        // Cards near a segment or a region, found without walking them all.
+        // No margin used below reaches further than these.
+        const MARGIN: f32 = 8.0;
+        const LANE_REACH: f32 = DOCK_GUTTER + LANE_SPAN;
+        let card_ids: Vec<_> = self.cards.keys().collect();
+        let card_rects: Vec<_> = self.cards.values().copied().collect();
+        let nearby = RectIndex::new(card_rects.iter().map(|card| card.expand(MARGIN)));
         for (ordinal, edge) in edges.iter().enumerate() {
             let (from, target) = ends[ordinal];
             let fraction = |node: &str| {
@@ -2736,12 +2743,13 @@ impl Scene {
                     let segment = Rect::from_two_pos(pair[0], pair[1]);
                     let vertical = pair[0].x == pair[1].x;
                     // The margin test rejects most cards before the dock lookup.
-                    !self.cards.iter().any(|(id, rect)| {
+                    !nearby.any(segment, |card| {
+                        let (id, rect) = (card_ids[card], card_rects[card]);
                         if id == from || id == target {
                             // A cable meets its own cards only at their edge.
                             return rect.expand(-0.5).intersects(segment);
                         }
-                        rect.expand(8.0_f32.min(rect.height() * 0.4))
+                        rect.expand(MARGIN.min(rect.height() * 0.4))
                             .intersects(segment)
                             && (!flush(id) || rect.expand(-0.5).intersects(segment))
                             && !(vertical && self.behind_rail(id, pair[0].x))
@@ -2766,10 +2774,19 @@ impl Scene {
                     Some((dock_column(self.cards[id].right()), port.lane))
                 })
                 .collect();
+            // An obstacle reaches no further from its card than the padding
+            // and, beside a dock, the furthest lane of its column.
+            let mut close = Vec::new();
+            nearby.any(region.expand(padding + LANE_REACH), |card| {
+                close.push(card);
+                false
+            });
+            close.sort_unstable();
             let obstacles = |keep_lanes: bool| -> Vec<Rect> {
-                self.cards
+                close
                     .iter()
-                    .map(|(id, card)| {
+                    .map(|&card| {
+                        let (id, card) = (card_ids[card], card_rects[card]);
                         let mut obstacle = card.expand(padding);
                         if keep_lanes && self.docks.contains_key(id) {
                             let column = dock_column(card.right());

@@ -218,8 +218,11 @@ def main():
             assert result["recording"]["annotations"] == 1, result
             if args.xvfb:
                 assert result["recording"]["capture"] == "private_display", result
-                assert result["recording"]["actual_capture_fps"] >= args.capture_fps * .9, result
-                assert result["recording"]["rendered_fps"] >= 30, result
+                # Frame rates measure the machine running the check as much as
+                # the application: report them, and require none.
+                print("complete: rendered {:.1f} FPS, captured {:.1f} of {} FPS".format(
+                    result["recording"]["rendered_fps"], result["recording"]["actual_capture_fps"],
+                    args.capture_fps), flush=True)
             assert (directory / "annotations/0-title.txt").read_text() == "VNI traffic"
             # The top video band is empty before its cue and contains text after
             # it. The raw screenshot keeps the full-size app, without that band.

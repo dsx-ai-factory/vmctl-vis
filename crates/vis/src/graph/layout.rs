@@ -24,12 +24,20 @@ pub(super) const HEADER_WIDTH: f32 = 250.0;
 /// Clearance between a dock and the first cable lane beside it, and between lanes.
 pub(super) const DOCK_GUTTER: f32 = 12.0;
 const LANE_PITCH: f32 = 8.0;
-/// A shared device's tie runs between a dock and its first cable lane, and
-/// this far below the row it passes under.
+/// A shared device's link leaves its dock into the first cable lane, and
+/// runs this far below the row it passes under.
 const TIE_INSET: f32 = DOCK_GUTTER / 2.0;
 const TIE_DEPTH: f32 = 20.0;
+/// Where a link enters its host: this far in from the host's left edge.
+const TIE_EXIT: f32 = 28.0;
 /// Half the length of the seam crossing kept for a docked binding's traffic.
 const JOINT_REACH: f32 = 16.0;
+/// A device shared by machines on one row lies across their tops as a bar.
+/// Bars over the same machines stack upward.
+pub(super) const BAR_HEIGHT: f32 = 30.0;
+/// The most machines a group lines up in one row for a device they share.
+/// A device shared more widely docks into its first host.
+const BAR_SPAN: usize = 6;
 const ROW: f32 = 128.0;
 const DEVICE_ROW: f32 = 160.0;
 const UPSTREAM_Y: f32 = -208.0;
@@ -165,15 +173,18 @@ fn dock_column(right: f32) -> i64 {
     (right * 2.0).round() as i64
 }
 
-/// Marks the key of a further card of a shared device.
-const COPY_MARK: char = '\u{1f}';
+/// Cards whose centers line up stand on one row.
+fn row_key(y: f32) -> i64 {
+    (y * 2.0).round() as i64
+}
 
-/// The key of the card that shows a shared device in the dock of a host other
-/// than its home. Node IDs start with their kind, so a key that starts with a
-/// control character is never one, and the length keeps the device apart from
-/// the host.
-fn copy_key(device: &str, host: &str) -> String {
-    format!("{COPY_MARK}{}{COPY_MARK}{device}{host}", device.len())
+/// A bar across the tops of its first and last host, `level` bars up.
+fn bar_rect(first: Rect, last: Rect, level: usize) -> Rect {
+    let bottom = first.top() - level as f32 * BAR_HEIGHT;
+    Rect::from_min_max(
+        pos2(first.left(), bottom - BAR_HEIGHT),
+        pos2(last.right(), bottom),
+    )
 }
 
 /// The room each host's dock takes: the devices it must hold, counted from
@@ -185,27 +196,47 @@ pub(super) fn dock_footprints(t: &Topology) -> BTreeMap<String, usize> {
         .filter(|node| node.kind == NodeKind::Device)
         .map(|node| node.id.as_str())
         .collect();
-    let mut hosts = BTreeMap::<&str, BTreeSet<&str>>::new();
+    // A shared device takes room once: at most a slot in the dock of the
+    // first host bound to it.
+    let mut binders = BTreeMap::<&str, BTreeSet<&str>>::new();
     for edge in t
         .edges
         .iter()
         .filter(|e| e.kind == EdgeKind::Device && devices.contains(e.to.as_str()))
     {
-        hosts.entry(&edge.from).or_default().insert(&edge.to);
+        binders.entry(&edge.to).or_default().insert(&edge.from);
     }
-    hosts
-        .into_iter()
-        .map(|(host, devices)| (host.to_owned(), devices.len().max(DOCK_CAPACITY)))
-        .collect()
+    let mut hosts = BTreeMap::<&str, usize>::new();
+    let mut footprints = BTreeMap::new();
+    for (device, binders) in &binders {
+        *hosts.entry(binders.first().unwrap()).or_default() += 1;
+        // The machines sharing a device decide where its bar can lie.
+        if binders.len() > 1 {
+            footprints.insert((*device).to_owned(), binders.len());
+        }
+    }
+    footprints.extend(
+        hosts
+            .into_iter()
+            .map(|(host, devices)| (host.to_owned(), devices.max(DOCK_CAPACITY))),
+    );
+    footprints
 }
 
-/// Docks among placed cards. A device plugs into every host bound to it.
+/// Where every bound device goes among placed cards. A device has one card,
+/// however many hosts bind it. One host: the card plugs into its dock.
+/// Several hosts on one row: the card is a bar across their tops. Several
+/// hosts on different rows: the card plugs into the first host by ID.
 struct Docks<'a> {
     /// Each host with the devices plugged into it, in ID order.
     stacks: BTreeMap<&'a str, Vec<&'a str>>,
-    /// The host whose dock holds the card filed under the device's own ID: the
-    /// rightmost one. The device's other hosts hold copies of it.
+    /// The host whose dock holds each device.
     homes: BTreeMap<&'a str, &'a str>,
+    /// A docked device's other hosts, in ID order. They reach it by a link.
+    guests: BTreeMap<&'a str, Vec<&'a str>>,
+    /// Bars: each device with its hosts, left to right, and how many bars
+    /// lie between it and them.
+    bars: BTreeMap<&'a str, (Vec<&'a str>, usize)>,
 }
 
 impl Docks<'_> {
@@ -216,13 +247,21 @@ impl Docks<'_> {
             .map_or(0.0, |devices| dock_height(devices.len()) - CARD_SIZE.y)
     }
 
-    /// The key of the card that shows `device` in the dock of `host`.
-    fn card(&self, device: &str, host: &str) -> String {
-        if self.homes.get(device).is_some_and(|home| *home == host) {
-            device.to_owned()
-        } else {
-            copy_key(device, host)
-        }
+    /// A docked device or a bar follows its hosts: it has no place of its own.
+    fn follows(&self, id: &str) -> bool {
+        self.homes.contains_key(id) || self.bars.contains_key(id)
+    }
+
+    /// The center of every bar, given the positions of its hosts.
+    fn bar_centers<'p>(
+        &'p self,
+        positions: &'p BTreeMap<String, Pos2>,
+    ) -> impl Iterator<Item = (String, Pos2)> + 'p {
+        self.bars.iter().map(|(device, (hosts, level))| {
+            let [first, last] =
+                [hosts[0], hosts[hosts.len() - 1]].map(|host| card(positions[host]));
+            ((*device).to_owned(), bar_rect(first, last, *level).center())
+        })
     }
 }
 
@@ -246,35 +285,72 @@ fn dock(host: Pos2, devices: usize) -> (Rect, Vec<Rect>) {
     (body, slots)
 }
 
-/// Every bound device docks into each of its placed hosts, in ID order.
+/// Places every bound device among its placed hosts. Each binding is a
+/// device, the number of its NICs, and its hosts.
 fn device_docks<'a, H: Iterator<Item = &'a str>>(
-    bindings: impl Iterator<Item = (&'a str, H)>,
+    bindings: impl Iterator<Item = (&'a str, usize, H)>,
     positions: &BTreeMap<String, Pos2>,
 ) -> Docks<'a> {
     let mut docks = Docks {
         stacks: BTreeMap::new(),
         homes: BTreeMap::new(),
+        guests: BTreeMap::new(),
+        bars: BTreeMap::new(),
     };
-    for (device, hosts) in bindings {
+    // Bars by row: device, NICs, hosts left to right.
+    let mut rows = BTreeMap::<i64, Vec<(&str, usize, Vec<&str>)>>::new();
+    for (device, nics, hosts) in bindings {
         let mut hosts: Vec<_> = hosts.filter(|host| positions.contains_key(*host)).collect();
         hosts.sort_unstable();
         hosts.dedup();
-        if let Some(home) = hosts
-            .iter()
-            .copied()
-            .max_by(|a, b| positions[*a].x.total_cmp(&positions[*b].x).then(a.cmp(b)))
+        let Some((&home, guests)) = hosts.split_first() else {
+            continue;
+        };
+        let row = row_key(positions[home].y);
+        if !guests.is_empty()
+            && guests
+                .iter()
+                .all(|guest| row_key(positions[*guest].y) == row)
         {
-            docks.homes.insert(device, home);
+            hosts.sort_by(|a, b| positions[*a].x.total_cmp(&positions[*b].x).then(a.cmp(b)));
+            rows.entry(row).or_default().push((device, nics, hosts));
+            continue;
         }
-        for host in hosts {
-            docks.stacks.entry(host).or_default().push(device);
+        docks.homes.insert(device, home);
+        docks.stacks.entry(home).or_default().push(device);
+        if !guests.is_empty() {
+            docks.guests.insert(device, guests.to_vec());
+        }
+    }
+    for mut bars in rows.into_values() {
+        let span = |hosts: &[&str]| (positions[hosts[0]].x, positions[hosts[hosts.len() - 1]].x);
+        // Bars with cables lie on top, where their top edge is free; below
+        // them, wider bars lie under narrower ones.
+        bars.sort_by(|a, b| {
+            let (wide_a, wide_b) = (span(&a.2), span(&b.2));
+            (a.1 > 0)
+                .cmp(&(b.1 > 0))
+                .then((wide_b.1 - wide_b.0).total_cmp(&(wide_a.1 - wide_a.0)))
+                .then(a.0.cmp(b.0))
+        });
+        let mut placed = Vec::<(f32, f32, usize)>::new();
+        for (device, _, hosts) in bars {
+            let (left, right) = span(&hosts);
+            let level = placed
+                .iter()
+                .filter(|(other_left, other_right, _)| *other_left <= right && left <= *other_right)
+                .map(|(_, _, level)| level + 1)
+                .max()
+                .unwrap_or(0);
+            placed.push((left, right, level));
+            docks.bars.insert(device, (hosts, level));
         }
     }
     docks
 }
 
-/// Card rectangles for placed resources, including grown hosts, their docked
-/// devices and the copies of shared devices.
+/// Card rectangles for placed resources, including grown hosts and their
+/// docked devices.
 fn card_rects(positions: &BTreeMap<String, Pos2>, docks: &Docks<'_>) -> BTreeMap<String, Rect> {
     let mut cards: BTreeMap<_, _> = positions
         .iter()
@@ -284,8 +360,12 @@ fn card_rects(positions: &BTreeMap<String, Pos2>, docks: &Docks<'_>) -> BTreeMap
         let (body, slots) = dock(positions[*host], devices.len());
         cards.insert((*host).to_owned(), body);
         for (device, slot) in devices.iter().zip(slots) {
-            cards.insert(docks.card(device, host), slot);
+            cards.insert((*device).to_owned(), slot);
         }
+    }
+    for (device, (hosts, level)) in &docks.bars {
+        let [first, last] = [hosts[0], hosts[hosts.len() - 1]].map(|host| cards[host]);
+        cards.insert((*device).to_owned(), bar_rect(first, last, *level));
     }
     cards
 }
@@ -299,7 +379,8 @@ pub(super) struct OverviewConstraints {
     egress: BTreeSet<String>,
     top_order: Vec<String>,
     rack_order: Vec<String>,
-    device_hosts: BTreeMap<String, BTreeSet<String>>,
+    /// Bound devices, each with the number of its NICs and its hosts.
+    device_hosts: BTreeMap<String, (usize, BTreeSet<String>)>,
 }
 
 impl OverviewConstraints {
@@ -322,13 +403,15 @@ impl OverviewConstraints {
             })
     }
 
-    /// Docks among the placed cards: each host with the devices plugged into it.
+    /// Where the bound devices go among the placed cards.
     fn docks(&self, positions: &BTreeMap<String, Pos2>) -> Docks<'_> {
         device_docks(
             self.device_hosts
                 .iter()
                 .filter(|(device, _)| positions.contains_key(*device))
-                .map(|(device, hosts)| (device.as_str(), hosts.iter().map(String::as_str))),
+                .map(|(device, (nics, hosts))| {
+                    (device.as_str(), *nics, hosts.iter().map(String::as_str))
+                }),
             positions,
         )
     }
@@ -343,21 +426,20 @@ impl OverviewConstraints {
                 p.y = p.y.max(0.0);
             }
         }
-        // A docked device has no placement of its own: it follows its hosts.
-        // Its position records the card in its rightmost host's dock.
+        // A bound device has no placement of its own: it follows its hosts.
+        // Its position records its card, in a dock or across its hosts.
         let docks = self.docks(positions);
         let docked: BTreeMap<_, _> = docks
             .stacks
             .iter()
             .flat_map(|(host, devices)| {
                 let (_, slots) = dock(positions[*host], devices.len());
-                let docks = &docks;
                 devices
                     .iter()
                     .zip(slots)
-                    .filter(move |(device, _)| docks.homes[*device] == *host)
                     .map(|(device, slot)| ((*device).to_owned(), slot.center()))
             })
+            .chain(docks.bar_centers(positions))
             .collect();
         // Egress stays below every card, including hosts grown by their docks.
         let floor = positions
@@ -533,16 +615,18 @@ fn resource_groups<'a>(
     groups
 }
 
-/// Bound devices of `ids`, each with the hosts it is bound to.
+/// Bound devices of `ids`, each with the number of its NICs and the hosts
+/// it is bound to.
 fn bindings<'a, 'i>(
     index: &'i TopologyIndex<'a>,
     ids: impl Iterator<Item = &'i str> + 'i,
-) -> impl Iterator<Item = (&'a str, impl Iterator<Item = &'a str> + 'i)> + 'i {
+) -> impl Iterator<Item = (&'a str, usize, impl Iterator<Item = &'a str> + 'i)> + 'i {
     ids.filter_map(|id| index.nodes.get(id))
         .filter(|node| node.kind == NodeKind::Device)
         .map(|node| {
             (
                 node.id.as_str(),
+                index.nic_counts.get(node.id.as_str()).copied().unwrap_or(0),
                 index
                     .incoming(&node.id)
                     .filter(|edge| edge.kind == EdgeKind::Device)
@@ -551,8 +635,10 @@ fn bindings<'a, 'i>(
         })
 }
 
-/// Make room for docks inside a group: a free column beside every host, and
-/// lower rows moved below any host that grew taller than a standard card.
+/// Make room for docks and bars inside a group: a free column beside every
+/// host with a dock, lower rows moved below any host that grew taller than a
+/// standard card, and every lower row under bars moved down by their height.
+/// Bars over the first row rise above the group: see `headroom`.
 fn reserve_docks(positions: &mut BTreeMap<String, Pos2>, docks: &Docks<'_>) {
     let mut hosts: Vec<_> = docks.stacks.keys().map(|host| positions[*host]).collect();
     // Right to left: a shift never moves a host that is still to be checked.
@@ -589,10 +675,48 @@ fn reserve_docks(positions: &mut BTreeMap<String, Pos2>, docks: &Docks<'_>) {
                 .sum::<f32>();
         }
     }
+    // Each lower row's tallest stack of bars decides how far that row moves,
+    // with the rows below it.
+    let first = positions
+        .values()
+        .map(|p| p.y)
+        .fold(f32::INFINITY, f32::min);
+    let mut rows = Vec::<(f32, f32)>::new();
+    for (hosts, level) in docks.bars.values() {
+        let y = positions[hosts[0]].y;
+        if y == first {
+            continue;
+        }
+        let height = (level + 1) as f32 * BAR_HEIGHT;
+        match rows.iter_mut().find(|(row, _)| *row == y) {
+            Some((_, tallest)) => *tallest = tallest.max(height),
+            None => rows.push((y, height)),
+        }
+    }
+    if !rows.is_empty() {
+        for p in positions.values_mut() {
+            p.y += rows
+                .iter()
+                .filter(|(row, _)| *row <= p.y)
+                .map(|(_, height)| height)
+                .sum::<f32>();
+        }
+    }
 }
 
-// Devices dock into their machines. Power-only controllers go below, so host
-// traffic never has to wrap around a BMC card.
+/// The height of the bars over a group's first row, which starts at zero.
+fn headroom(positions: &BTreeMap<String, Pos2>, docks: &Docks<'_>) -> f32 {
+    docks
+        .bars
+        .values()
+        .filter(|(hosts, _)| positions[hosts[0]].y == 0.0)
+        .map(|(_, level)| (level + 1) as f32 * BAR_HEIGHT)
+        .fold(0.0, f32::max)
+}
+
+// Devices dock into their machines, or lie across the machines sharing them.
+// Power-only controllers go below, so host traffic never has to wrap around a
+// BMC card.
 fn group_positions(
     index: &TopologyIndex<'_>,
     counts: &BTreeMap<String, usize>,
@@ -605,11 +729,11 @@ fn group_positions(
     for (host, devices) in &docks.stacks {
         let (_, slots) = dock(positions[*host], devices.len());
         for (device, slot) in devices.iter().zip(slots) {
-            if docks.homes[device] == *host {
-                positions.insert((*device).to_owned(), slot.center());
-            }
+            positions.insert((*device).to_owned(), slot.center());
         }
     }
+    let bars: Vec<_> = docks.bar_centers(&positions).collect();
+    positions.extend(bars);
     positions
 }
 
@@ -665,10 +789,9 @@ fn group_base_positions(
         }
         return positions;
     }
-    // Two machines sharing a board each dock a copy of it: the first one's
-    // dock fills the column between them.
+    // Two machines sharing every board stand side by side under them.
     if endpoints.len() == 2
-        && (1..=2).contains(&devices.len())
+        && !devices.is_empty()
         && group.ids.len() == endpoints.len() + devices.len() + controllers.len()
         && devices.iter().all(|device| {
             endpoints.iter().all(|vm| {
@@ -680,7 +803,7 @@ fn group_base_positions(
     {
         let mut positions = BTreeMap::from([
             (endpoints[0].to_owned(), pos2(0.0, 0.0)),
-            (endpoints[1].to_owned(), pos2(2.0 * COLUMN, 0.0)),
+            (endpoints[1].to_owned(), pos2(COLUMN, 0.0)),
         ]);
         let mut space = Vacancies::new(&positions, &[]);
         for id in controllers {
@@ -722,7 +845,6 @@ fn group_base_positions(
         .filter(|id| leaders.contains(*id) && index.nodes[id].kind != NodeKind::Device)
         .collect();
     hubs.sort_by_key(|id| (std::cmp::Reverse(counts[*id]), *id));
-    let columns = ((pairs.len() as f32).sqrt().ceil().clamp(1.0, 4.0) as usize).max(hubs.len());
     let mut positions = BTreeMap::new();
     for (i, id) in hubs.iter().enumerate() {
         positions.insert((*id).to_owned(), pos2(i as f32 * COLUMN, 0.0));
@@ -732,32 +854,54 @@ fn group_base_positions(
         .enumerate()
         .map(|(slot, &id)| (id, slot))
         .collect();
+    // Each pair's column, under its hub when it has one, and its members
+    // from the top down.
+    let stacks: Vec<_> = pairs
+        .iter()
+        .map(|pair| {
+            let mut members: Vec<_> = pair
+                .iter()
+                .copied()
+                .filter(|id| !leaders.contains(*id) && !controllers.contains(id))
+                .collect();
+            members.sort_by_cached_key(|id| {
+                (
+                    !leaders.contains(*id),
+                    index.outgoing(id).any(|edge| {
+                        edge.kind == EdgeKind::Power && pair.contains(edge.to.as_str())
+                    }),
+                    std::cmp::Reverse(counts[*id]),
+                    *id,
+                )
+            });
+            let hub = pair
+                .iter()
+                .filter_map(|id| hub_slots.get(id))
+                .min()
+                .copied();
+            (hub, members)
+        })
+        .collect();
+    let (runs, width) = shared_runs(index, &devices, &pairs, &stacks, &hub_slots);
+    let columns = ((pairs.len() as f32).sqrt().ceil().clamp(1.0, 4.0) as usize)
+        .max(hubs.len())
+        .max(width);
     let mut slots = BTreeMap::<usize, Vec<&str>>::new();
     let mut next_slot = hubs.len();
-    for pair in &pairs {
-        let slot = if let Some(slot) = pair.iter().filter_map(|id| hub_slots.get(id)).min() {
-            *slot
-        } else {
-            let slot = next_slot;
+    for run in runs {
+        // Machines sharing a device stay on one row: a run never wraps.
+        if run.len() > 1 && run.len() <= columns && next_slot % columns + run.len() > columns {
+            next_slot = (next_slot / columns + 1) * columns;
+        }
+        for pair in run {
+            slots.insert(next_slot, stacks[pair].1.clone());
             next_slot += 1;
-            slot
-        };
-        let mut members: Vec<_> = pair
-            .iter()
-            .copied()
-            .filter(|id| !leaders.contains(*id) && !controllers.contains(id))
-            .collect();
-        members.sort_by_cached_key(|id| {
-            (
-                !leaders.contains(*id),
-                index
-                    .outgoing(id)
-                    .any(|edge| edge.kind == EdgeKind::Power && pair.contains(edge.to.as_str())),
-                std::cmp::Reverse(counts[*id]),
-                *id,
-            )
-        });
-        slots.insert(slot, members);
+        }
+    }
+    for (hub, members) in stacks {
+        if let Some(slot) = hub {
+            slots.insert(slot, members);
+        }
     }
     let mut row_y = 0.0;
     let last_slot = slots.keys().next_back().copied().unwrap_or(0);
@@ -815,6 +959,96 @@ fn group_base_positions(
         space.place(&mut positions, id, pos2(x, controller_y), columns);
     }
     positions
+}
+
+/// Orders the pairs that take free columns, in runs: the pairs of one run
+/// head their columns with machines that share a device, so that device can
+/// lie across them. Runs that share a device with a hub come first, beside
+/// the hubs. Within a run, machines sharing the narrowest device come
+/// first, keeping that device's machines together. Also returns the columns
+/// the widest run needs.
+fn shared_runs<'a>(
+    index: &TopologyIndex<'a>,
+    devices: &[&'a str],
+    pairs: &[BTreeSet<&'a str>],
+    stacks: &[(Option<usize>, Vec<&'a str>)],
+    hub_slots: &BTreeMap<&'a str, usize>,
+) -> (Vec<Vec<usize>>, usize) {
+    // The machines on each pair's first row: its hubs, or its first member.
+    let mut heads = BTreeMap::<&str, usize>::new();
+    for (pair, (hub, members)) in stacks.iter().enumerate() {
+        if hub.is_some() {
+            heads.extend(
+                pairs[pair]
+                    .iter()
+                    .filter(|id| hub_slots.contains_key(*id))
+                    .map(|id| (*id, pair)),
+            );
+        } else if let Some(first) = members.first() {
+            heads.insert(first, pair);
+        }
+    }
+    fn root(parents: &[usize], mut pair: usize) -> usize {
+        while parents[pair] != pair {
+            pair = parents[pair];
+        }
+        pair
+    }
+    let mut parents: Vec<_> = (0..pairs.len()).collect();
+    // The devices each pair shares, narrowest first.
+    let mut shared = vec![Vec::new(); pairs.len()];
+    for device in devices {
+        let binders: BTreeSet<_> = index
+            .incoming(device)
+            .filter(|edge| edge.kind == EdgeKind::Device)
+            .map(|edge| edge.from.as_str())
+            .collect();
+        let columns: BTreeSet<_> = binders.iter().filter_map(|id| heads.get(id)).collect();
+        // Every machine bound to the device must head a column.
+        if !(2..=BAR_SPAN).contains(&columns.len())
+            || binders.iter().any(|id| !heads.contains_key(id))
+        {
+            continue;
+        }
+        let first = root(&parents, **columns.first().unwrap());
+        for pair in columns {
+            shared[*pair].push((binders.len(), *device));
+            let pair = root(&parents, *pair);
+            parents[pair] = first;
+        }
+    }
+    let mut runs = BTreeMap::<usize, (bool, Vec<usize>)>::new();
+    for (pair, (hub, _)) in stacks.iter().enumerate() {
+        let (hubbed, run) = runs.entry(root(&parents, pair)).or_default();
+        match hub {
+            Some(_) => *hubbed = true,
+            None => run.push(pair),
+        }
+    }
+    let hubs = hub_slots.len();
+    let width = runs
+        .values()
+        .filter(|(hubbed, run)| *hubbed || run.len() > 1)
+        .map(|(hubbed, run)| run.len() + if *hubbed { hubs } else { 0 })
+        .filter(|width| *width <= BAR_SPAN)
+        .max()
+        .unwrap_or(0);
+    for devices in &mut shared {
+        devices.sort_unstable();
+    }
+    let mut runs: Vec<_> = runs.into_values().collect();
+    // Runs keep the order of their first pairs otherwise.
+    runs.sort_by_key(|(hubbed, run)| (!hubbed, run.iter().min().copied()));
+    for (_, run) in &mut runs {
+        run.sort_by(|a, b| shared[*a].cmp(&shared[*b]).then(a.cmp(b)));
+    }
+    (
+        runs.into_iter()
+            .map(|(_, run)| run)
+            .filter(|run| !run.is_empty())
+            .collect(),
+        width,
+    )
 }
 
 #[cfg(test)]
@@ -889,7 +1123,7 @@ pub(super) fn sync_overview(
     }
     // Only a declared device docks. A binding to a missing source keeps the
     // free card that reports it.
-    let mut device_hosts = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut device_hosts = BTreeMap::<String, (usize, BTreeSet<String>)>::new();
     for edge in t.edges.iter().filter(|e| {
         e.kind == EdgeKind::Device
             && index
@@ -899,7 +1133,11 @@ pub(super) fn sync_overview(
     }) {
         device_hosts
             .entry(edge.to.clone())
-            .or_default()
+            .or_insert_with(|| {
+                let nics = index.nic_counts.get(edge.to.as_str()).copied().unwrap_or(0);
+                (nics, BTreeSet::new())
+            })
+            .1
             .insert(edge.from.clone());
     }
     let constraints = OverviewConstraints {
@@ -959,13 +1197,20 @@ pub(super) fn sync_overview(
     let mut desired = BTreeMap::new();
     let mut row_y = 0.0;
     for row in blocks.chunks(group_columns) {
+        let docks: Vec<_> = row.iter().map(|block| constraints.docks(block)).collect();
+        // Bars over a block's first row need room above it. The whole row of
+        // blocks moves down by the tallest of them, so its cards stay level.
+        row_y += row
+            .iter()
+            .zip(&docks)
+            .map(|(block, docks)| headroom(block, docks))
+            .fold(0.0, f32::max);
         let mut next_y = row_y;
-        for (column, block) in row.iter().enumerate() {
-            let docks = constraints.docks(block);
+        for ((column, block), docks) in row.iter().enumerate().zip(&docks) {
             for (id, p) in block {
                 let p = *p + vec2((column * stride) as f32 * COLUMN, row_y);
-                // Docked devices end with their host, which may be taller.
-                if !docks.homes.contains_key(id.as_str()) {
+                // Bound devices end with their host, which may be taller.
+                if !docks.follows(id) {
                     next_y = next_y.max(p.y + docks.growth(id) + ROW + 80.0);
                 }
                 desired.insert(id.clone(), p);
@@ -981,7 +1226,7 @@ pub(super) fn sync_overview(
     let rack_bounds = groups
         .iter()
         .filter(|group| group.ids.len() > 1)
-        .flat_map(|group| member_cards(group.ids.iter().copied(), &rects, &docks))
+        .flat_map(|group| group.ids.iter().filter_map(|id| rects.get(*id).copied()))
         .fold(Rect::NOTHING, Rect::union);
     let center = if rack_bounds.is_finite() {
         rack_bounds.center().x
@@ -995,7 +1240,7 @@ pub(super) fn sync_overview(
     let reserved: Vec<_> = groups
         .iter()
         .filter(|group| group.ids.len() > 1)
-        .map(|group| rack_box(group.ids.iter().copied(), &rects, &docks, &reach))
+        .map(|group| rack_box(group.ids.iter().copied(), &rects, &reach))
         .collect();
     // Volumes, image builds and host interfaces sit near their owners, without
     // forcing every device below every VM. Egress alone retains a bottom tier.
@@ -1031,8 +1276,7 @@ pub(super) fn sync_overview(
                 desired
                     .iter()
                     .filter(|(id, _)| {
-                        index.nodes[id.as_str()].kind != NodeKind::Egress
-                            && !docks.homes.contains_key(id.as_str())
+                        index.nodes[id.as_str()].kind != NodeKind::Egress && !docks.follows(id)
                     })
                     .map(|(id, p)| p.y + docks.growth(id) + ROW)
                     .fold(0.0, f32::max)
@@ -1186,13 +1430,28 @@ pub(super) struct Port {
     pub rect: Rect,
 }
 
-/// A cable's attachment to a docked device, whose only free edge is its right one.
+/// A cable's attachment to the side of a card whose top and bottom it cannot
+/// use: a docked device, a bar, or a machine under bars.
 #[derive(Clone, Copy)]
 pub(super) struct DockPort {
-    /// Where the cable meets the device.
+    /// Where the cable meets the card.
     pub at: Pos2,
-    /// X of the cable's vertical run in the gutter beside the dock.
+    /// X of the cable's vertical run in the gutter beside the card.
     pub lane: f32,
+}
+
+/// A shared device lying across the machines that bind it.
+pub(super) struct Bar {
+    /// The machines bound to the device, left to right, each with the ports
+    /// it binds.
+    pub hosts: Vec<(String, String)>,
+    /// How many bars lie between this one and its machines.
+    pub level: usize,
+    /// For each machine, whether the bar reaches down to it: nothing lies
+    /// between them there.
+    pub feet: Vec<bool>,
+    /// No bar lies on this one: its top edge is free for cables.
+    pub open: bool,
 }
 
 pub(super) struct RackGroup {
@@ -1207,18 +1466,79 @@ fn group_bounds(cards: impl Iterator<Item = Rect>) -> Rect {
     bounds
 }
 
-/// The room beside each dock for its cables: the lanes of its column of
-/// docks, one for every cable that can end at one of their devices in either
-/// network layout. It depends only on the topology and the cards, so both
-/// layouts reserve the same room.
+/// How the bars over a card's row cover it.
+#[derive(Clone, Copy)]
+pub(super) struct Cover {
+    /// The top of the bars stacked over the card.
+    pub top: f32,
+    /// No bar reaches past the card's left edge.
+    pub left: bool,
+    /// No bar reaches past the card's right edge.
+    pub right: bool,
+}
+
+/// Each bar's reach from its top down to the row it stands on, and the cards
+/// of that row under it.
+fn bar_covers(
+    cards: &BTreeMap<String, Rect>,
+    docks: &Docks<'_>,
+) -> (Vec<Rect>, BTreeMap<String, Cover>) {
+    let mut covers = BTreeMap::new();
+    if docks.bars.is_empty() {
+        return (Vec::new(), covers);
+    }
+    let shadows: Vec<_> = docks
+        .bars
+        .iter()
+        .map(|(device, (hosts, _))| {
+            let bar = cards[*device];
+            Rect::from_min_max(bar.min, pos2(bar.right(), cards[hosts[0]].top()))
+        })
+        .collect();
+    let ids: Vec<_> = cards.keys().collect();
+    let rects: Vec<_> = cards.values().copied().collect();
+    let index = RectIndex::new(rects.iter().copied());
+    for shadow in &shadows {
+        let row = shadow.bottom();
+        index.any(
+            Rect::from_min_max(
+                pos2(shadow.left(), row - 0.5),
+                pos2(shadow.right(), row + 0.5),
+            ),
+            |card| {
+                let (id, card) = (ids[card], rects[card]);
+                if (card.top() - row).abs() < 0.5
+                    && card.right() > shadow.left() + 0.5
+                    && card.left() < shadow.right() - 0.5
+                    && !docks.follows(id)
+                {
+                    let cover = covers.entry(id.clone()).or_insert(Cover {
+                        top: row,
+                        left: true,
+                        right: true,
+                    });
+                    cover.top = cover.top.min(shadow.top());
+                    cover.left &= shadow.left() > card.left() - 0.5;
+                    cover.right &= shadow.right() < card.right() + 0.5;
+                }
+                false
+            },
+        );
+    }
+    (shadows, covers)
+}
+
+/// The room beside each host for the cables of its docked devices and of
+/// the bars ending at it: the lanes right of its dock, or of the host
+/// itself without one. A column of lanes has one for every cable that can
+/// use it in either network layout. This depends only on the topology and
+/// the cards, so both layouts reserve the same room.
 fn dock_cable_reach<'a>(
     index: &TopologyIndex<'_>,
     presidents: &BTreeMap<String, String>,
     cards: &BTreeMap<String, Rect>,
     docks: &Docks<'a>,
 ) -> BTreeMap<&'a str, Rect> {
-    // Cables per column of docks: to the buses, and in compact networks.
-    let mut columns = BTreeMap::<i64, (usize, usize)>::new();
     // In compact networks a supporting link of a network ends at its leader.
     let mut links = BTreeMap::<&str, usize>::new();
     for (network, leader) in presidents {
@@ -1230,115 +1550,87 @@ fn dock_cable_reach<'a>(
             *links.entry(leader.as_str()).or_default() += count;
         }
     }
-    let mut cabled = Vec::new();
-    for (host, devices) in &docks.stacks {
-        let (mut buses, mut compact) = (0, 0);
-        for device in devices {
-            if docks.homes.get(device) == Some(host) {
-                compact += links.get(device).copied().unwrap_or(0);
-            }
-            let mut led = BTreeSet::new();
-            // A shared device's NIC belongs to the copy on the host declaring it.
-            for edge in index
-                .outgoing(device)
-                .filter(|e| e.kind == EdgeKind::Nic && nic_host(index, docks, e) == Some(*host))
-            {
-                buses += 1;
-                // A leader's own NIC needs no cable in compact networks.
-                if presidents.get(&edge.to).map(String::as_str) == Some(*device) {
-                    led.insert(edge.to.as_str());
-                } else {
-                    compact += 1;
-                }
-            }
-            // There the other members' cables end at this device instead.
-            for network in led {
-                compact += index
-                    .incoming(network)
-                    .filter(|e| e.kind == EdgeKind::Nic && e.from != *device)
-                    .count();
+    // Cables that can end at a card: to the buses, and in compact networks.
+    let cables = |id: &str| {
+        let (mut buses, mut compact) = (0, links.get(id).copied().unwrap_or(0));
+        let mut led = BTreeSet::new();
+        for edge in index.outgoing(id).filter(|e| e.kind == EdgeKind::Nic) {
+            buses += 1;
+            // A leader's own NIC needs no cable in compact networks.
+            if presidents.get(&edge.to).map(String::as_str) == Some(id) {
+                led.insert(edge.to.as_str());
+            } else {
+                compact += 1;
             }
         }
+        // There the other members' cables end at this card instead.
+        for network in led {
+            compact += index
+                .incoming(network)
+                .filter(|e| e.kind == EdgeKind::Nic && e.from != id)
+                .count();
+        }
+        (buses, compact)
+    };
+    // Cables per column of lanes: to the buses, and in compact networks.
+    let mut columns = BTreeMap::<i64, (usize, usize)>::new();
+    // Each host with a column, and the edge the column starts at.
+    let mut cabled = Vec::<(&str, f32)>::new();
+    let mut reserve = |host: &'a str, edge: f32, (buses, compact): (usize, usize)| {
         if buses.max(compact) > 0 {
-            let column = columns
-                .entry(dock_column(cards[*host].right() + DEVICE_WIDTH))
-                .or_default();
+            let column = columns.entry(dock_column(edge)).or_default();
             column.0 += buses;
             column.1 += compact;
-            cabled.push(*host);
+            cabled.push((host, edge));
         }
+    };
+    for (host, devices) in &docks.stacks {
+        let count = devices.iter().fold((0, 0), |count, device| {
+            let (buses, compact) = cables(device);
+            (count.0 + buses, count.1 + compact)
+        });
+        reserve(host, cards[*host].right() + DEVICE_WIDTH, count);
     }
-    cabled
-        .into_iter()
-        .map(|host| {
-            let body = cards[host];
-            let right = body.right() + DEVICE_WIDTH;
-            let (buses, compact) = columns[&dock_column(right)];
-            let lanes = buses.max(compact);
-            (
-                host,
-                Rect::from_min_max(
-                    pos2(right, body.top()),
-                    pos2(
-                        right + DOCK_GUTTER + (lanes - 1) as f32 * lane_pitch(lanes),
-                        body.bottom(),
-                    ),
-                ),
-            )
-        })
-        .collect()
-}
-
-/// The host whose dock holds the card a device's NIC leaves from: the one
-/// declaring it, or the device's home when no placed host does.
-fn nic_host<'a>(
-    index: &TopologyIndex<'_>,
-    docks: &Docks<'a>,
-    edge: &vmctl_vis_core::Edge,
-) -> Option<&'a str> {
-    index
-        .nic_host(edge)
-        .and_then(|host| {
-            let (host, devices) = docks.stacks.get_key_value(host)?;
-            devices.contains(&edge.from.as_str()).then_some(*host)
-        })
-        .or_else(|| docks.homes.get(edge.from.as_str()).copied())
-}
-
-/// The cards showing the members of a group: one per resource, and one more
-/// for each further host of a shared device.
-fn member_cards<'a>(
-    members: impl Iterator<Item = &'a str> + 'a,
-    cards: &'a BTreeMap<String, Rect>,
-    docks: &'a Docks<'_>,
-) -> impl Iterator<Item = Rect> + 'a {
-    members.flat_map(move |id| {
-        let copies =
-            docks
-                .stacks
-                .get(id)
-                .into_iter()
-                .flatten()
-                .filter_map(move |device| match docks.card(device, id) {
-                    key if key != *device => cards.get(&key).copied(),
-                    _ => None,
-                });
-        cards.get(id).copied().into_iter().chain(copies)
-    })
+    for (device, (hosts, _)) in &docks.bars {
+        let last = hosts[hosts.len() - 1];
+        let dock = if docks.stacks.contains_key(last) {
+            DEVICE_WIDTH
+        } else {
+            0.0
+        };
+        reserve(last, cards[last].right() + dock, cables(device));
+    }
+    let mut reach = BTreeMap::<&str, Rect>::new();
+    for (host, edge) in cabled {
+        let body = cards[host];
+        let (buses, compact) = columns[&dock_column(edge)];
+        let lanes = buses.max(compact);
+        let lanes = Rect::from_min_max(
+            pos2(edge, body.top()),
+            pos2(
+                edge + DOCK_GUTTER + (lanes - 1) as f32 * lane_pitch(lanes),
+                body.bottom(),
+            ),
+        );
+        reach
+            .entry(host)
+            .and_modify(|reach| *reach = reach.union(lanes))
+            .or_insert(lanes);
+    }
+    reach
 }
 
 /// A rack box holds its members' cards and the cable lanes of their docks.
 fn rack_box<'a>(
     members: impl Iterator<Item = &'a str> + Clone + 'a,
     cards: &'a BTreeMap<String, Rect>,
-    docks: &'a Docks<'_>,
     reach: &BTreeMap<&str, Rect>,
 ) -> Rect {
     let cables = members
         .clone()
         .filter_map(|id| reach.get(id))
         .fold(Rect::NOTHING, |bounds, lanes| bounds.union(*lanes));
-    group_bounds(member_cards(members, cards, docks)).union(cables.expand(12.0))
+    group_bounds(members.filter_map(|id| cards.get(id).copied())).union(cables.expand(12.0))
 }
 
 pub(super) struct Scene {
@@ -1353,28 +1645,31 @@ pub(super) struct Scene {
     // mode redirects network endpoints to an elected machine.
     pub layout_anchors: BTreeSet<String>,
     /// Docked device cards and the host each one plugs into. A device bound
-    /// by several hosts has a card in each of their docks.
+    /// by hosts on different rows has one card, in the dock of the first.
     pub docks: BTreeMap<String, String>,
-    /// Shared devices with every card that shows them, the home card first.
-    copies: BTreeMap<String, Vec<String>>,
-    /// The device shown by each further card of a shared device.
-    originals: BTreeMap<String, String>,
-    /// Ties between the cards of each shared device.
-    ties: std::sync::OnceLock<BTreeMap<String, Vec<[Pos2; 6]>>>,
-    /// The ports a host binds on a shared device, by that host's card of it.
-    copy_ports: BTreeMap<String, String>,
-    /// The card a native NIC leaves from, when it is not its device's home card.
-    nic_cards: BTreeMap<String, String>,
-    /// The card cables to a network end at, when its leader is a shared device
-    /// and the leading NIC belongs to one of its copies.
-    leader_cards: BTreeMap<String, String>,
+    /// Devices shared by machines on one row: one card across their tops.
+    pub bars: BTreeMap<String, Bar>,
+    /// Each bar's reach from its top down to the row it stands on.
+    shadows: Vec<Rect>,
+    /// Cards under bars.
+    covers: BTreeMap<String, Cover>,
+    /// Machines bound to a shared device docked in another machine, each
+    /// with those devices and the ports it binds on them.
+    tags: BTreeMap<String, Vec<(String, String)>>,
+    /// Docked shared devices with the further hosts bound to them, in ID order.
+    guests: BTreeMap<String, Vec<String>>,
+    /// Links from each shared device's card to its further hosts, in the same
+    /// order as `guests`.
+    ties: std::sync::OnceLock<BTreeMap<String, Vec<Vec<Pos2>>>>,
+    /// The ports every host binds on a shared device, host by host.
+    shared_ports: BTreeMap<String, String>,
     pub tier_labels: Vec<(&'static str, Rect)>,
     pub groups: Vec<RackGroup>,
     pub(super) network_indices: BTreeMap<String, usize>,
     pub(super) nic_paths: BTreeMap<String, Vec<Pos2>>,
-    /// Seam crossings of device bindings. They carry traffic but draw no cable.
-    joints: BTreeMap<String, [Pos2; 2]>,
-    /// Cable ports by docked device card, then edge.
+    /// Paths of device bindings: seam crossings, or links to a shared device.
+    joints: BTreeMap<String, Vec<Pos2>>,
+    /// Side ports by card, then edge.
     dock_ports: BTreeMap<String, BTreeMap<String, DockPort>>,
     attachment_fractions: BTreeMap<String, f32>,
     attachment_paths: BTreeMap<String, Vec<Pos2>>,
@@ -1442,12 +1737,13 @@ impl Scene {
         let mut scene = Self {
             cards: card_rects(positions, &docks),
             docks: BTreeMap::new(),
-            copies: BTreeMap::new(),
-            originals: BTreeMap::new(),
+            bars: BTreeMap::new(),
+            shadows: Vec::new(),
+            covers: BTreeMap::new(),
+            tags: BTreeMap::new(),
+            guests: BTreeMap::new(),
             ties: std::sync::OnceLock::new(),
-            copy_ports: BTreeMap::new(),
-            nic_cards: BTreeMap::new(),
-            leader_cards: BTreeMap::new(),
+            shared_ports: BTreeMap::new(),
             bands: BTreeMap::new(),
             tier_labels: Vec::new(),
             groups: Vec::new(),
@@ -1464,55 +1760,92 @@ impl Scene {
             attachment_paths: BTreeMap::new(),
             related_nodes: BTreeMap::new(),
         };
-        let mut hosts = BTreeMap::<&str, Vec<&str>>::new();
         for (host, devices) in &docks.stacks {
             for device in devices {
-                let card = docks.card(device, host);
-                if card != *device {
-                    scene.originals.insert(card.clone(), (*device).to_owned());
-                }
-                scene.docks.insert(card, (*host).to_owned());
-                hosts.entry(device).or_default().push(host);
+                scene.docks.insert((*device).to_owned(), (*host).to_owned());
             }
         }
-        for (device, hosts) in hosts.into_iter().filter(|(_, hosts)| hosts.len() > 1) {
+        // The ports a host binds on a device, in binding order whatever
+        // order the topology lists its edges in. A binding label is
+        // "binding:port"; the port names the host's side.
+        let ports = |host: &str, device: &str| {
+            let mut ports: Vec<_> = index
+                .outgoing(host)
+                .filter(|e| e.kind == EdgeKind::Device && e.to == device)
+                .map(|e| {
+                    let port = e
+                        .label
+                        .rsplit_once(':')
+                        .map_or(e.label.as_str(), |(_, port)| port);
+                    (e.id.as_str(), port)
+                })
+                .collect();
+            ports.sort_unstable();
+            ports
+                .into_iter()
+                .map(|(_, port)| port)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        for (device, guests) in &docks.guests {
             let home = docks.homes[device];
-            let mut cards = vec![device.to_owned()];
-            for host in hosts {
-                let card = docks.card(device, host);
-                // The binding label is "binding:port"; the port names this host's side.
-                let mut ports: Vec<_> = index
-                    .outgoing(host)
-                    .filter(|e| e.kind == EdgeKind::Device && e.to == device)
-                    .map(|e| {
-                        let port = e
-                            .label
-                            .rsplit_once(':')
-                            .map_or(e.label.as_str(), |(_, port)| port);
-                        (e.id.as_str(), port)
-                    })
-                    .collect();
-                // Binding order, whatever order the topology lists its edges in.
-                ports.sort_unstable();
-                let ports: Vec<_> = ports.into_iter().map(|(_, port)| port).collect();
-                scene.copy_ports.insert(card.clone(), ports.join(", "));
-                if host != home {
-                    cards.push(card);
-                }
+            let all: Vec<_> = std::iter::once(&home)
+                .chain(guests)
+                .map(|host| ports(host, device))
+                .collect();
+            scene
+                .shared_ports
+                .insert((*device).to_owned(), all.join(", "));
+            for guest in guests {
+                scene
+                    .tags
+                    .entry((*guest).to_owned())
+                    .or_default()
+                    .push(((*device).to_owned(), ports(guest, device)));
             }
-            scene.copies.insert(device.to_owned(), cards);
+            scene.guests.insert(
+                (*device).to_owned(),
+                guests.iter().map(|host| (*host).to_owned()).collect(),
+            );
         }
-        for device in docks.homes.keys() {
-            for edge in index.outgoing(device).filter(|e| e.kind == EdgeKind::Nic) {
-                if let Some(host) = nic_host(&index, &docks, edge)
-                    && docks.homes[device] != host
-                {
-                    scene
-                        .nic_cards
-                        .insert(edge.id.clone(), docks.card(device, host));
-                }
-            }
+        for (device, (hosts, level)) in &docks.bars {
+            let bar = scene.cards[*device];
+            // A bar is covered where another lies directly on it.
+            let open = !docks.bars.keys().any(|other| {
+                let other = scene.cards[*other];
+                (other.bottom() - bar.top()).abs() < 0.5
+                    && other.right() > bar.left() + 0.5
+                    && other.left() < bar.right() - 0.5
+            });
+            let feet = hosts
+                .iter()
+                .map(|host| {
+                    let body = scene.cards[*host];
+                    let below = Rect::from_min_max(
+                        pos2(body.left() + 1.0, bar.bottom() + 1.0),
+                        pos2(body.right() - 1.0, body.top() - 1.0),
+                    );
+                    *level == 0
+                        || !docks
+                            .bars
+                            .keys()
+                            .any(|other| scene.cards[*other].intersects(below))
+                })
+                .collect();
+            scene.bars.insert(
+                (*device).to_owned(),
+                Bar {
+                    hosts: hosts
+                        .iter()
+                        .map(|host| ((*host).to_owned(), ports(host, device)))
+                        .collect(),
+                    level: *level,
+                    feet,
+                    open,
+                },
+            );
         }
+        (scene.shadows, scene.covers) = bar_covers(&scene.cards, &docks);
         let reach = dock_cable_reach(&index, &scene.presidents, &scene.cards, &docks);
         scene.groups = rack_memberships(t)
             .into_iter()
@@ -1531,12 +1864,7 @@ impl Scene {
                 let label = t
                     .short_name(&index.nodes[representative.as_str()].name)
                     .to_owned();
-                let bounds = rack_box(
-                    members.iter().map(String::as_str),
-                    &scene.cards,
-                    &docks,
-                    &reach,
-                );
+                let bounds = rack_box(members.iter().map(String::as_str), &scene.cards, &reach);
                 RackGroup {
                     members,
                     bounds,
@@ -1596,12 +1924,13 @@ impl Scene {
             network_owners: BTreeMap::new(),
             layout_anchors: BTreeSet::new(),
             docks: BTreeMap::new(),
-            copies: BTreeMap::new(),
-            originals: BTreeMap::new(),
+            bars: BTreeMap::new(),
+            shadows: Vec::new(),
+            covers: BTreeMap::new(),
+            tags: BTreeMap::new(),
+            guests: BTreeMap::new(),
             ties: std::sync::OnceLock::new(),
-            copy_ports: BTreeMap::new(),
-            nic_cards: BTreeMap::new(),
-            leader_cards: BTreeMap::new(),
+            shared_ports: BTreeMap::new(),
             network_indices: network_indices(t),
             nic_paths: BTreeMap::new(),
             joints: BTreeMap::new(),
@@ -1651,81 +1980,113 @@ impl Scene {
         self.presidents.get(id).map(String::as_str).unwrap_or(id)
     }
 
-    /// The resource a card shows. A device bound by several hosts has a card in
-    /// each of their docks, and all of them show that one device.
-    pub fn resource<'a>(&'a self, card: &'a str) -> &'a str {
-        self.originals.get(card).map_or(card, String::as_str)
-    }
-
-    /// Shared devices: those with a card in more than one dock.
+    /// Shared devices docked in one host: those whose hosts stand on
+    /// different rows.
     pub fn shared_devices(&self) -> impl Iterator<Item = &str> {
-        self.copies.keys().map(String::as_str)
+        self.guests.keys().map(String::as_str)
     }
 
-    /// Everything that shows a resource: every card of a shared device.
-    pub fn extent(&self, id: &str) -> Option<Rect> {
-        match self.copies.get(id) {
-            Some(cards) => cards
+    /// The shared devices docked elsewhere that a machine binds, each with
+    /// the ports it binds.
+    pub fn tags(&self, host: &str) -> &[(String, String)] {
+        self.tags.get(host).map_or(&[], Vec::as_slice)
+    }
+
+    /// The line above `y` that clears every bar standing between two xs.
+    fn clearance(&self, a: f32, b: f32, y: f32) -> f32 {
+        let (left, right) = (a.min(b), a.max(b));
+        let mut y = y;
+        loop {
+            let top = self
+                .shadows
                 .iter()
-                .filter_map(|card| self.cards.get(card))
-                .copied()
-                .reduce(Rect::union),
-            None => self.rect(id),
+                .filter(|shadow| {
+                    shadow.right() >= left
+                        && shadow.left() <= right
+                        && shadow.top() < y
+                        && shadow.bottom() > y - 60.0
+                })
+                .map(Rect::top)
+                .fold(y, f32::min);
+            if top == y {
+                return y;
+            }
+            y = top;
         }
     }
 
-    /// For a card of a shared device: the ports its host binds, and how many
-    /// hosts hold a card of that device.
-    pub fn shared(&self, card: &str) -> Option<(&str, usize)> {
-        let hosts = self.copies.get(self.resource(card))?.len();
-        Some((self.copy_ports.get(card)?, hosts))
+    /// Where the row of a card is clear above it: its row's top, or the top
+    /// of the bars stacked over its host.
+    fn row_top(&self, id: &str) -> Option<f32> {
+        let host = match (self.bars.get(id), self.docks.get(id)) {
+            (Some(bar), _) => bar.hosts[0].0.as_str(),
+            (None, Some(host)) => host,
+            (None, None) => id,
+        };
+        match self.covers.get(host) {
+            Some(cover) => Some(cover.top),
+            None => self.row_card(id).map(|row| row.top()),
+        }
     }
 
-    /// Links between the cards of a shared device, for marking them as one.
-    /// Each leaves a card's free edge, passes under the higher row, below any
-    /// taller host standing between the two cards, and enters the next card,
-    /// clear of the cable lanes beside the docks. They are worked out once
+    /// Whether a vertical cable at `x` passes a bar between the machines it
+    /// stands on: behind its rail, clear of the cells over those machines.
+    pub(super) fn behind_rail(&self, id: &str, x: f32) -> bool {
+        self.bars.get(id).is_some_and(|bar| {
+            bar.hosts.iter().all(|(host, _)| {
+                let cell = self.cards[host];
+                x < cell.left() - 2.0 || x > cell.right() + 2.0
+            })
+        })
+    }
+
+    /// For a docked shared device: the ports its hosts bind, and how many
+    /// hosts bind it.
+    pub fn shared(&self, device: &str) -> Option<(&str, usize)> {
+        let hosts = self.guests.get(device)?.len() + 1;
+        Some((self.shared_ports.get(device)?, hosts))
+    }
+
+    /// The further hosts of a shared device, each with the link that joins it
+    /// to the device's card. A link leaves the card's free edge, passes under
+    /// the rows of the card and the host, clear of the cable lanes beside the
+    /// docks, and rises into the host's bottom edge. They are worked out once
     /// per scene, when first asked for.
-    pub fn ties(&self, device: &str) -> &[[Pos2; 6]] {
-        self.ties
+    pub fn ties(&self, device: &str) -> impl Iterator<Item = (&str, &[Pos2])> {
+        let guests = self.guests.get(device).map_or(&[][..], Vec::as_slice);
+        let ties = self
+            .ties
             .get_or_init(|| {
                 let cards: Vec<_> = self.cards.values().copied().collect();
                 let index = RectIndex::new(cards.iter().copied());
-                self.copies
+                self.guests
                     .keys()
                     .map(|device| (device.clone(), self.device_ties(device, &cards, &index)))
                     .collect()
             })
             .get(device)
-            .map_or(&[], Vec::as_slice)
+            .map_or(&[][..], Vec::as_slice);
+        guests
+            .iter()
+            .map(String::as_str)
+            .zip(ties.iter().map(Vec::as_slice))
     }
 
-    fn device_ties(&self, device: &str, cards: &[Rect], index: &RectIndex) -> Vec<[Pos2; 6]> {
-        let mut slots: Vec<_> = self
-            .copies
+    fn device_ties(&self, device: &str, cards: &[Rect], index: &RectIndex) -> Vec<Vec<Pos2>> {
+        let (Some(a), Some(row_a)) = (self.cards.get(device).copied(), self.row_card(device))
+        else {
+            return Vec::new();
+        };
+        self.guests
             .get(device)
             .into_iter()
             .flatten()
-            .filter_map(|card| Some((*self.cards.get(card)?, self.row_card(card)?)))
-            .collect();
-        slots.sort_by(|a, b| {
-            a.0.left()
-                .total_cmp(&b.0.left())
-                .then(a.0.top().total_cmp(&b.0.top()))
-        });
-        slots
-            .windows(2)
-            .map(|pair| {
-                let [(a, row_a), (b, row_b)] = [pair[0], pair[1]];
-                let (lane_a, lane_b) = (a.right() + TIE_INSET, b.right() + TIE_INSET);
-                let mut y = if row_a.bottom() <= row_b.top() {
-                    row_a.bottom()
-                } else if row_b.bottom() <= row_a.top() {
-                    row_b.bottom()
-                } else {
-                    row_a.bottom().max(row_b.bottom())
-                };
-                let (left, right) = (lane_a.min(lane_b), lane_a.max(lane_b));
+            .filter_map(|host| {
+                let b = *self.cards.get(host)?;
+                let lane = a.right() + TIE_INSET;
+                let exit = b.left() + TIE_EXIT;
+                let (left, right) = (lane.min(exit), lane.max(exit));
+                let mut y = row_a.bottom().max(b.bottom());
                 for _ in 0..8 {
                     let mut below = y;
                     index.any(
@@ -1748,32 +2109,25 @@ impl Scene {
                     y = below;
                 }
                 let y = y + TIE_DEPTH;
-                [
+                Some(vec![
                     pos2(a.right(), a.center().y),
-                    pos2(lane_a, a.center().y),
-                    pos2(lane_a, y),
-                    pos2(lane_b, y),
-                    pos2(lane_b, b.center().y),
-                    pos2(b.right(), b.center().y),
-                ]
+                    pos2(lane, a.center().y),
+                    pos2(lane, y),
+                    pos2(exit, y),
+                    pos2(exit, b.bottom()),
+                ])
             })
             .collect()
     }
 
-    /// The card a NIC leaves from. A shared device's NIC belongs to the copy
-    /// docked into the host that declares it.
+    /// The card a NIC leaves from: its device's.
     pub(super) fn member_card<'a>(&'a self, edge: &'a vmctl_vis_core::Edge) -> &'a str {
-        self.nic_cards
-            .get(&edge.id)
-            .map_or(edge.from.as_str(), String::as_str)
+        edge.from.as_str()
     }
 
     /// The card a NIC's cable ends at in compact networks: its network's leader.
     pub(super) fn leader_card<'a>(&'a self, edge: &'a vmctl_vis_core::Edge) -> &'a str {
-        match self.leader_cards.get(&edge.to) {
-            Some(card) => card,
-            None => self.endpoint(&edge.to),
-        }
+        self.endpoint(&edge.to)
     }
 
     pub fn edge_active(&self, edge: &vmctl_vis_core::Edge, selected: Option<&str>) -> bool {
@@ -1835,8 +2189,8 @@ impl Scene {
     }
 
     /// Where a docked binding crosses from its host into its device.
-    pub fn joint(&self, edge: &vmctl_vis_core::Edge) -> Option<[Pos2; 2]> {
-        self.joints.get(&edge.id).copied()
+    pub fn joint(&self, edge: &vmctl_vis_core::Edge) -> Option<&[Pos2]> {
+        self.joints.get(&edge.id).map(Vec::as_slice)
     }
 
     pub fn attachment_path(&self, _t: &Topology, edge: &vmctl_vis_core::Edge) -> Option<Vec<Pos2>> {
@@ -1887,8 +2241,8 @@ impl Scene {
             }
             return Some(path);
         }
-        // A docked end leaves by its port on the card's free edge and runs in
-        // its lane; any other end leaves the middle of its top or bottom.
+        // An end with a side port leaves by it and runs in its lane; any
+        // other end leaves the middle of its top or bottom.
         let leave = |id: &str, card: Rect, up: bool, level: f32| match self
             .dock_port(self.endpoint(id), &edge.id)
         {
@@ -1902,7 +2256,7 @@ impl Scene {
             }
         };
         // Rows compare by their top edge: a dock can make its host taller,
-        // and a docked device shares its host's row.
+        // and a docked device or a bar shares its host's row.
         let row_a = self.row_card(self.endpoint(&edge.from)).unwrap_or(a);
         let row_b = self.row_card(self.endpoint(&edge.to)).unwrap_or(b);
         let reversed = row_b.top() < row_a.top();
@@ -1912,11 +2266,19 @@ impl Scene {
             ((&edge.from, a, row_a), (&edge.to, b, row_b))
         };
         let y = upper_row.bottom() + 8.0 + fraction * 8.0;
-        let approach = lower_row.top() - 8.0 - fraction * 8.0;
+        // The lower row starts at the top of any bars over its end.
+        let lower_top = self
+            .row_top(self.endpoint(lower_id))
+            .unwrap_or(lower_row.top());
+        let approach = lower_top - 8.0 - fraction * 8.0;
         // Cards on one row, or on rows with no clear band between them, are
         // joined over the top.
         if y >= approach {
-            let mut top = row_a.top().min(row_b.top());
+            let mut top = self.clearance(
+                a.left().min(b.left()),
+                a.right().max(b.right()),
+                row_a.top().min(row_b.top()),
+            );
             if top == -CARD_SIZE.y / 2.0 {
                 for card in [a, b] {
                     groups.any(card, |index| {
@@ -1961,8 +2323,10 @@ impl Scene {
             cards.any(
                 Rect::from_two_pos(pos2(x - 2.0, y), pos2(x + 2.0, approach)),
                 |index| {
-                    let card = self.cards[card_ids[index]].right();
-                    right = Some(right.map_or(card, |right| right.max(card)));
+                    if !self.behind_rail(card_ids[index], x) {
+                        let card = self.cards[card_ids[index]].right();
+                        right = Some(right.map_or(card, |right| right.max(card)));
+                    }
                     false
                 },
             );
@@ -2019,9 +2383,14 @@ impl Scene {
         Some(path)
     }
 
-    /// The card that decides a resource's row: a docked device shares its host's.
+    /// The card that decides a resource's row: a docked device or a bar
+    /// shares its host's.
     fn row_card(&self, id: &str) -> Option<Rect> {
-        match self.docks.get(id) {
+        let host = self
+            .docks
+            .get(id)
+            .or_else(|| self.bars.get(id).map(|bar| &bar.hosts[0].0));
+        match host {
             Some(host) => self.cards.get(host).copied(),
             None => self.rect(id),
         }
@@ -2031,47 +2400,52 @@ impl Scene {
         self.dock_ports.get(device)?.get(edge).copied()
     }
 
-    /// Give every cable that ends at a docked device a port on the device's
-    /// right edge and a lane in the gutter beside its dock. Docks stacked in
-    /// one column share that gutter, so lanes are numbered across the column
-    /// and no two cables run along the same line. Cables leaving upward take
-    /// the upper ports, and the inner lanes of those starting above them; the
-    /// reverse below. That keeps cables leaving one way from crossing.
+    /// Whether bars lie over a card's top edge.
+    pub(super) fn covered(&self, id: &str) -> bool {
+        self.covers.contains_key(id)
+    }
+
+    /// Every lane planned for a side port, in order.
+    pub(super) fn lanes(&self) -> Vec<f32> {
+        let mut lanes: Vec<_> = self
+            .dock_ports
+            .values()
+            .flat_map(|ports| ports.values().map(|port| port.lane))
+            .collect();
+        lanes.sort_by(f32::total_cmp);
+        lanes
+    }
+
+    /// Give a side port and a lane to every cable that cannot use its card's
+    /// top or bottom edge. A docked device has only its right edge. A bar has
+    /// its ends, and its top while no bar lies on it: its other cables leave
+    /// its right end. A machine under bars sends its upward cables around the
+    /// end of the bars it stands at, outside its rack box and so clear of the
+    /// box's labels. Between the ends they rise from its left edge and pass
+    /// behind the rails of the bars.
+    ///
+    /// Cards whose lanes share a gutter form a column, so lanes are numbered
+    /// across the column and no two cables run along the same line. Cables
+    /// leaving upward take the upper ports, and the inner lanes of those
+    /// starting above them; the reverse below. That keeps cables leaving one
+    /// way from crossing.
     pub(super) fn plan_dock_ports(&mut self, t: &Topology) {
         profiling::scope!("layout.dock_ports");
-        if self.docks.is_empty() {
+        if self.docks.is_empty() && self.bars.is_empty() {
             return;
         }
-        // Cables to a network led by a shared device end at the card whose
-        // host declares the leading NIC: the first, when several hosts do.
-        let mut leaders = BTreeMap::<&str, (&str, &str)>::new();
-        for edge in t.edges.iter().filter(|e| {
-            e.kind == EdgeKind::Nic
-                && self.presidents.get(&e.to) == Some(&e.from)
-                && self.copies.contains_key(&e.from)
-        }) {
-            let lead = (edge.id.as_str(), self.member_card(edge));
-            leaders
-                .entry(&edge.to)
-                .and_modify(|first| *first = (*first).min(lead))
-                .or_insert(lead);
-        }
-        let leaders: BTreeMap<_, _> = leaders
-            .into_iter()
-            .filter(|(network, (_, card))| self.presidents[*network] != *card)
-            .map(|(network, (_, card))| (network.to_owned(), card.to_owned()))
-            .collect();
-        self.leader_cards = leaders;
         struct Cable<'a> {
-            device: &'a str,
+            card: &'a str,
             edge: &'a str,
-            /// The right edge of the dock the cable leaves.
-            right: f32,
+            /// The edge of the gutter the cable leaves into: lanes count
+            /// away from it, leftward when `left`.
+            gutter: f32,
+            left: bool,
             top: f32,
             up: bool,
             peer: f32,
         }
-        let mut columns = BTreeMap::<i64, Vec<Cable<'_>>>::new();
+        let mut columns = BTreeMap::<(bool, i64), Vec<Cable<'_>>>::new();
         let mut ends = Vec::new();
         for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Nic) {
             let (member, leader) = (self.member_card(edge), self.leader_card(edge));
@@ -2090,31 +2464,78 @@ impl Scene {
                 ends.push((edge, from, to));
             }
         }
+        let dock_hosts: BTreeSet<&str> = self.docks.values().map(String::as_str).collect();
+        let boxes: BTreeMap<_, _> = self
+            .groups
+            .iter()
+            .flat_map(|group| {
+                group
+                    .members
+                    .iter()
+                    .map(move |id| (id.as_str(), group.bounds))
+            })
+            .collect();
+        // The right edge of a host's dock, or of the host without one.
+        let dock_right = |host: &str| {
+            let dock = if dock_hosts.contains(host) {
+                DEVICE_WIDTH
+            } else {
+                0.0
+            };
+            self.cards[host].right() + dock
+        };
         for (edge, a, b) in ends {
-            for (device, peer) in [(a, b), (b, a)] {
-                let (Some(host), Some(row), Some(other)) = (
-                    self.docks.get(device),
-                    self.row_card(device),
-                    self.row_card(peer),
-                ) else {
+            for (card, peer) in [(a, b), (b, a)] {
+                let (Some(row), Some(other)) = (self.row_card(card), self.row_card(peer)) else {
                     continue;
                 };
-                let right = self.cards[host].right() + DEVICE_WIDTH;
-                columns.entry(dock_column(right)).or_default().push(Cable {
-                    device,
-                    edge: &edge.id,
-                    right,
-                    top: self.cards[device].top(),
-                    // A cable to a peer on the same row arcs over that row.
-                    up: other.top() < row.top() + 1.0,
-                    peer: other.center().x,
-                });
+                // A cable to a peer on the same row arcs over that row.
+                let up = other.top() < row.top() + 1.0;
+                let (left, gutter) = if let Some(host) = self.docks.get(card) {
+                    (false, dock_right(host))
+                } else if let Some(bar) = self.bars.get(card) {
+                    if up && bar.open {
+                        continue;
+                    }
+                    (false, dock_right(&bar.hosts[bar.hosts.len() - 1].0))
+                } else if let Some(cover) = self.covers.get(card).filter(|_| up) {
+                    let bounds = boxes.get(card).copied().unwrap_or(self.cards[card]);
+                    if cover.left {
+                        (true, bounds.left())
+                    } else if cover.right && !dock_hosts.contains(card) {
+                        (false, bounds.right())
+                    } else {
+                        (true, self.cards[card].left())
+                    }
+                } else {
+                    continue;
+                };
+                columns
+                    .entry((left, dock_column(gutter)))
+                    .or_default()
+                    .push(Cable {
+                        card,
+                        edge: &edge.id,
+                        gutter,
+                        left,
+                        top: self.cards[card].top(),
+                        up,
+                        peer: other.center().x,
+                    });
             }
         }
         let mut planned = BTreeMap::<String, BTreeMap<String, DockPort>>::new();
         for mut cables in columns.into_values() {
-            // Inner lanes first. A cable turning back over the dock stays
-            // inside one that continues right; nearer peers turn first.
+            // How far a cable's peer lies beyond the gutter, away from the card.
+            let outward = |cable: &Cable<'_>| {
+                if cable.left {
+                    cable.gutter - cable.peer
+                } else {
+                    cable.peer - cable.gutter
+                }
+            };
+            // Inner lanes first. A cable turning back over its card stays
+            // inside one that continues outward; nearer peers turn first.
             cables.sort_by(|a, b| {
                 b.up.cmp(&a.up)
                     .then(if a.up {
@@ -2122,30 +2543,42 @@ impl Scene {
                     } else {
                         b.top.total_cmp(&a.top)
                     })
-                    .then((a.peer >= a.right).cmp(&(b.peer >= b.right)))
-                    .then(b.peer.total_cmp(&a.peer))
+                    .then((outward(a) >= 0.0).cmp(&(outward(b) >= 0.0)))
+                    .then(outward(b).total_cmp(&outward(a)))
                     .then(a.edge.cmp(b.edge))
             });
             let spacing = lane_pitch(cables.len());
-            let mut devices = BTreeMap::<&str, (Vec<usize>, Vec<usize>)>::new();
+            let mut cards = BTreeMap::<&str, (Vec<usize>, Vec<usize>)>::new();
             for (lane, cable) in cables.iter().enumerate() {
-                let (ups, downs) = devices.entry(cable.device).or_default();
+                let (ups, downs) = cards.entry(cable.card).or_default();
                 if cable.up { ups } else { downs }.push(lane);
             }
-            for (device, (ups, downs)) in devices {
-                let slot = self.cards[device];
+            for (card, (ups, downs)) in cards {
+                let slot = self.cards[card];
+                // A host grown by its dock keeps its ports beside its title.
+                let height = if self.docks.contains_key(card) || self.bars.contains_key(card) {
+                    slot.height()
+                } else {
+                    slot.height().min(CARD_SIZE.y)
+                };
                 let count = ups.len() + downs.len();
                 // Top to bottom: upward cables, then downward ones, innermost last.
                 for (index, lane) in ups.into_iter().chain(downs.into_iter().rev()).enumerate() {
-                    planned.entry(device.to_owned()).or_default().insert(
-                        cables[lane].edge.to_owned(),
-                        DockPort {
-                            at: pos2(
-                                slot.right(),
-                                slot.top()
-                                    + slot.height() * (index + 1) as f32 / (count + 1) as f32,
-                            ),
-                            lane: cables[lane].right + DOCK_GUTTER + lane as f32 * spacing,
+                    let cable = &cables[lane];
+                    let reach = DOCK_GUTTER + lane as f32 * spacing;
+                    let y = slot.top() + height * (index + 1) as f32 / (count + 1) as f32;
+                    planned.entry(card.to_owned()).or_default().insert(
+                        cable.edge.to_owned(),
+                        if cable.left {
+                            DockPort {
+                                at: pos2(slot.left(), y),
+                                lane: cable.gutter - reach,
+                            }
+                        } else {
+                            DockPort {
+                                at: pos2(slot.right(), y),
+                                lane: cable.gutter + reach,
+                            }
                         },
                     );
                 }
@@ -2158,47 +2591,86 @@ impl Scene {
         self.nic_paths.get(&edge.id).map(Vec::as_slice)
     }
 
-    /// Every binding is a joint between a host and its card of the device:
-    /// no cable, only a seam crossing that measured traffic can follow.
+    /// Every binding is a joint between a host and the device: where it docks
+    /// or lies across the host, a seam crossing; otherwise the link from the
+    /// host to the device's card. No cable either way, only a path that
+    /// measured traffic can follow.
     pub(super) fn join_bindings(&mut self, t: &Topology) {
         profiling::scope!("layout.join_bindings");
-        let mut seams = BTreeMap::<&str, Vec<&str>>::new();
+        let mut seams = BTreeMap::<(&str, &str), Vec<&str>>::new();
+        let mut links = BTreeMap::<(&str, &str), Vec<&str>>::new();
         for edge in t.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
-            // The device's own ID names its card in its home dock.
-            let copy = copy_key(&edge.to, &edge.from);
-            let card = [edge.to.as_str(), copy.as_str()]
-                .into_iter()
-                .find_map(|card| {
-                    self.docks
-                        .get_key_value(card)
-                        .filter(|(_, host)| **host == edge.from)
-                });
-            if let Some((card, _)) = card {
-                seams.entry(card).or_default().push(&edge.id);
+            match self.docks.get(&edge.to) {
+                Some(host) if *host == edge.from => {
+                    seams
+                        .entry((&edge.to, &edge.from))
+                        .or_default()
+                        .push(&edge.id);
+                }
+                Some(_) => links
+                    .entry((&edge.to, &edge.from))
+                    .or_default()
+                    .push(&edge.id),
+                None if self.bars.contains_key(&edge.to) => {
+                    seams
+                        .entry((&edge.to, &edge.from))
+                        .or_default()
+                        .push(&edge.id);
+                }
+                None => {}
             }
         }
         let mut joints = BTreeMap::new();
-        for (card, mut bindings) in seams {
+        for ((card, host), mut bindings) in seams {
             bindings.sort_unstable();
             let slot = self.cards[card];
             let count = bindings.len();
+            let spread =
+                |index: usize, spacing: f32| (index as f32 - (count - 1) as f32 / 2.0) * spacing;
+            if self.bars.contains_key(card) {
+                // Up from the host into the bar, through any bars between.
+                let body = self.cards[host];
+                let spacing = 6.0_f32.min(body.width() / (count + 1) as f32);
+                for (index, binding) in bindings.into_iter().enumerate() {
+                    let x = body.center().x + spread(index, spacing);
+                    joints.insert(
+                        binding.to_owned(),
+                        vec![
+                            pos2(x, body.top() + JOINT_REACH),
+                            pos2(x, slot.bottom() - JOINT_REACH),
+                        ],
+                    );
+                }
+                continue;
+            }
             let spacing = 6.0_f32.min(slot.height() / (count + 1) as f32);
             for (index, binding) in bindings.into_iter().enumerate() {
-                let y = slot.center().y + (index as f32 - (count - 1) as f32 / 2.0) * spacing;
+                let y = slot.center().y + spread(index, spacing);
                 joints.insert(
                     binding.to_owned(),
-                    [
+                    vec![
                         pos2(slot.left() - JOINT_REACH, y),
                         pos2(slot.left() + JOINT_REACH, y),
                     ],
                 );
             }
         }
+        for ((device, host), bindings) in links {
+            let Some((_, tie)) = self.ties(device).find(|(guest, _)| *guest == host) else {
+                continue;
+            };
+            // Host to device: the other way round from the link.
+            let path: Vec<_> = tie.iter().rev().copied().collect();
+            for binding in bindings {
+                joints.insert(binding.to_owned(), path.clone());
+            }
+        }
         self.joints = joints;
     }
 
     // Repairs routes that cross a card. A docked device offers only its right
-    // edge, and a host every edge but the one its dock covers.
+    // edge, a bar its ends and its top while no bar lies on it, and a host
+    // every edge but those its dock and the bars over it cover.
     fn clear_stacked_routes(&self, t: &Topology, paths: &mut BTreeMap<String, Vec<Pos2>>) {
         let mut edges: Vec<_> = t
             .edges
@@ -2211,6 +2683,29 @@ impl Scene {
             .map(|e| (self.member_card(e), self.leader_card(e)))
             .collect();
         let hosts: BTreeSet<&str> = self.docks.values().map(String::as_str).collect();
+        // Cards that touch: a host, its docked devices, and the bars over it.
+        fn block<'a>(blocks: &BTreeMap<&'a str, &'a str>, mut id: &'a str) -> &'a str {
+            while let Some(next) = blocks.get(id) {
+                id = next;
+            }
+            id
+        }
+        let mut blocks = BTreeMap::<&str, &str>::new();
+        let links = self
+            .docks
+            .iter()
+            .map(|(device, host)| (device.as_str(), host.as_str()))
+            .chain(self.bars.iter().flat_map(|(device, bar)| {
+                bar.hosts
+                    .iter()
+                    .map(move |(host, _)| (device.as_str(), host.as_str()))
+            }));
+        for (a, b) in links {
+            let (a, b) = (block(&blocks, a), block(&blocks, b));
+            if a != b {
+                blocks.insert(a, b);
+            }
+        }
         for (ordinal, edge) in edges.iter().enumerate() {
             let (from, target) = ends[ordinal];
             let fraction = |node: &str| {
@@ -2228,18 +2723,18 @@ impl Scene {
                     (4.0 + index as f32 * (height - 8.0) / (peers.len() - 1) as f32) / height
                 }
             };
-            // A cable ending at a docked device leaves beside the rest of its
-            // dock, which is flush with it: only an actual overlap blocks it.
-            let docks = [from, target].map(|id| self.docks.get(id));
+            // A cable ending at a docked device or a bar leaves beside the
+            // cards it touches, which are flush with it: only an actual
+            // overlap blocks it.
+            let own = [from, target].map(|id| blocks.contains_key(id).then(|| block(&blocks, id)));
             let flush = |id: &String| {
-                docks
-                    .iter()
-                    .flatten()
-                    .any(|host| *host == id || self.docks.get(id) == Some(*host))
+                let id = block(&blocks, id);
+                own.iter().flatten().any(|own| *own == id)
             };
             let clear = |path: &[Pos2]| {
                 path.windows(2).all(|pair| {
                     let segment = Rect::from_two_pos(pair[0], pair[1]);
+                    let vertical = pair[0].x == pair[1].x;
                     // The margin test rejects most cards before the dock lookup.
                     !self.cards.iter().any(|(id, rect)| {
                         if id == from || id == target {
@@ -2249,6 +2744,7 @@ impl Scene {
                         rect.expand(8.0_f32.min(rect.height() * 0.4))
                             .intersects(segment)
                             && (!flush(id) || rect.expand(-0.5).intersects(segment))
+                            && !(vertical && self.behind_rail(id, pair[0].x))
                     })
                 })
             };
@@ -2264,6 +2760,7 @@ impl Scene {
             // its lane: the strip between those docks and the lane is closed.
             let lanes: Vec<_> = [from, target]
                 .into_iter()
+                .filter(|id| self.docks.contains_key(*id))
                 .filter_map(|id| {
                     let port = self.dock_port(id, &edge.id)?;
                     Some((dock_column(self.cards[id].right()), port.lane))
@@ -2292,12 +2789,23 @@ impl Scene {
             };
             let stub = padding + 2.0;
             let ports = |id: &str, rect: Rect| {
-                // Keep a docked device's planned port and lane, then try other
-                // ports on the same edge. A host's dock covers its right edge.
+                // Keep a planned side port and its lane, then try other ports
+                // on the same edge, then the card's other free edges.
                 let planned = self.dock_port(id, &edge.id);
                 let docked = self.docks.contains_key(id);
-                let covered = hosts.contains(id);
-                let reach = planned.map_or(stub, |port| port.lane - rect.right());
+                let bar = self.bars.get(id);
+                // [right, left, top, bottom]
+                let free = [
+                    !hosts.contains(id),
+                    !docked,
+                    !docked && bar.is_none_or(|bar| bar.open) && !self.covers.contains_key(id),
+                    !docked && bar.is_none(),
+                ];
+                let leftward = planned.is_some_and(|port| port.lane < rect.left());
+                let reach = |left: bool| match planned {
+                    Some(port) if left == leftward => (port.lane - port.at.x).abs(),
+                    _ => stub,
+                };
                 [
                     planned.map_or_else(
                         || fraction(id),
@@ -2310,27 +2818,39 @@ impl Scene {
                 ]
                 .into_iter()
                 .flat_map(move |f| {
-                    let side = (
+                    let right = (
                         pos2(rect.right(), rect.top() + rect.height() * f),
-                        vec2(reach, 0.0),
+                        vec2(reach(false), 0.0),
                     );
-                    let others = [
-                        (
-                            pos2(rect.left(), rect.top() + rect.height() * f),
-                            vec2(-stub, 0.0),
-                        ),
-                        (
-                            pos2(rect.left() + rect.width() * f, rect.top()),
-                            vec2(0.0, -stub),
-                        ),
-                        (
-                            pos2(rect.left() + rect.width() * f, rect.bottom()),
-                            vec2(0.0, stub),
-                        ),
-                    ];
-                    std::iter::once(side)
-                        .filter(move |_| !covered)
-                        .chain(others.into_iter().filter(move |_| !docked))
+                    let left = (
+                        pos2(rect.left(), rect.top() + rect.height() * f),
+                        vec2(-reach(true), 0.0),
+                    );
+                    let sides = if leftward {
+                        [(left, free[1]), (right, free[0])]
+                    } else {
+                        [(right, free[0]), (left, free[1])]
+                    };
+                    sides
+                        .into_iter()
+                        .chain([
+                            (
+                                (
+                                    pos2(rect.left() + rect.width() * f, rect.top()),
+                                    vec2(0.0, -stub),
+                                ),
+                                free[2],
+                            ),
+                            (
+                                (
+                                    pos2(rect.left() + rect.width() * f, rect.bottom()),
+                                    vec2(0.0, stub),
+                                ),
+                                free[3],
+                            ),
+                        ])
+                        .filter(|(_, free)| *free)
+                        .map(|(port, _)| port)
                 })
                 .collect::<Vec<_>>()
             };
@@ -2444,12 +2964,17 @@ impl Scene {
                     })
             })
             .collect();
-        // A docked device's cable runs in its gutter lane: it meets the row's
-        // top or bottom there, as a port on that edge would.
+        // A cable with a side port runs in its gutter lane: it meets the
+        // row's top or bottom there, as a port on that edge would. The top of
+        // a row under bars is the top of those bars.
         let port = |id: &str, top: bool, edge: &str| match self.dock_port(id, edge) {
             Some(port) => pos2(
                 port.lane,
-                if top { row(id).top() } else { row(id).bottom() },
+                if top {
+                    self.clearance(port.lane, port.lane, self.row_top(id).unwrap())
+                } else {
+                    row(id).bottom()
+                },
             ),
             None => ports[&(id, top, edge)],
         };
@@ -2476,17 +3001,27 @@ impl Scene {
                 };
                 let start = port(upper, false, &edge.id);
                 let end = port(lower, true, &edge.id);
-                let obstructed =
-                    obstacles.any(Rect::from_two_pos(pos2(end.x, start.y), end), |index| {
+                // A bar's ports follow its span, not the column grid: one
+                // may rise right beside a card of the rows above.
+                let beside = if self.bars.contains_key(lower) {
+                    8.0
+                } else {
+                    0.0
+                };
+                let obstructed = obstacles.any(
+                    Rect::from_two_pos(pos2(end.x, start.y), end).expand2(vec2(beside, 0.0)),
+                    |index| {
                         let id = card_ids[index];
                         let r = self.cards[id];
                         id != from
                             && id != president
-                            && r.left() <= end.x
-                            && r.right() >= end.x
+                            && r.left() - beside <= end.x
+                            && r.right() + beside >= end.x
                             && r.bottom() > start.y
                             && r.top() < end.y
-                    });
+                            && !self.behind_rail(id, end.x)
+                    },
+                );
                 down.push((edge, start, end, obstructed, lower.to_owned(), reverse));
             }
         }
@@ -2501,7 +3036,8 @@ impl Scene {
         let mut tracks = Tracks::default();
         for (edge, start, end) in top {
             let track = cable_track(&mut tracks, start.x, end.x);
-            let y = start.y.min(end.y) - 60.0 - track as f32 * 7.0;
+            // The arc clears any bars it passes over.
+            let y = self.clearance(start.x, end.x, start.y.min(end.y)) - 60.0 - track as f32 * 7.0;
             paths.insert(
                 edge.id.clone(),
                 vec![start, pos2(start.x, y), pos2(end.x, y), end],
@@ -2535,8 +3071,12 @@ impl Scene {
             let x = if *obstructed {
                 let card = self.cards[lower];
                 // A docked device's left edge is its host, and a host's dock
-                // covers its right edge.
-                let left = dock_hosts.contains(lower.as_str())
+                // covers its right edge. So does the dock of a bar's last host.
+                let last = self
+                    .bars
+                    .get(lower)
+                    .map_or(lower.as_str(), |bar| &bar.hosts[bar.hosts.len() - 1].0);
+                let left = dock_hosts.contains(last)
                     || !self.docks.contains_key(lower)
                         && group_centers
                             .get(lower.as_str())
@@ -2562,7 +3102,7 @@ impl Scene {
             } // Preserve member -> network direction for traffic.
             paths.insert(edge.id.clone(), path);
         }
-        // Replace each lane's virtual row port with the turn into the device.
+        // Replace each lane's virtual row port with the turn into the card.
         for edge in cables {
             let path = paths.get_mut(&edge.id).unwrap();
             if let Some(port) = self.dock_port(self.member_card(edge), &edge.id) {
@@ -2896,12 +3436,22 @@ mod performance_tests {
         let mut positions = BTreeMap::new();
         let constraints = sync_overview(topology, &counts, &mut positions, 3);
         for edge in topology.edges.iter().filter(|e| e.kind == EdgeKind::Device) {
-            assert!(
-                positions[&edge.to].x > positions[&edge.from].x,
-                "{} must be right of {}",
-                edge.to,
-                edge.from
-            );
+            let home = topology
+                .edges
+                .iter()
+                .filter(|e| e.kind == EdgeKind::Device && e.to == edge.to)
+                .map(|e| &e.from)
+                .min()
+                .unwrap();
+            // A device is right of its first host, in a dock or along a bar.
+            if *home == edge.from {
+                assert!(
+                    positions[&edge.to].x > positions[&edge.from].x,
+                    "{} must be right of {}",
+                    edge.to,
+                    edge.from
+                );
+            }
         }
         let mut results = Vec::new();
         let mut fast_paths = 0;
@@ -2923,11 +3473,19 @@ mod performance_tests {
             }
             let cached_ms = started.elapsed().as_secs_f64() * 1000.0;
             assert_eq!(actual, expected, "{case}");
-            for (device, hosts) in &constraints.device_hosts {
-                for host in hosts {
+            for (device, (_, hosts)) in &constraints.device_hosts {
+                // A device of one host docks into it. A shared device lies
+                // over its hosts, or docks into the first of them.
+                let host = hosts.first().unwrap();
+                if hosts.len() == 1 {
                     assert!(
                         actual[device].x > actual[host].x,
                         "{case}: {device} must be right of {host}"
+                    );
+                } else {
+                    assert!(
+                        actual[device].x > actual[host].x || actual[device].y < actual[host].y,
+                        "{case}: {device} must be right of or above {host}"
                     );
                 }
             }
@@ -3103,9 +3661,14 @@ mod performance_tests {
             let host = positions[&format!("vm:host-{index}")];
             let dpu = positions[&format!("vm:dpu-{index}")];
             let device = positions[&format!("device:board-{index}")];
-            assert_eq!(host - dpu, vec2(2.0 * COLUMN, 0.0));
-            // The board docks flush against its rightmost machine.
-            assert_eq!(device - host, vec2((CARD_SIZE.x + DEVICE_WIDTH) / 2.0, 0.0));
+            assert_eq!(host - dpu, vec2(COLUMN, 0.0));
+            // The board lies across the tops of the two machines bound to it.
+            let bar = Rect::from_center_size(device, vec2(COLUMN + CARD_SIZE.x, BAR_HEIGHT));
+            assert_eq!(bar.bottom(), card(dpu).top());
+            assert_eq!(
+                (bar.left(), bar.right()),
+                (card(dpu).left(), card(host).right())
+            );
             if index > 0 {
                 let previous = positions[&format!("vm:dpu-{}", index - 1)];
                 if index % 3 == 0 {
@@ -3116,7 +3679,7 @@ mod performance_tests {
                     assert_eq!(dpu.y, previous.y);
                 }
             }
-            bounds.push(group_bounds([host, dpu, device].into_iter().map(card)));
+            bounds.push(group_bounds([card(host), card(dpu), bar].into_iter()));
         }
         for (index, bound) in bounds.iter().enumerate() {
             for other in &bounds[index + 1..] {

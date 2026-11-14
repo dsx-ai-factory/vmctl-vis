@@ -455,7 +455,7 @@ fn traffic_path(t: &Topology, edge: &Edge, scene: &Scene, focused: bool) -> Opti
     if edge.kind == EdgeKind::Device {
         return scene
             .attachment_path(t, edge)
-            .or_else(|| scene.joint(edge).map(Vec::from));
+            .or_else(|| scene.joint(edge).map(<[Pos2]>::to_vec));
     }
     if focused {
         let port = scene.port(&edge.id)?;

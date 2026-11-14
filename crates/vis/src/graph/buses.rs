@@ -219,17 +219,27 @@ impl Scene {
             boundaries.sort_by(f32::total_cmp);
             boundaries.dedup();
         }
+        // A cable looking for a free channel keeps off the lanes of others.
+        let planned = self.lanes();
+        let in_lane = |x: f32| {
+            planned
+                .get(planned.partition_point(|lane| *lane < x - 3.0))
+                .is_some_and(|lane| *lane <= x + 3.0)
+        };
         let mut paths = BTreeMap::new();
         for (index, edge) in cables.iter().enumerate() {
-            // A shared device's NIC leaves the copy on the host that declares it.
             let from = self.member_card(edge);
             let (Some(card), Some(bus)) = (self.cards.get(from), self.bands.get(&edge.to)) else {
                 continue;
             };
             let (slot, port_count) = ports[edge.id.as_str()];
+            // A drop may pass behind the rail of a bar on a lower row.
             let clear = |a: Pos2, b: Pos2| {
                 let segment = Rect::from_two_pos(a, b).expand(1.0);
-                !obstacles.any(segment, |index| card_ids[index] != from)
+                !obstacles.any(segment, |index| {
+                    card_ids[index] != from
+                        && !(a.x == b.x && self.behind_rail(card_ids[index], a.x))
+                })
             };
             let end_y = bus.center().y;
             // A docked device's cable leaves its right edge and drops along
@@ -269,7 +279,7 @@ impl Scene {
             let lane = lanes[index];
             let gutter = 10.0 + lane * 28.0;
             let y = start.y + 10.0 + (1.0 - (slot + 1) as f32 / (port_count + 1) as f32) * 16.0;
-            let x = if clear(start, pos2(start.x, end_y)) {
+            let x = if !in_lane(start.x) && clear(start, pos2(start.x, end_y)) {
                 start.x
             } else if !clear(start, pos2(start.x, y)) {
                 // Every alternative begins with this segment. A blocked stub
@@ -282,6 +292,7 @@ impl Scene {
                     .find(|x| {
                         *x > bus.left() + HEADER_WIDTH + 12.0
                             && *x < bus.right() - 14.0
+                            && !in_lane(*x)
                             && clear(pos2(start.x, y), pos2(*x, y))
                             && clear(pos2(*x, y), pos2(*x, end_y))
                     })
@@ -377,10 +388,16 @@ impl Scene {
             let end_stub = end - vec2(direction * 10.0, 0.0);
             let mut path = vec![start, start_stub, pos2(start_stub.x, end.y), end];
             // A dock covers its host's right edge: that cable leaves by the
-            // top instead and passes over the dock.
+            // top instead and passes over the dock, or by the bottom and
+            // under it where bars cover the top.
             let (start, start_stub) = if side && hosts.contains(from) {
-                let start = pos2(vm.right() - 16.0 - slot as f32 * spacing, vm.top());
-                let stub = start - vec2(0.0, start_stub.x - vm.right());
+                let (edge, away) = if self.covered(from) {
+                    (vm.bottom(), -1.0)
+                } else {
+                    (vm.top(), 1.0)
+                };
+                let start = pos2(vm.right() - 16.0 - slot as f32 * spacing, edge);
+                let stub = start - vec2(0.0, away * (start_stub.x - vm.right()));
                 path = vec![
                     start,
                     stub,

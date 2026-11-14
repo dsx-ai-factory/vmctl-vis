@@ -686,7 +686,7 @@ impl Graph {
             self.fit = false;
         }
         if let Some(id) = self.reveal.take()
-            && let Some(bounds) = scene.extent(&id)
+            && let Some(bounds) = scene.rect(&id)
         {
             self.frame_bounds(rect, bounds.expand(60.0), 1.4);
         }
@@ -698,7 +698,7 @@ impl Graph {
             } else {
                 nodes
                     .iter()
-                    .filter_map(|id| scene.extent(id))
+                    .filter_map(|id| scene.rect(id))
                     .fold(Rect::NOTHING, |bounds, node| bounds.union(node))
             };
             self.frame_bounds(rect, bounds.expand(60.0), 2.0);
@@ -971,17 +971,18 @@ impl Graph {
         let seam_traffic = self.draw_traffic(ui, &painter, t, &scene, view);
         {
             profiling::scope!("graph.paint.cards");
-            // Docked devices paint after their hosts: each tab overlaps its host.
-            let docked = |(id, _): &(&String, &Rect)| scene.docks.contains_key(*id);
+            // Docked devices and bars paint after their hosts: each tab
+            // overlaps its host.
+            let docked = |(id, _): &(&String, &Rect)| {
+                scene.docks.contains_key(*id) || scene.bars.contains_key(*id)
+            };
             for (id, bounds) in scene
                 .cards
                 .iter()
                 .filter(|card| !docked(card))
                 .chain(scene.cards.iter().filter(docked))
             {
-                // A shared device has a card in each host's dock. Every one of
-                // them selects, drags and highlights as that one device.
-                let resource = scene.resource(id);
+                let resource = id.as_str();
                 let n = lookups.node(t, resource).unwrap();
                 let r = view.rect(*bounds);
                 let interaction_id = ui.id().with(id);
@@ -1055,6 +1056,80 @@ impl Graph {
                     .map(|live| format!("{} · {}", paint::short_kind(n.kind), live.label()))
                     .unwrap_or_else(|| paint::short_kind(n.kind).into());
                 let subtitle_color = live.map(|live| live.color(colors)).unwrap_or(accent);
+                if let Some(bar) = scene.bars.get(id) {
+                    // One cell over each machine bound to the device.
+                    let hosts: Vec<_> = bar
+                        .hosts
+                        .iter()
+                        .map(|(host, ports)| (view.rect(scene.cards[host]), ports.as_str()))
+                        .collect();
+                    let cells: Vec<_> = hosts
+                        .iter()
+                        .map(|(card, ports)| (card.left(), card.right(), *ports))
+                        .collect();
+                    // The bar reaches down to each machine nothing else covers.
+                    let feet: Vec<_> = hosts
+                        .iter()
+                        .zip(&bar.feet)
+                        .filter(|(_, foot)| **foot)
+                        .map(|((card, _), _)| (card.left(), card.right(), card.top()))
+                        .collect();
+                    paint::draw_bar(
+                        &painter,
+                        r,
+                        &feet,
+                        bar.level == 0,
+                        accent,
+                        active,
+                        view.zoom,
+                    );
+                    if related {
+                        painter.rect_stroke(
+                            r.shrink((2.0 * view.zoom).clamp(1.0, 3.0)),
+                            2.0,
+                            Stroke::new(1.0, colors.accent.gamma_multiply(0.7)),
+                            StrokeKind::Inside,
+                        );
+                    }
+                    let pad = 8.0 * view.zoom;
+                    let font = (14.0 * view.zoom).min(r.height() * 0.6);
+                    let note = FontId::monospace((9.0 * view.zoom).max(6.0));
+                    let unit = note.size * 0.6;
+                    // The name at the left end; each machine's ports over it.
+                    for (index, (left, right, ports)) in cells.into_iter().enumerate() {
+                        let cell = Rect::from_min_max(pos2(left, r.top()), pos2(right, r.bottom()));
+                        let room = cell.width() - 2.0 * pad;
+                        let ports = ellipsize(
+                            ports,
+                            if index == 0 { room * 0.45 } else { room },
+                            note.size,
+                        );
+                        if index == 0 {
+                            // The name keeps the room its glyphs need, not a
+                            // monospace estimate of it.
+                            let room = room - (ports.chars().count() + 1) as f32 * unit;
+                            view.text(
+                                &painter,
+                                cell,
+                                cell.left_center() + vec2(pad, 0.0),
+                                Align2::LEFT_CENTER,
+                                ellipsize(t.short_name(&n.name), room / 0.55 * 0.6, font),
+                                FontId::proportional(font),
+                                colors.text,
+                            );
+                        }
+                        view.text(
+                            &painter,
+                            cell,
+                            cell.right_center() - vec2(pad, 0.0),
+                            Align2::RIGHT_CENTER,
+                            ports,
+                            note.clone(),
+                            colors.muted,
+                        );
+                    }
+                    continue;
+                }
                 if scene.docks.contains_key(id) {
                     paint::draw_docked_device(&painter, r, accent, active, view.zoom);
                     if related {
@@ -1073,8 +1148,8 @@ impl Graph {
                     let font = (15.0 * view.zoom).min(r.height() * 0.6);
                     let note = FontId::monospace((9.0 * view.zoom).max(6.0));
                     let unit = note.size * 0.6;
-                    // A shared device's card names the ports its host binds
-                    // and counts the hosts holding a card of it.
+                    // A shared device docked here names the ports its hosts
+                    // bind and counts those hosts.
                     let shared = scene
                         .shared(id)
                         .map(|(ports, hosts)| (ports, format!("×{hosts}")));
@@ -1197,15 +1272,44 @@ impl Graph {
                     FontId::monospace((9.0 * view.zoom).max(6.0)),
                     subtitle_color,
                 );
+                // A machine bound to a shared device docked in another
+                // machine names that device and the ports it binds there.
+                if let Some((device, ports)) = scene.tags(resource).first() {
+                    let name = lookups
+                        .node(t, device)
+                        .map_or(device.as_str(), |device| t.short_name(&device.name));
+                    let note = FontId::monospace((8.0 * view.zoom).max(6.0));
+                    let more = match scene.tags(resource).len() - 1 {
+                        0 => String::new(),
+                        more => format!(" +{more}"),
+                    };
+                    // The icon keeps the middle of the card's top.
+                    let room =
+                        r.width() / 2.0 - 36.0 * view.zoom - more.len() as f32 * note.size * 0.6;
+                    view.text(
+                        &painter,
+                        r,
+                        r.left_top() + vec2(8.0, 7.0) * view.zoom,
+                        Align2::LEFT_TOP,
+                        format!(
+                            "{}{more}",
+                            ellipsize(&format!("{name} {ports}"), room, note.size)
+                        ),
+                        note,
+                        colors.node(NodeKind::Device),
+                    );
+                }
             }
         }
-        // The cards of a highlighted shared device are tied together.
+        // A shared device whose hosts stand on different rows docks into one
+        // of them. Highlighting it shows the links to its other hosts; at
+        // rest they add no lines.
         for device in scene
             .shared_devices()
             .filter(|device| self.node_active(device, t))
         {
-            for tie in scene.ties(device).iter().copied() {
-                let points = tie.map(|point| view.point(point));
+            for (_, tie) in scene.ties(device) {
+                let points: Vec<_> = tie.iter().map(|point| view.point(*point)).collect();
                 painter.extend(egui::Shape::dashed_line(
                     &points,
                     Stroke::new(1.5, colors.node(NodeKind::Device)),

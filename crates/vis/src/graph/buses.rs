@@ -55,9 +55,10 @@ impl Scene {
             );
             top += BUS_HEIGHT + BUS_GAP;
         }
+        scene.plan_dock_ports(t);
         scene.route_local_nics(t);
         scene.route_bus_nics(t);
-        scene.route_devices(t);
+        scene.join_bindings(t);
         scene.cache_attachment_paths(t);
         scene.index_related(t);
         scene
@@ -186,7 +187,10 @@ impl Scene {
         });
         let mut ports = BTreeMap::<&str, Vec<&str>>::new();
         for edge in &cables {
-            ports.entry(&edge.from).or_default().push(&edge.id);
+            ports
+                .entry(self.member_card(edge))
+                .or_default()
+                .push(&edge.id);
         }
         let ports: BTreeMap<_, _> = ports
             .into_values()
@@ -202,7 +206,7 @@ impl Scene {
             &cables
                 .iter()
                 .map(|edge| {
-                    let card = self.cards.get(&edge.from);
+                    let card = self.cards.get(self.member_card(edge));
                     (card.map_or(0.0, |card| card.center().x), card.is_some())
                 })
                 .collect::<Vec<_>>(),
@@ -215,12 +219,56 @@ impl Scene {
             boundaries.sort_by(f32::total_cmp);
             boundaries.dedup();
         }
+        // A cable looking for a free channel keeps off the lanes of others.
+        let planned = self.lanes();
+        let in_lane = |x: f32| {
+            planned
+                .get(planned.partition_point(|lane| *lane < x - 3.0))
+                .is_some_and(|lane| *lane <= x + 3.0)
+        };
+        let mut paths = BTreeMap::new();
         for (index, edge) in cables.iter().enumerate() {
-            let (Some(card), Some(bus)) = (self.cards.get(&edge.from), self.bands.get(&edge.to))
-            else {
+            let from = self.member_card(edge);
+            let (Some(card), Some(bus)) = (self.cards.get(from), self.bands.get(&edge.to)) else {
                 continue;
             };
             let (slot, port_count) = ports[edge.id.as_str()];
+            // A drop may pass behind the rail of a bar on a lower row.
+            let clear = |a: Pos2, b: Pos2| {
+                let segment = Rect::from_two_pos(a, b).expand(1.0);
+                !obstacles.any(segment, |index| {
+                    card_ids[index] != from
+                        && !(a.x == b.x && self.behind_rail(card_ids[index], a.x))
+                })
+            };
+            let end_y = bus.center().y;
+            // A docked device's cable leaves its right edge and drops along
+            // its own lane beside the dock.
+            if let Some(port) = self.dock_port(from, &edge.id) {
+                let turn = pos2(port.lane, port.at.y);
+                let x = if clear(turn, pos2(port.lane, end_y)) {
+                    port.lane
+                } else {
+                    // A blocked lane moves to the nearest free channel right
+                    // of the dock. Each cable keeps its own offset there, so
+                    // the cables of one column still run apart.
+                    let gutter = 10.0 + port.lane - card.right() - layout::DOCK_GUTTER;
+                    nearest_channels(&right_boundaries, &left_boundaries, gutter, port.lane)
+                        .find(|x| {
+                            *x > bus.left() + HEADER_WIDTH + 12.0
+                                && *x < bus.right() - 14.0
+                                && *x > card.right() + 2.0
+                                && clear(turn, pos2(*x, turn.y))
+                                && clear(pos2(*x, turn.y), pos2(*x, end_y))
+                        })
+                        .unwrap_or(port.lane)
+                };
+                paths.insert(
+                    edge.id.clone(),
+                    vec![port.at, pos2(x, turn.y), pos2(x, end_y)],
+                );
+                continue;
+            }
             let spacing = 14.0_f32.min((card.width() - 32.0) / port_count as f32);
             let start = pos2(
                 card.center().x + (slot as f32 - (port_count - 1) as f32 / 2.0) * spacing,
@@ -231,12 +279,7 @@ impl Scene {
             let lane = lanes[index];
             let gutter = 10.0 + lane * 28.0;
             let y = start.y + 10.0 + (1.0 - (slot + 1) as f32 / (port_count + 1) as f32) * 16.0;
-            let clear = |a: Pos2, b: Pos2| {
-                let segment = Rect::from_two_pos(a, b).expand(1.0);
-                !obstacles.any(segment, |index| card_ids[index] != &edge.from)
-            };
-            let end_y = bus.center().y;
-            let x = if clear(start, pos2(start.x, end_y)) {
+            let x = if !in_lane(start.x) && clear(start, pos2(start.x, end_y)) {
                 start.x
             } else if !clear(start, pos2(start.x, y)) {
                 // Every alternative begins with this segment. A blocked stub
@@ -249,16 +292,18 @@ impl Scene {
                     .find(|x| {
                         *x > bus.left() + HEADER_WIDTH + 12.0
                             && *x < bus.right() - 14.0
+                            && !in_lane(*x)
                             && clear(pos2(start.x, y), pos2(*x, y))
                             && clear(pos2(*x, y), pos2(*x, end_y))
                     })
                     .unwrap_or(card.right() + gutter)
             };
-            self.nic_paths.insert(
+            paths.insert(
                 edge.id.clone(),
                 vec![start, pos2(start.x, y), pos2(x, y), pos2(x, end_y)],
             );
         }
+        self.nic_paths.extend(paths);
     }
 
     fn route_local_nics(&mut self, t: &Topology) {
@@ -278,12 +323,13 @@ impl Scene {
                 .then(a.to.cmp(&b.to))
                 .then(a.id.cmp(&b.id))
         });
-        let right = |e: &Edge| self.cards[&e.to].center().x > self.cards[&e.from].center().x;
+        let right =
+            |e: &Edge| self.cards[&e.to].center().x > self.cards[self.member_card(e)].center().x;
         let mut peers = BTreeMap::<(&str, bool), Vec<&str>>::new();
         let mut attachments = BTreeMap::<&str, Vec<&str>>::new();
         for edge in &edges {
             peers
-                .entry((&edge.from, right(edge)))
+                .entry((self.member_card(edge), right(edge)))
                 .or_default()
                 .push(&edge.id);
             attachments.entry(&edge.to).or_default().push(&edge.id);
@@ -301,8 +347,11 @@ impl Scene {
         };
         let peers = ranks(peers.into_values().collect());
         let attachments = ranks(attachments.into_values().collect());
+        let hosts: BTreeSet<_> = self.docks.values().map(String::as_str).collect();
+        let mut paths = BTreeMap::new();
         for edge in &edges {
-            let vm = self.cards[&edge.from];
+            let from = self.member_card(edge);
+            let vm = self.cards[from];
             let network = self.cards[&edge.to];
             let side = right(edge);
             let (slot, peer_count) = peers[&edge.id];
@@ -323,16 +372,46 @@ impl Scene {
                     + (attachment as f32 - (attachment_count - 1) as f32 / 2.0) * end_spacing,
             );
             let direction = if side { 1.0 } else { -1.0 };
-            let start_stub = start
-                + vec2(
-                    direction * (10.0 + (slot + 1) as f32 / (peer_count + 1) as f32 * 18.0),
-                    0.0,
-                );
+            let dock = self.dock_port(from, &edge.id);
+            // A docked device's left edge is its host: always leave by the right.
+            let start = dock.map_or(start, |port| port.at);
+            let start_stub = match dock {
+                Some(port) => pos2(port.lane, start.y),
+                None => {
+                    start
+                        + vec2(
+                            direction * (10.0 + (slot + 1) as f32 / (peer_count + 1) as f32 * 18.0),
+                            0.0,
+                        )
+                }
+            };
             let end_stub = end - vec2(direction * 10.0, 0.0);
             let mut path = vec![start, start_stub, pos2(start_stub.x, end.y), end];
+            // A dock covers its host's right edge: that cable leaves by the
+            // top instead and passes over the dock, or by the bottom and
+            // under it where bars cover the top.
+            let (start, start_stub) = if side && hosts.contains(from) {
+                let (edge, away) = if self.covered(from) {
+                    (vm.bottom(), -1.0)
+                } else {
+                    (vm.top(), 1.0)
+                };
+                let start = pos2(vm.right() - 16.0 - slot as f32 * spacing, edge);
+                let stub = start - vec2(0.0, away * (start_stub.x - vm.right()));
+                path = vec![
+                    start,
+                    stub,
+                    pos2(end_stub.x, stub.y),
+                    pos2(end_stub.x, end.y),
+                    end,
+                ];
+                (start, stub)
+            } else {
+                (start, start_stub)
+            };
             let blocked = path.windows(2).any(|pair| {
                 blocked_cards.any(Rect::from_two_pos(pair[0], pair[1]), |index| {
-                    card_ids[index] != &edge.from && card_ids[index] != &edge.to
+                    card_ids[index] != from && card_ids[index] != &edge.to
                 })
             });
             if blocked && let Some(route) = router.route(start_stub, end_stub) {
@@ -341,8 +420,9 @@ impl Scene {
                     .chain(std::iter::once(end))
                     .collect();
             }
-            self.nic_paths.insert(edge.id.clone(), path);
+            paths.insert(edge.id.clone(), path);
         }
+        self.nic_paths.extend(paths);
     }
 }
 
@@ -393,11 +473,18 @@ fn nearest_channels<'a>(
     })
 }
 
+/// Grids of at most this many cells keep the state of every cell in flat
+/// arrays and mark every blocked step before searching. Larger grids keep
+/// only the cells they reach and test each step as they come to it.
+const DENSE_CELLS: usize = 1 << 18;
+
 /// Shared obstacle boundaries and collision index for all routes in a scene.
 pub(super) struct OrthogonalRouter {
     xs: Vec<f32>,
     ys: Vec<f32>,
     obstacles: layout::RectIndex,
+    /// The rectangles of `obstacles`, in the order given.
+    rectangles: Vec<Rect>,
     #[cfg(test)]
     visited_states: std::cell::Cell<usize>,
     #[cfg(test)]
@@ -444,6 +531,17 @@ impl<'a> Coordinates<'a> {
         self.base[index - offset]
     }
 
+    /// Every coordinate, in order.
+    fn values(&self) -> Vec<f32> {
+        let mut values = Vec::with_capacity(self.len());
+        values.extend_from_slice(self.base);
+        // Each extra's position already counts the extras before it.
+        for &(position, value) in &self.extras {
+            values.insert(position, value);
+        }
+        values
+    }
+
     fn index(&self, value: f32) -> usize {
         if let Some(&(index, _)) = self.extras.iter().find(|(_, extra)| *extra == value) {
             return index;
@@ -456,6 +554,150 @@ impl<'a> Coordinates<'a> {
                 .iter()
                 .filter(|(_, extra)| *extra < value)
                 .count()
+    }
+}
+
+/// The best known cost of each grid cell a search has reached, and the cell
+/// it was reached from.
+trait Reached {
+    fn get(&self, cell: usize) -> Option<(f32, usize)>;
+    fn set(&mut self, cell: usize, cost: f32, from: usize);
+    fn len(&self) -> usize;
+}
+
+impl Reached for std::collections::HashMap<usize, (f32, usize)> {
+    fn get(&self, cell: usize) -> Option<(f32, usize)> {
+        std::collections::HashMap::get(self, &cell).copied()
+    }
+
+    fn set(&mut self, cell: usize, cost: f32, from: usize) {
+        self.insert(cell, (cost, from));
+    }
+
+    fn len(&self) -> usize {
+        std::collections::HashMap::len(self)
+    }
+}
+
+/// Every cell of a small grid. Both arrays start zeroed, which costs
+/// nothing for the cells a search never touches.
+struct DenseReached {
+    costs: Vec<f32>,
+    /// One more than the cell each cell was reached from; zero if unreached.
+    from: Vec<u32>,
+    len: usize,
+}
+
+impl DenseReached {
+    fn new(cells: usize) -> Self {
+        Self {
+            costs: vec![0.0; cells],
+            from: vec![0; cells],
+            len: 0,
+        }
+    }
+}
+
+impl Reached for DenseReached {
+    fn get(&self, cell: usize) -> Option<(f32, usize)> {
+        let from = self.from[cell];
+        (from != 0).then(|| (self.costs[cell], from as usize - 1))
+    }
+
+    fn set(&mut self, cell: usize, cost: f32, from: usize) {
+        self.len += usize::from(self.from[cell] == 0);
+        self.costs[cell] = cost;
+        // The first cell has no predecessor, and nothing reads the one
+        // stored for it: it stands for itself.
+        self.from[cell] = if from == usize::MAX { cell } else { from } as u32 + 1;
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+}
+
+/// The steps between adjacent cells of a grid that an obstacle blocks: one
+/// bit per step along a row, and one per step along a column. A step is
+/// blocked exactly when its segment intersects an obstacle, edges included.
+struct Steps {
+    width: usize,
+    height: usize,
+    /// Row by row: `width - 1` steps along each row.
+    across: Vec<u64>,
+    /// Column by column: `height - 1` steps along each column.
+    along: Vec<u64>,
+}
+
+impl Steps {
+    fn new(obstacles: &[Rect], xs: &[f32], ys: &[f32]) -> Self {
+        fn fill(bits: &mut [u64], start: usize, end: usize) {
+            let (first, last) = (start / 64, (end - 1) / 64);
+            let head = u64::MAX << (start % 64);
+            let tail = u64::MAX >> (63 - (end - 1) % 64);
+            if first == last {
+                bits[first] |= head & tail;
+            } else {
+                bits[first] |= head;
+                bits[first + 1..last].fill(u64::MAX);
+                bits[last] |= tail;
+            }
+        }
+        let (width, height) = (xs.len(), ys.len());
+        let mut steps = Self {
+            width,
+            height,
+            across: vec![0; ((width - 1) * height).div_ceil(64)],
+            along: vec![0; (width * (height - 1)).div_ceil(64)],
+        };
+        for obstacle in obstacles {
+            // The grid lines within the obstacle, its own edges included.
+            let columns = xs.partition_point(|x| *x < obstacle.left())
+                ..xs.partition_point(|x| *x <= obstacle.right());
+            let rows = ys.partition_point(|y| *y < obstacle.top())
+                ..ys.partition_point(|y| *y <= obstacle.bottom());
+            // A step meets the obstacle when it ends on or past the near
+            // edge and starts on or before the far one.
+            let (start, end) = (columns.start.max(1) - 1, columns.end.min(width - 1));
+            if start < end {
+                for row in rows.clone() {
+                    fill(
+                        &mut steps.across,
+                        row * (width - 1) + start,
+                        row * (width - 1) + end,
+                    );
+                }
+            }
+            let (start, end) = (rows.start.max(1) - 1, rows.end.min(height - 1));
+            if start < end {
+                for column in columns {
+                    fill(
+                        &mut steps.along,
+                        column * (height - 1) + start,
+                        column * (height - 1) + end,
+                    );
+                }
+            }
+        }
+        steps
+    }
+
+    /// Whether the step between two adjacent cells is blocked. `down` tells
+    /// a step along a column from one along a row.
+    fn blocked(&self, a: usize, b: usize, down: bool) -> bool {
+        let cell = a.min(b);
+        let (bits, step) = if down {
+            (
+                &self.along,
+                cell % self.width * (self.height - 1) + cell / self.width,
+            )
+        } else {
+            (
+                &self.across,
+                cell / self.width * (self.width - 1) + cell % self.width,
+            )
+        };
+        bits[step / 64] >> (step % 64) & 1 == 1
     }
 }
 
@@ -473,10 +715,12 @@ impl OrthogonalRouter {
         ys.sort_by(f32::total_cmp);
         xs.dedup();
         ys.dedup();
+        let rectangles: Vec<_> = obstacles.iter().map(|r| r.shrink(0.1)).collect();
         Self {
             xs,
             ys,
-            obstacles: layout::RectIndex::new(obstacles.iter().map(|r| r.shrink(0.1))),
+            obstacles: layout::RectIndex::new(rectangles.iter().copied()),
+            rectangles,
             #[cfg(test)]
             visited_states: std::cell::Cell::new(0),
             #[cfg(test)]
@@ -523,15 +767,20 @@ impl OrthogonalRouter {
     }
 
     /// A* visits the same coordinate grid and keeps the previous tie-breaks,
-    /// but stores only visited cells instead of allocating |X|×|Y| per cable.
-    /// Unreachable routes can still visit the full Cartesian grid; this is an
-    /// exact search, with no budget cutoff that would silently miss a path.
+    /// but stores only visited cells instead of allocating |X|×|Y| per cable,
+    /// unless the grid is small. Unreachable routes can still visit the full
+    /// Cartesian grid; this is an exact search, with no budget cutoff that
+    /// would silently miss a path.
     pub fn route(&self, start: Pos2, end: Pos2) -> Option<Vec<Pos2>> {
+        let xs = Coordinates::new(&self.xs, start.x, end.x);
+        let ys = Coordinates::new(&self.ys, start.y, end.y);
+        self.route_with(start, end, xs.len() * ys.len() <= DENSE_CELLS)
+    }
+
+    /// Both ways of keeping the search's state find the same route through
+    /// the same cells: `dense` only trades memory for time.
+    fn route_with(&self, start: Pos2, end: Pos2, dense: bool) -> Option<Vec<Pos2>> {
         profiling::scope!("layout.orthogonal_route");
-        use std::{
-            cmp::Reverse,
-            collections::{BinaryHeap, HashMap},
-        };
         #[cfg(test)]
         {
             self.visited_states.set(0);
@@ -549,28 +798,67 @@ impl OrthogonalRouter {
         }
         let xs = Coordinates::new(&self.xs, start.x, end.x);
         let ys = Coordinates::new(&self.ys, start.y, end.y);
-        let width = xs.len();
-        let point = |i: usize| pos2(xs.value(i % width), ys.value(i / width));
-        let index = |p: Pos2| ys.index(p.y) * width + xs.index(p.x);
-        let first = index(start);
-        let last = index(end);
-        let mut visited = HashMap::from([(first, (0.0, usize::MAX))]);
+        let (width, height) = (xs.len(), ys.len());
+        let ends = [start, end].map(|p| ys.index(p.y) * width + xs.index(p.x));
+        if dense {
+            let (xs, ys) = (xs.values(), ys.values());
+            let steps = Steps::new(&self.rectangles, &xs, &ys);
+            self.search(
+                [start, end],
+                ends,
+                [width, height],
+                (&|column: usize| xs[column], &|row: usize| ys[row]),
+                DenseReached::new(width * height),
+                |from, to, down| steps.blocked(from, to, down),
+            )
+        } else {
+            let point = |i: usize| pos2(xs.value(i % width), ys.value(i / width));
+            self.search(
+                [start, end],
+                ends,
+                [width, height],
+                (&|column: usize| xs.value(column), &|row: usize| {
+                    ys.value(row)
+                }),
+                std::collections::HashMap::new(),
+                |from, to, _| {
+                    self.obstacles
+                        .intersects(Rect::from_two_pos(point(from), point(to)))
+                },
+            )
+        }
+    }
+
+    /// `x` and `y` give the coordinate of each column and row of the grid.
+    fn search(
+        &self,
+        [start, end]: [Pos2; 2],
+        [first, last]: [usize; 2],
+        [width, height]: [usize; 2],
+        (x, y): (&impl Fn(usize) -> f32, &impl Fn(usize) -> f32),
+        mut visited: impl Reached,
+        blocked: impl Fn(usize, usize, bool) -> bool,
+    ) -> Option<Vec<Pos2>> {
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let point = |i: usize| pos2(x(i % width), y(i / width));
+        visited.set(first, 0.0, usize::MAX);
         let mut reachability_checked = false;
         let distance = |a: Pos2, b: Pos2| (a.x - b.x).abs() + (a.y - b.y).abs();
-        let heuristic = |i| distance(point(i), end);
         // All priorities are nonnegative finite floats: their bit order matches
         // numeric order, so the heap needs no external ordered-float dependency.
-        let mut queue = BinaryHeap::from([Reverse((heuristic(first).to_bits(), first))]);
+        let mut queue = BinaryHeap::from([Reverse((distance(point(first), end).to_bits(), first))]);
         while let Some(Reverse((priority, current))) = queue.pop() {
-            let current_cost = visited[&current].0;
-            if priority != (current_cost + heuristic(current)).to_bits() {
+            let current_cost = visited.get(current).unwrap().0;
+            let (column, row) = (current % width, current / width);
+            let here = pos2(x(column), y(row));
+            if priority != (current_cost + distance(here, end)).to_bits() {
                 continue;
             }
             if current == last {
                 let mut path = vec![end];
                 let mut cursor = last;
                 while cursor != first {
-                    cursor = visited[&cursor].1;
+                    cursor = visited.get(cursor).unwrap().1;
                     path.push(point(cursor));
                 }
                 path.reverse();
@@ -596,28 +884,35 @@ impl OrthogonalRouter {
                     .into_iter()
                     .any(|bend| segment_clear(start, bend) && segment_clear(bend, end));
                 if !simple_route
-                    && self.small_disconnected_component(first, last, width, ys.len(), &point)
+                    && self.small_disconnected_component(first, last, width, height, &point)
                 {
                     #[cfg(test)]
                     self.visited_states.set(visited.len());
                     return None;
                 }
             }
-            for next in grid_neighbors(current, width, ys.len())
-                .into_iter()
-                .flatten()
-            {
-                let segment = Rect::from_two_pos(point(current), point(next));
-                if self.obstacles.intersects(segment) {
+            // Left, right, up, down: the order of `grid_neighbors`. Each
+            // neighbor shares a coordinate with this cell.
+            let neighbors = [
+                (column > 0).then(|| (current - 1, pos2(x(column - 1), here.y))),
+                (column + 1 < width).then(|| (current + 1, pos2(x(column + 1), here.y))),
+                (row > 0).then(|| (current - width, pos2(here.x, y(row - 1)))),
+                (row + 1 < height).then(|| (current + width, pos2(here.x, y(row + 1)))),
+            ];
+            for (side, neighbor) in neighbors.into_iter().enumerate() {
+                let Some((next, there)) = neighbor else {
+                    continue;
+                };
+                if blocked(current, next, side >= 2) {
                     continue;
                 }
-                let cost = current_cost + distance(point(next), point(current));
+                let cost = current_cost + distance(there, here);
                 if visited
-                    .get(&next)
-                    .is_none_or(|&(previous, _)| cost < previous)
+                    .get(next)
+                    .is_none_or(|(previous, _)| cost < previous)
                 {
-                    visited.insert(next, (cost, current));
-                    queue.push(Reverse(((cost + heuristic(next)).to_bits(), next)));
+                    visited.set(next, cost, current);
+                    queue.push(Reverse(((cost + distance(there, end)).to_bits(), next)));
                 }
             }
         }
@@ -688,9 +983,72 @@ mod routing_tests {
                 .collect();
             let start = pos2((next() % 100) as f32 - 50.0, (next() % 100) as f32 - 50.0);
             let end = pos2((next() % 100) as f32 - 50.0, (next() % 100) as f32 - 50.0);
+            let router = OrthogonalRouter::new(&obstacles);
+            let expected = exhaustive_route(start, end, &obstacles);
+            assert_eq!(router.route(start, end), expected, "case {case}");
+            // Flat arrays and visited-only state search the same cells.
+            for dense in [true, false] {
+                assert_eq!(
+                    router.route_with(start, end, dense),
+                    expected,
+                    "case {case}"
+                );
+                let visited = router.visited_states.get();
+                assert_eq!(router.route_with(start, end, !dense), expected);
+                assert_eq!(router.visited_states.get(), visited, "case {case}");
+            }
+        }
+    }
+
+    #[test]
+    fn marked_steps_match_obstacle_tests_on_shared_edges_and_corners() {
+        let mut state = 7u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 32) as u32
+        };
+        for case in 0..200 {
+            // Small coordinates make shared edges, touching corners and
+            // obstacles barely wider than their margin common. An obstacle
+            // narrower than its margin never arises: cards are far wider.
+            let obstacles: Vec<_> = (0..case % 9)
+                .map(|_| {
+                    let x = (next() % 12) as f32 / 4.0;
+                    let y = (next() % 12) as f32 / 4.0;
+                    Rect::from_min_size(
+                        pos2(x, y),
+                        vec2((next() % 8 + 2) as f32 / 8.0, (next() % 8 + 2) as f32 / 8.0),
+                    )
+                })
+                .collect();
+            let router = OrthogonalRouter::new(&obstacles);
+            let start = pos2((next() % 16) as f32 / 4.0, (next() % 16) as f32 / 4.0);
+            let end = pos2((next() % 16) as f32 / 4.0, (next() % 16) as f32 / 4.0);
+            let xs = Coordinates::new(&router.xs, start.x, end.x).values();
+            let ys = Coordinates::new(&router.ys, start.y, end.y).values();
+            assert!(xs.is_sorted() && ys.is_sorted());
+            let (width, height) = (xs.len(), ys.len());
+            let steps = Steps::new(&router.rectangles, &xs, &ys);
+            let point = |i: usize| pos2(xs[i % width], ys[i / width]);
+            for cell in 0..width * height {
+                for (side, other) in grid_neighbors(cell, width, height).into_iter().enumerate() {
+                    let Some(other) = other else {
+                        continue;
+                    };
+                    assert_eq!(
+                        steps.blocked(cell, other, side >= 2),
+                        router
+                            .obstacles
+                            .intersects(Rect::from_two_pos(point(cell), point(other))),
+                        "case {case}: {:?} to {:?}",
+                        point(cell),
+                        point(other)
+                    );
+                }
+            }
             assert_eq!(
-                OrthogonalRouter::new(&obstacles).route(start, end),
-                exhaustive_route(start, end, &obstacles),
+                router.route_with(start, end, true),
+                router.route_with(start, end, false),
                 "case {case}"
             );
         }

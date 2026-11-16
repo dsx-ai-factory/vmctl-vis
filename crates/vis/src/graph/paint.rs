@@ -131,6 +131,143 @@ pub(super) fn short_kind(k: NodeKind) -> &'static str {
         NodeKind::Missing => "Missing reference",
     }
 }
+/// A docked device: a slot flush against its host, keyed into it by a tab.
+pub(super) fn draw_docked_device(p: &egui::Painter, r: Rect, c: Color32, active: bool, z: f32) {
+    use egui::Shape;
+
+    let colors = Palette::for_theme(p.ctx().theme());
+    let fill = if active {
+        tint(colors.canvas, c, 0.12)
+    } else {
+        colors.canvas
+    };
+    let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, c);
+    // Keep the outline inside the slot, like the inside strokes of other cards.
+    let body = r.shrink(stroke.width / 2.0);
+    let radius = (3.0 * z).min(body.height() / 4.0);
+    let y = body.center().y;
+    let neck = (5.0 * z).min(body.height() * 0.18);
+    let head = (8.0 * z).min(body.height() * 0.3);
+    let tip = body.left() - 9.0 * z;
+    let arc = |center: Pos2, quarter: f32| {
+        (0..=2).map(move |i| {
+            let angle = (quarter - 1.0 + i as f32 / 2.0) * std::f32::consts::FRAC_PI_2;
+            center + radius * vec2(angle.cos(), angle.sin())
+        })
+    };
+    // Clockwise from the top edge; the tab interrupts the left edge.
+    let outline = arc(body.right_top() + vec2(-radius, radius), 0.0)
+        .chain(arc(body.right_bottom() - vec2(radius, radius), 1.0))
+        .chain(arc(body.left_bottom() + vec2(radius, -radius), 2.0))
+        .chain([
+            pos2(body.left(), y + neck),
+            pos2(tip, y + head),
+            pos2(tip, y - head),
+            pos2(body.left(), y - neck),
+        ])
+        .chain(arc(body.left_top() + vec2(radius, radius), 3.0))
+        .collect();
+    p.extend([
+        Shape::rect_filled(r, radius, fill),
+        // Overlap the body so no seam shows where the tab meets it.
+        Shape::convex_polygon(
+            vec![
+                pos2(body.left() + 1.0, y - neck),
+                pos2(tip, y - head),
+                pos2(tip, y + head),
+                pos2(body.left() + 1.0, y + neck),
+            ],
+            fill,
+            Stroke::NONE,
+        ),
+        Shape::closed_line(outline, stroke),
+    ]);
+}
+
+/// A shared device: a bar across the machines that bind it. `feet` are the
+/// spans where it reaches down to a machine, each with the machine's top,
+/// and it is keyed into the machine by a tab there. A bar standing on its
+/// machines has its lower edge raised between them, clear of whatever it
+/// passes over; a bar lying on another keeps a straight lower edge.
+pub(super) fn draw_bar(
+    p: &egui::Painter,
+    r: Rect,
+    feet: &[(f32, f32, f32)],
+    standing: bool,
+    c: Color32,
+    active: bool,
+    z: f32,
+) {
+    use egui::Shape;
+
+    let colors = Palette::for_theme(p.ctx().theme());
+    let fill = if active {
+        tint(colors.canvas, c, 0.12)
+    } else {
+        colors.canvas
+    };
+    let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, c);
+    // Keep the outline inside the bar, like the inside strokes of other cards.
+    let inset = stroke.width / 2.0;
+    let body = r.shrink(inset);
+    let raised = if standing {
+        body.bottom() - (8.0 * z).min(body.height() * 0.3)
+    } else {
+        body.bottom()
+    };
+    let neck = (5.0 * z).min(body.height() * 0.18);
+    let head = (8.0 * z).min(body.height() * 0.3);
+    let reach = (9.0 * z).min(body.height() * 0.35);
+    let mut shapes = vec![Shape::rect_filled(
+        Rect::from_min_max(r.min, pos2(r.right(), raised + inset)),
+        0.0,
+        fill,
+    )];
+    // Clockwise from the top left; the lower edge runs right to left.
+    let mut outline = vec![
+        body.left_top(),
+        body.right_top(),
+        pos2(body.right(), raised),
+    ];
+    for &(left, right, bottom) in feet.iter().rev() {
+        let (left, right) = (left.max(body.left()), right.min(body.right()));
+        let bottom = bottom - inset;
+        let tab = left + (28.0 * z).min((right - left) / 2.0);
+        outline.extend([
+            pos2(right, raised),
+            pos2(right, bottom),
+            pos2(tab + neck, bottom),
+            pos2(tab + head, bottom + reach),
+            pos2(tab - head, bottom + reach),
+            pos2(tab - neck, bottom),
+            pos2(left, bottom),
+            pos2(left, raised),
+        ]);
+        shapes.extend([
+            // Overlap the rail so no seam shows where the foot meets it.
+            Shape::rect_filled(
+                Rect::from_min_max(pos2(left, raised - 1.0), pos2(right, bottom + inset)),
+                0.0,
+                fill,
+            ),
+            Shape::convex_polygon(
+                vec![
+                    pos2(tab - neck, bottom - 1.0),
+                    pos2(tab + neck, bottom - 1.0),
+                    pos2(tab + head, bottom + reach),
+                    pos2(tab - head, bottom + reach),
+                ],
+                fill,
+                Stroke::NONE,
+            ),
+        ]);
+    }
+    outline.push(pos2(body.left(), raised));
+    outline.dedup();
+    shapes.push(Shape::closed_line(outline, stroke));
+    p.extend(shapes);
+}
+
 pub(super) fn draw_node(p: &egui::Painter, r: Rect, k: NodeKind, c: Color32, active: bool, z: f32) {
     use egui::{Shape, epaint::RectShape};
     use std::iter::once;

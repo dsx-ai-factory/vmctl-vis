@@ -9,7 +9,12 @@ use std::hash::{Hash, Hasher};
 
 pub(super) struct AttachmentIndex {
     nics: HashMap<String, HashMap<String, Option<usize>>>,
-    bindings: HashMap<String, HashMap<String, usize>>,
+    bindings: HashMap<String, HashMap<String, BindingAttachment>>,
+}
+
+struct BindingAttachment {
+    edge: usize,
+    nic: Option<usize>,
 }
 
 impl AttachmentIndex {
@@ -19,6 +24,12 @@ impl AttachmentIndex {
             nics: HashMap::new(),
             bindings: HashMap::new(),
         };
+        let edges: HashMap<_, _> = t
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(ordinal, edge)| (edge.id.as_str(), ordinal))
+            .collect();
         for (ordinal, edge) in t.edges.iter().enumerate() {
             if edge.kind == EdgeKind::Nic {
                 let (Some(vm), Some(network)) = (
@@ -45,11 +56,26 @@ impl AttachmentIndex {
                     edge.from.strip_prefix("vm:").unwrap_or(&edge.from)
                 );
                 if let Some(binding) = edge.id.strip_prefix(&prefix) {
+                    let nic = edges
+                        .get(format!("device-nic:{}:{binding}", vm.name).as_str())
+                        .copied();
+                    if let Some(nic) = nic
+                        && let Some(network) = lookups.snapshot_node(t, &t.edges[nic].to)
+                        && is_network(network.kind)
+                    {
+                        index
+                            .nics
+                            .entry(vm.name.clone())
+                            .or_default()
+                            .entry(network.name.clone())
+                            .and_modify(|entry| *entry = None)
+                            .or_insert(Some(nic));
+                    }
                     index
                         .bindings
                         .entry(vm.name.clone())
                         .or_default()
-                        .insert(binding.into(), ordinal);
+                        .insert(binding.into(), BindingAttachment { edge: ordinal, nic });
                 }
             }
         }
@@ -166,23 +192,31 @@ impl Graph {
                 let Some(vm) = endpoint.vm.as_deref() else {
                     continue;
                 };
-                let nic = attachments
-                    .nics
-                    .get(vm)
-                    .and_then(|networks| networks.get(&f.network))
-                    .copied()
-                    .flatten()
-                    .and_then(|index| t.edges.get(index));
-                let binding = endpoint
-                    .binding
-                    .as_deref()
-                    .and_then(|binding| {
-                        attachments
-                            .bindings
-                            .get(vm)
-                            .and_then(|bindings| bindings.get(binding))
-                    })
-                    .and_then(|&index| t.edges.get(index));
+                let binding = endpoint.binding.as_deref().and_then(|binding| {
+                    attachments
+                        .bindings
+                        .get(vm)
+                        .and_then(|bindings| bindings.get(binding))
+                });
+                // A measured binding identifies its own uplink even when the
+                // VM has ordinary NICs or other device ports on that network.
+                let nic = if endpoint.binding.is_some() {
+                    binding.and_then(|binding| binding.nic)
+                } else {
+                    attachments
+                        .nics
+                        .get(vm)
+                        .and_then(|networks| networks.get(&f.network))
+                        .copied()
+                        .flatten()
+                }
+                .and_then(|index| t.edges.get(index))
+                .filter(|edge| {
+                    lookups
+                        .snapshot_node(t, &edge.to)
+                        .is_some_and(|network| network.name == f.network)
+                });
+                let binding = binding.and_then(|binding| t.edges.get(binding.edge));
                 for edge in [nic, binding].into_iter().flatten() {
                     if !seen.insert((&edge.id, direction))
                         || !self.scene_edge_visible(edge, t, scene)
@@ -233,6 +267,8 @@ impl Graph {
         targets
     }
 
+    /// Paints traffic on cables. Pulses crossing a docked binding lie over
+    /// both of its cards, so they are returned for painting after the cards.
     pub(super) fn draw_traffic(
         &mut self,
         ui: &mut egui::Ui,
@@ -240,7 +276,7 @@ impl Graph {
         t: &Topology,
         scene: &Scene,
         view: View,
-    ) {
+    ) -> Vec<egui::Shape> {
         profiling::scope!("graph.draw_traffic");
         self.vni_colors.observe(
             self.traffic
@@ -252,8 +288,9 @@ impl Graph {
             .traffic_time
             .replace(now)
             .map_or(0., |last| (now - last).max(0.) as f32);
+        let mut seams = Vec::new();
         if self.traffic.is_empty() && self.traffic_lines.is_empty() {
-            return;
+            return seams;
         }
         let mut targets = self.traffic_targets(t, scene);
         let lookups = self.topology_lookups(t);
@@ -346,13 +383,13 @@ impl Graph {
                 (TrafficColorMode::Vni, None) => colors.untagged_traffic(),
                 _ => scene.network_color(colors, &key.to),
             };
-            p.add(egui::Shape::mesh(pulse_mesh(
-                &path,
-                line,
-                color,
-                view.zoom,
-                p.clip_rect(),
-            )));
+            let pulses =
+                egui::Shape::mesh(pulse_mesh(&path, line, color, view.zoom, p.clip_rect()));
+            if edge.is_some_and(|edge| scene.joint(edge).is_some()) {
+                seams.push(pulses);
+            } else {
+                p.add(pulses);
+            }
             if let Some(pointer) = ui.input(|i| i.pointer.hover_pos())
                 && p.clip_rect().contains(pointer)
             {
@@ -406,6 +443,7 @@ impl Graph {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
         }
+        seams
     }
 }
 
@@ -415,7 +453,9 @@ fn same_edge(key: &LinkKey, edge: &Edge) -> bool {
 
 fn traffic_path(t: &Topology, edge: &Edge, scene: &Scene, focused: bool) -> Option<Vec<Pos2>> {
     if edge.kind == EdgeKind::Device {
-        return scene.attachment_path(t, edge);
+        return scene
+            .attachment_path(t, edge)
+            .or_else(|| scene.joint(edge).map(<[Pos2]>::to_vec));
     }
     if focused {
         let port = scene.port(&edge.id)?;

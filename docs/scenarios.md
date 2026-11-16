@@ -527,6 +527,8 @@ fixtures. It verifies multiline/file scripts, alternate interpreters, interactiv
 input, asynchronous commands, property edits, capture visualization, video
 decoding, timeout/nonzero-exit/cancellation/encoder failures, and release of
 sessions on an external backend. It does not change real infrastructure.
-Linux x64 CI runs this check with 30 FPS capture. Rust tests also load
+Linux x64 CI runs this check with 30 FPS capture. The check prints the rendered
+and captured frame rates of its recorded scenario; they depend on the machine,
+so it requires no minimum. Rust tests also load
 self-contained scenarios with scripts, slides, and captions; the desktop check
 exercises the concurrent prepare/start/wait terminal pattern.

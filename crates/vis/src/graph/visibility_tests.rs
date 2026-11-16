@@ -372,6 +372,7 @@ vms:
     };
     graph.sync(&t, &t.nic_counts());
     graph.positions.get_mut("vm:router").unwrap().x += 123.0;
+    graph.sync(&t, &t.nic_counts());
     graph.fit = false;
     let positions = graph.positions.clone();
     for (kind, name, node) in [

@@ -149,12 +149,21 @@ fn native_device_uplinks_round_trip_and_appear_in_topology() {
     assert!(
         uplinks
             .iter()
-            .all(|e| e.from == "vm:dpu" && !e.label.starts_with("NIC "))
+            .all(|e| e.from.starts_with("device:") && !e.label.starts_with("NIC "))
     );
     let primary = uplinks
         .iter()
         .find(|e| e.id == "device-nic:dpu:primary")
         .unwrap();
+    assert_eq!(primary.from, "device:built");
+    assert!(
+        t.edges
+            .iter()
+            .any(|e| e.id == "binding:dpu:primary" && e.from == "vm:dpu" && e.to == "device:built")
+    );
+    assert_eq!(t.nic_counts()["vm:dpu"], 0);
+    assert_eq!(t.nic_counts()["device:built"], 2);
+    assert_eq!(t.nic_counts()["device:packaged"], 1);
     assert!(
         primary
             .fields
@@ -201,7 +210,11 @@ vms:
     t.validate().unwrap();
     let counts = t.nic_counts();
     for node in &t.nodes {
-        let expected = if node.id == "vm:connected" { 3 } else { 0 };
+        let expected = match node.id.as_str() {
+            "vm:connected" => 2,
+            "device:switch" => 1,
+            _ => 0,
+        };
         assert_eq!(counts[&node.id], expected, "{}", node.id);
         if node.kind == vmctl_vis_core::NodeKind::Machine {
             let field = node

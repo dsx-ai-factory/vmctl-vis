@@ -991,6 +991,156 @@ fn offscreen_traffic_skips_meshes_but_preserves_motion_and_afterglow() {
 }
 
 #[test]
+fn client_traffic_reaches_the_server_through_its_network_device() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "device-network.yaml",
+            br#"
+version: '0.6'
+networks: {management: {}, data: {}}
+devices: {bluefield: {image: fixture}}
+vms:
+  client:
+    image: fixture
+    nics: [{network: management}, {network: data}]
+  server:
+    image: fixture
+    nics: [{network: management}]
+    devices: {ethernet: {source: bluefield, port: dpu, network: data}}
+"#,
+        )
+        .unwrap(),
+    );
+    t.validate().unwrap();
+    let counts = t.nic_counts();
+    assert_eq!(
+        layout::members(&t, "network:data"),
+        BTreeSet::from(["vm:client", "device:bluefield"])
+    );
+    let uplink = t
+        .edges
+        .iter()
+        .find(|edge| edge.id == "device-nic:server:ethernet")
+        .unwrap();
+    let binding = t
+        .edges
+        .iter()
+        .find(|edge| edge.id == "binding:server:ethernet")
+        .unwrap();
+    assert_eq!(uplink.from, "device:bluefield");
+    assert_eq!(binding.from, "vm:server");
+    assert_eq!(binding.to, uplink.from);
+
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let mut graph = Graph::default();
+        graph.set_network_layout(mode);
+        graph.sync(&t, &counts);
+        let scene = graph.scene(&t, &counts);
+        let path = scene.nic_path(uplink).unwrap();
+        assert!(scene.cards["device:bluefield"].contains(path[0]));
+        // The data cable must route around the server, not terminate on or
+        // pass through its card on the way to the BlueField.
+        for pair in path.windows(2) {
+            assert!(
+                !scene.cards["vm:server"]
+                    .shrink(1.)
+                    .intersects(Rect::from_two_pos(pair[0], pair[1]))
+            );
+        }
+        if mode == NetworkLayout::Compact {
+            assert_eq!(scene.endpoint("network:data"), "vm:client");
+            assert!(scene.cards["vm:client"].contains(*path.last().unwrap()));
+        }
+
+        let mut request = rate(1000., None);
+        request.flow.network = "data".into();
+        request.flow.source.vm = Some("client".into());
+        request.flow.destination.vm = Some("server".into());
+        request.flow.destination.binding = Some("ethernet".into());
+        graph.traffic = vec![request];
+        for direction in [Direction::Inbound, Direction::Outbound] {
+            if direction == Direction::Outbound {
+                let flow = &mut graph.traffic[0].flow;
+                std::mem::swap(&mut flow.source, &mut flow.destination);
+            }
+            let targets = graph.traffic_targets(&t, &scene);
+            assert_eq!(
+                targets.len(),
+                if mode == NetworkLayout::Compact { 2 } else { 3 }
+            );
+            for edge in [uplink, binding] {
+                let (key, line) = targets.iter().find(|(key, _)| key.edge == edge.id).unwrap();
+                assert_eq!(key.direction, direction);
+                assert_eq!(line.path, traffic_path(&t, edge, &scene, false).unwrap());
+                assert_eq!(line.bytes, 1000.);
+            }
+            assert!(
+                targets
+                    .keys()
+                    .all(|key| key.from != "vm:server" || key.edge == binding.id)
+            );
+        }
+
+        graph.focus("network:data", &t);
+        graph.sync(&t, &counts);
+        let focused = graph.scene(&t, &counts);
+        assert!(focused.cards.contains_key("device:bluefield"));
+        assert!(focused.cards.contains_key("vm:client"));
+        assert!(!focused.cards.contains_key("vm:server"));
+        assert_eq!(graph.traffic_targets(&t, &focused).len(), 2);
+    }
+}
+
+#[test]
+fn measured_device_binding_selects_its_own_uplink_on_a_shared_network() {
+    let t = manifest::topology(
+        &Document::from_upload(
+            "parallel-device-ports.yaml",
+            br#"
+version: '0.6'
+networks: {fabric: {}}
+devices: {bluefield: {image: fixture}}
+vms:
+  server:
+    image: fixture
+    nics: [{network: fabric}]
+    devices:
+      first: {source: bluefield, port: port0, network: fabric}
+      second: {source: bluefield, port: port1, network: fabric}
+"#,
+        )
+        .unwrap(),
+    );
+    let mut graph = Graph::default();
+    graph.set_network_layout(NetworkLayout::Buses);
+    graph.sync(&t, &t.nic_counts());
+    let scene = graph.scene(&t, &t.nic_counts());
+    let mut flow = rate(1000., None);
+    flow.flow.source.vm = None;
+    flow.flow.destination.vm = Some("server".into());
+    graph.traffic = vec![flow];
+    for binding in ["first", "second"] {
+        graph.traffic[0].flow.destination.binding = Some(binding.into());
+        let targets = graph.traffic_targets(&t, &scene);
+        assert_eq!(targets.len(), 2);
+        assert!(
+            targets
+                .keys()
+                .any(|key| key.edge == format!("device-nic:server:{binding}"))
+        );
+        assert!(
+            targets
+                .keys()
+                .any(|key| key.edge == format!("binding:server:{binding}"))
+        );
+    }
+    for binding in [None, Some("unknown".into())] {
+        graph.traffic[0].flow.destination.binding = binding;
+        assert!(graph.traffic_targets(&t, &scene).is_empty());
+    }
+}
+
+#[test]
 fn native_bindings_animate_only_measured_ports_in_both_layouts() {
     let t = manifest::topology(
         &Document::from_upload(
@@ -1023,11 +1173,15 @@ vms:
         g.traffic = vec![uplink];
         let scene = g.scene(&t, &t.nic_counts());
         let targets = g.traffic_targets(&t, &scene);
-        // Compact mode collapses the fabric into its representative DPU.
+        // Compact mode collapses the fabric into its representative device.
         let initial = if mode == NetworkLayout::Buses { 2 } else { 1 };
         assert_eq!(targets.len(), initial);
         assert!(targets.keys().any(|k| k.edge == "binding:dpu:uplink"));
-        assert!(targets.keys().all(|k| k.from == "vm:dpu"));
+        assert!(targets.keys().all(|k| match k.edge.as_str() {
+            "binding:dpu:uplink" => k.from == "vm:dpu" && k.to == "device:mlx",
+            "device-nic:dpu:uplink" => k.from == "device:mlx" && k.to == "network:fabric",
+            _ => false,
+        }));
         let mut host = rate(500., None);
         host.flow.network = "mlx".into();
         host.flow.protocol = "NIC counters".into();
@@ -1041,7 +1195,9 @@ vms:
         assert_eq!(key.direction, Direction::Inbound);
         let edge = t.edges.iter().find(|e| e.id == key.edge).unwrap();
         assert_eq!(edge.kind, EdgeKind::Device);
-        assert_eq!(line.path, scene.attachment_path(&t, edge).unwrap());
+        // The host's binding is docked: its traffic crosses the joint itself.
+        assert!(scene.attachment_path(&t, edge).is_none());
+        assert_eq!(line.path, scene.joint(edge).unwrap());
         assert_eq!(line.bytes, 500.);
         // The same measured native binding now carries real plain TCP metadata.
         // Its inferred VNI must color only this host edge, in either direction.

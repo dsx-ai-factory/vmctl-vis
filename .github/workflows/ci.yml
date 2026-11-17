@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Build and smoke-test all six release ZIPs (does not publish)
+        description: Build and smoke-test both Linux release ZIPs (does not publish)
         type: boolean
         default: false
   workflow_call:
@@ -31,7 +31,6 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_PROFILE_TEST_DEBUG: '0'
-  MACOSX_DEPLOYMENT_TARGET: '11.0'
 
 jobs:
   lint:
@@ -134,15 +133,9 @@ jobs:
         include: &native-matrix
           ${{ fromJSON(inputs.release && '[
             {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""},
-            {"platform":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","ext":""},
-            {"platform":"macos-x64","os":"macos-15-intel","target":"x86_64-apple-darwin","ext":""},
-            {"platform":"macos-arm64","os":"macos-14","target":"aarch64-apple-darwin","ext":""},
-            {"platform":"windows-x64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ext":".exe"},
-            {"platform":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","ext":".exe"}
+            {"platform":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","ext":""}
           ]' || '[
-            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""},
-            {"platform":"macos-arm64","os":"macos-14","target":"aarch64-apple-darwin","ext":""},
-            {"platform":"windows-x64","os":"windows-2022","target":"x86_64-pc-windows-msvc","ext":".exe"}
+            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""}
           ]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60

@@ -129,8 +129,8 @@ def build(platform, binaries, dist, output):
     return archive
 
 
-def checksums(directory):
-    expected = {f"{archive_name(platform)}.zip" for platform in PLATFORMS}
+def checksums(directory, platforms=PLATFORMS):
+    expected = {f"{archive_name(platform)}.zip" for platform in platforms}
     actual = {p.name for p in directory.glob("*.zip")}
     if actual != expected:
         raise ValueError(f"Release assets differ: missing={expected - actual}, extra={actual - expected}")
@@ -153,12 +153,15 @@ def main():
     package.add_argument("--dist", type=Path, default=Path("dist"))
     package.add_argument("--output", type=Path, default=Path("artifacts/release"))
     commands.add_parser("check-tag").add_argument("tag")
-    commands.add_parser("checksums").add_argument("directory", type=Path)
+    checksum = commands.add_parser("checksums")
+    checksum.add_argument("directory", type=Path)
+    checksum.add_argument("--platform", choices=PLATFORMS, action="append",
+                          help="Require only these platforms; repeat for each target")
     args = parser.parse_args()
     if args.command == "check-tag":
         check_tag(args.tag)
     elif args.command == "checksums":
-        print(checksums(args.directory))
+        print(checksums(args.directory, args.platform or PLATFORMS))
     else:
         print(build(args.platform, args.binaries, args.dist, args.output))
 

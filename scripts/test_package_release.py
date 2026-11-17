@@ -187,6 +187,26 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(release, "version", return_value="1.2.3-rc.1"):
             release.check_tag("v1.2.3-rc.1")
 
+    def test_checksums_require_exactly_selected_platforms(self):
+        platforms = ("linux-x64", "linux-arm64")
+        self.build("linux-x64")
+        with self.assertRaisesRegex(ValueError, "missing="):
+            release.checksums(self.output, platforms)
+        self.build("linux-arm64")
+        manifest = release.checksums(self.output, platforms)
+        lines = manifest.read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(
+            {line.split("  ")[1] for line in lines},
+            {f"{release.archive_name(platform)}.zip" for platform in platforms},
+        )
+        for line in lines:
+            digest, name = line.split("  ")
+            self.assertEqual(digest, hashlib.sha256((self.output / name).read_bytes()).hexdigest())
+        self.build("windows-x64")
+        with self.assertRaisesRegex(ValueError, "extra="):
+            release.checksums(self.output, platforms)
+
     def test_checksums_require_exactly_six_platforms(self):
         self.build("linux-x64")
         with self.assertRaisesRegex(ValueError, "missing="):

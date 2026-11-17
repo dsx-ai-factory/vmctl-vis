@@ -62,7 +62,7 @@ jobs:
           pattern: package-*
           path: artifacts/release
           merge-multiple: true
-      - run: python scripts/package_release.py checksums artifacts/release
+      - run: python scripts/package_release.py checksums artifacts/release --platform linux-x64 --platform linux-arm64
       - name: Create draft, upload all assets, then publish
         env:
           GH_TOKEN: ${{ github.token }}

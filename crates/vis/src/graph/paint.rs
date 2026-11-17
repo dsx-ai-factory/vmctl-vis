@@ -132,15 +132,23 @@ pub(super) fn short_kind(k: NodeKind) -> &'static str {
     }
 }
 /// A docked device: a slot flush against its host, keyed into it by a tab.
-pub(super) fn draw_docked_device(p: &egui::Painter, r: Rect, c: Color32, active: bool, z: f32) {
+pub(super) fn draw_docked_device(
+    p: &egui::Painter,
+    r: Rect,
+    c: Color32,
+    active: bool,
+    alternate: bool,
+    z: f32,
+) {
     use egui::Shape;
 
     let colors = Palette::for_theme(p.ctx().theme());
-    let fill = if active {
-        tint(colors.canvas, c, 0.12)
+    let base = if alternate {
+        colors.raised
     } else {
         colors.canvas
     };
+    let fill = if active { tint(base, c, 0.12) } else { base };
     let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, c);
     // Keep the outline inside the slot, like the inside strokes of other cards.
     let body = r.shrink(stroke.width / 2.0);
@@ -193,7 +201,7 @@ pub(super) fn draw_bar(
     p: &egui::Painter,
     r: Rect,
     feet: &[(f32, f32, f32)],
-    standing: bool,
+    level: usize,
     c: Color32,
     active: bool,
     z: f32,
@@ -201,16 +209,17 @@ pub(super) fn draw_bar(
     use egui::Shape;
 
     let colors = Palette::for_theme(p.ctx().theme());
-    let fill = if active {
-        tint(colors.canvas, c, 0.12)
+    let base = if level % 2 == 1 {
+        colors.raised
     } else {
         colors.canvas
     };
+    let fill = if active { tint(base, c, 0.12) } else { base };
     let stroke = Stroke::new(if active { 2.0 } else { 1.0 }, c);
     // Keep the outline inside the bar, like the inside strokes of other cards.
     let inset = stroke.width / 2.0;
     let body = r.shrink(inset);
-    let raised = if standing {
+    let raised = if level == 0 {
         body.bottom() - (8.0 * z).min(body.height() * 0.3)
     } else {
         body.bottom()

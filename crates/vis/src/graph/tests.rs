@@ -2800,6 +2800,21 @@ fn bars_stack_with_cabled_devices_on_top_and_reach_down_to_uncovered_machines() 
 }
 
 #[test]
+fn multiple_connected_bars_keep_cables_clear_of_the_stack() {
+    let t = docking_topology(
+        "version: '0.6'\nnetworks: {lan: {}}\ndevices: {a: {image: x}, b: {image: x}, c: {image: x}}\nvms:\n  hub: {image: x, nics: [{network: lan}, {network: lan}]}\n  h1: {image: x, nics: [], devices: {a: {source: a, port: p1, network: lan}, b: {source: b, port: p1, network: lan}, c: {source: c, port: p1, network: lan}}}\n  h2: {image: x, nics: [], devices: {a: {source: a, port: p2}, b: {source: b, port: p2}, c: {source: c, port: p2}}}\n",
+    );
+    for mode in [NetworkLayout::Compact, NetworkLayout::Buses] {
+        let (_, scene) = laid_out(&t, mode);
+        assert_eq!(scene.bars.len(), 3);
+        assert_eq!(scene.bars.values().filter(|bar| bar.open).count(), 1);
+        assert_eq!(cables_through_cards(&t, &scene), Vec::<String>::new());
+        assert_eq!(lane_faults(&t, &scene), Vec::<String>::new());
+        assert_eq!(merged_lanes(&t, &scene), Vec::<String>::new());
+    }
+}
+
+#[test]
 fn machines_under_bars_cable_around_their_ends_or_behind_their_rails() {
     // Every machine has an uplink of its own; the middle one also a device.
     let t = docking_topology(

@@ -1074,15 +1074,7 @@ impl Graph {
                         .filter(|(_, foot)| **foot)
                         .map(|((card, _), _)| (card.left(), card.right(), card.top()))
                         .collect();
-                    paint::draw_bar(
-                        &painter,
-                        r,
-                        &feet,
-                        bar.level == 0,
-                        accent,
-                        active,
-                        view.zoom,
-                    );
+                    paint::draw_bar(&painter, r, &feet, bar.level, accent, active, view.zoom);
                     if related {
                         painter.rect_stroke(
                             r.shrink((2.0 * view.zoom).clamp(1.0, 3.0)),
@@ -1130,8 +1122,22 @@ impl Graph {
                     }
                     continue;
                 }
-                if scene.docks.contains_key(id) {
-                    paint::draw_docked_device(&painter, r, accent, active, view.zoom);
+                if let Some(host) = scene.docks.get(id) {
+                    let index = scene
+                        .docks
+                        .iter()
+                        .filter(|(device, owner)| {
+                            *owner == host && scene.cards[*device].top() < scene.cards[id].top()
+                        })
+                        .count();
+                    paint::draw_docked_device(
+                        &painter,
+                        r,
+                        accent,
+                        active,
+                        index % 2 == 1,
+                        view.zoom,
+                    );
                     if related {
                         // The ring sits inside the piece: its neighbours are flush.
                         // It closes in on the edge as the piece shrinks, clear of the name.

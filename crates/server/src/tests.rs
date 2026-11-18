@@ -1285,6 +1285,66 @@ async fn identity_change_and_duplicate_names_are_rejected() {
 }
 
 #[tokio::test]
+async fn large_network_captures_can_open_refresh_and_close_multiple_sessions() {
+    let f = Fixture::new().await;
+    let metadata = |count: usize| {
+        serde_json::json!({
+            "app": {"nics": (0..count).map(|i| serde_json::json!({
+                "network_name": format!("lan-{i}")
+            })).collect::<Vec<_>>()}
+        })
+    };
+    std::fs::write(
+        f.dir.path().join("capture-metadata.json"),
+        metadata(129).to_string(),
+    )
+    .unwrap();
+    let mut routes = Vec::new();
+    for _ in 0..5 {
+        let (status, capture) = f
+            .api(
+                "POST",
+                &format!("/api/stacks/{}/network", id("lab")),
+                serde_json::json!({}),
+                true,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{capture}");
+        let route = format!("/api/network/{}", capture["id"].as_str().unwrap());
+        let (status, snapshot) = f.api("GET", &route, serde_json::Value::Null, true).await;
+        assert_eq!(status, StatusCode::OK, "{snapshot}");
+        assert_eq!(snapshot["links"].as_array().unwrap().len(), 130); // includes declared lan
+        routes.push(route);
+    }
+    std::fs::write(
+        f.dir.path().join("capture-metadata.json"),
+        metadata(130).to_string(),
+    )
+    .unwrap();
+    f.service.observe().await;
+    for route in routes {
+        let (status, snapshot) = f.api("GET", &route, serde_json::Value::Null, true).await;
+        assert_eq!(status, StatusCode::OK, "{snapshot}");
+        assert_eq!(snapshot["links"].as_array().unwrap().len(), 131);
+        assert_eq!(
+            f.api(
+                "POST",
+                &format!("{route}/close"),
+                serde_json::json!({}),
+                true
+            )
+            .await
+            .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            f.api("GET", &route, serde_json::Value::Null, true).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+}
+
+#[tokio::test]
 async fn stack_capture_requires_auth_collects_all_links_and_closes_workers() {
     let mut f = Fixture::new().await;
     let capture = f.dir.path().join("tcpdump");

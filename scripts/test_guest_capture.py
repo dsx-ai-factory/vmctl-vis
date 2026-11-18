@@ -3,10 +3,15 @@
 # SPDX-License-Identifier: MIT
 
 """Native peer attribution and namespace discovery regression checks."""
+import fcntl
 import importlib.util
+import os
 from pathlib import Path
+import resource
+import socket
 import tempfile
 import unittest
+from unittest import mock
 
 path = Path(__file__).resolve().parents[1] / 'crates/server/src/network/guest_capture.py'
 spec = importlib.util.spec_from_file_location('guest_capture', path)
@@ -15,6 +20,55 @@ spec.loader.exec_module(worker)
 
 
 class PeerCaptureTests(unittest.TestCase):
+    def test_refresh_captures_more_than_128_interfaces_and_removes_stale_ones(self):
+        interfaces = [(i, Path('/proc/self/ns/net'), f'nic-{i}',
+                       '02:00:00:02:81:1c', i) for i in range(257)]
+        sockets = {}
+        libc = mock.Mock()
+        libc.setns.return_value = 0
+        with mock.patch.object(worker.ctypes, 'CDLL', return_value=libc), \
+                mock.patch.object(worker, 'native_interfaces', return_value=interfaces) as discover, \
+                mock.patch.object(worker.socket, 'if_nametoindex',
+                                  side_effect=lambda name: int(name.split('-')[1])), \
+                mock.patch.object(worker, 'packet_socket', side_effect=lambda _: mock.Mock()):
+            worker.refresh_peers(sockets, '0000:03:00.0')
+            self.assertEqual(len(sockets), len(interfaces))
+            before = dict(sockets)
+            discover.return_value = interfaces[1:]
+            worker.refresh_peers(sockets, '0000:03:00.0')
+            self.assertEqual(len(sockets), len(interfaces) - 1)
+            for key, (sock, _) in before.items():
+                if key in sockets:
+                    self.assertIs(sockets[key][0], sock)
+                    sock.close.assert_not_called()
+                else:
+                    sock.close.assert_called_once()
+
+    def test_readiness_supports_descriptors_above_select_limit(self):
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if hard != resource.RLIM_INFINITY and hard <= 1024:
+            self.skipTest('hard file descriptor limit does not allow fd 1024')
+        high_fd = None
+        try:
+            if soft != resource.RLIM_INFINITY and soft <= 1024:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (1025, hard))
+            reader, writer = socket.socketpair()
+            with reader, writer:
+                high_fd = fcntl.fcntl(reader, fcntl.F_DUPFD_CLOEXEC, 1024)
+                with socket.socket(fileno=high_fd) as high_reader:
+                    high_fd = None  # The socket now owns the duplicate.
+                    self.assertGreaterEqual(high_reader.fileno(), 1024)
+                    writer.sendall(b'packet')
+                    self.assertIn(high_reader, worker.readable([high_reader], 0.1))
+                    self.assertEqual(high_reader.recv(6), b'packet')
+                    writer.close()
+                    self.assertIn(high_reader, worker.readable([high_reader], 0.1))
+                    self.assertEqual(high_reader.recv(1), b'')
+        finally:
+            if high_fd is not None:
+                os.close(high_fd)
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
     def test_only_actual_native_endpoint_delivery_is_attributed(self):
         host = bytes.fromhex('020000020002')
         gateway = bytes.fromhex('02000002811c')

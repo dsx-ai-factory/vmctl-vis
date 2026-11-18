@@ -46,6 +46,11 @@ If the backend requires a token, append the launcher's `#token=…` fragment.
 
 [Examples](examples/README.md) · [Architecture](docs/architecture.md) · [CI and releases](docs/releases.md)
 
+Network capture has no network or attachment count cap. Each active attachment
+currently uses a capture worker, so actual capacity depends on host resources.
+Recent flow and VNI history remain bounded; these buffers do not restrict which
+networks or attachments can capture.
+
 ## Recorded desktop scenarios
 
 Run YAML-driven demos and behavior checks with terminal scripts, traffic capture,

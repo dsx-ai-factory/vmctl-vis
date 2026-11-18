@@ -11,7 +11,6 @@ use std::{collections::VecDeque, sync::Mutex as StdMutex};
 use tokio::{io::AsyncReadExt, task::JoinHandle};
 
 const FLOW_LIMIT: usize = 2048;
-const LINK_LIMIT: usize = 128;
 const VNI_LIMIT: usize = 256;
 const IDLE_SECONDS: u64 = 60;
 const SNAPLEN: usize = 256;
@@ -337,12 +336,6 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
             }
         }
     }
-    ensure!(
-        selected.len() <= LINK_LIMIT,
-        ApiError::conflict(format!(
-            "stack exceeds the {LINK_LIMIT}-network capture limit"
-        ))
-    );
     let mut result = Vec::new();
     for network in selected {
         let mut target = Target {
@@ -416,6 +409,9 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
         if attachments.is_empty() {
             result.push(target);
         } else {
+            // TAP observations use their owning attachment for attribution.
+            // Copying the unused network MAC map into every TAP scales quadratically.
+            target.members.clear();
             for (tap, pid, owner) in attachments {
                 let mut t = target.clone();
                 t.bridge = tap;
@@ -426,10 +422,6 @@ fn targets(stack: &Stack, machines: &[serde_json::Value], networks: &str) -> Res
         }
     }
     result.extend(counters::targets(stack, machines));
-    ensure!(
-        result.len() <= 256,
-        ApiError::conflict("stack exceeds 256 capture attachments")
-    );
     Ok(result)
 }
 
@@ -671,11 +663,6 @@ pub(super) async fn create(
         return Err(ApiError::unavailable("Backend is shutting down."));
     }
     captures.retain(|_, c| now().saturating_sub(c.touched) < IDLE_SECONDS);
-    if captures.len() >= 4 {
-        return Err(ApiError::conflict(
-            "four captures are already open; stop an existing capture first",
-        ));
-    }
     let mut capture = Capture {
         stack: stack.id,
         targets: vec![],

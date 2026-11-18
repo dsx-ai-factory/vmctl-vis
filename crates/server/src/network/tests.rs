@@ -423,3 +423,56 @@ exit 2
         .unwrap();
     ready.unwrap();
 }
+
+#[test]
+fn large_capture_keeps_every_network_tap_and_native_attachment() {
+    let stack = Stack {
+        id: "lab".into(),
+        name: "lab".into(),
+        path: None,
+        discovered: true,
+        manifest_status: ManifestStatus::Current,
+        manifest_error: None,
+        revision: None,
+        state: "running".into(),
+        job: None,
+        resources: (0..129)
+            .map(|i| Resource {
+                kind: ResourceKind::Network,
+                name: format!("lan-{i}"),
+                state: "present".into(),
+                detail: String::new(),
+                declared: true,
+                observed: None,
+            })
+            .collect(),
+    };
+    let machines: Vec<_> = (0..8193)
+        .map(|i| {
+            serde_json::json!({
+                "name": format!("host-{i}"), "stack": "lab", "state": "running",
+                "nics": [{"network_name": "management", "network_id": "n1",
+                    "mac": format!("02:00:00:01:{:02x}:{:02x}", i >> 8, i & 255)}],
+                "runtime": {"nics": [{"network_id": "n1", "namespace_pid": 123,
+                    "tap": format!("tap-{i}")}]},
+                "devices": [{"name": "nic", "port": "host", "source": "lab/mlx",
+                    "parameters": {"mac": format!("02:00:00:00:{:02x}:{:02x}", i >> 8, i & 255)},
+                    "descriptor": {"ports": {"host": {"pci": {"class_id": 512}}}}
+                }]
+            })
+        })
+        .collect();
+    let table =
+        "ID NAME BRIDGE MTU EXPORT RUNTIME HOST IFACE MAC\n1 management br-mgmt 1500 - - - -\n";
+    let discovered = targets(&stack, &machines, table).unwrap();
+    assert_eq!(
+        discovered.iter().filter(|t| t.attachment.is_none()).count(),
+        129
+    );
+    assert_eq!(
+        discovered.iter().filter(|t| t.namespace.is_some()).count(),
+        8193
+    );
+    assert_eq!(discovered.iter().filter(|t| t.guest).count(), 8193);
+    assert_eq!(Output::new(&discovered).snapshot().links.len(), 16515);
+}

@@ -22,7 +22,6 @@ import time
 
 SNAPLEN = 256
 LEASE_SECONDS = 10
-INTERFACE_LIMIT = 128
 
 
 def expired(_signal, _frame):
@@ -120,8 +119,6 @@ def refresh_peers(sockets, pci_address):
             live.add(key)
             if key in sockets:
                 continue
-            if len(sockets) >= INTERFACE_LIMIT:
-                raise RuntimeError('Native peer capture exceeds 128 interfaces')
             try:
                 with namespace.open() as ns:
                     enter(ns.fileno())
@@ -139,6 +136,16 @@ def refresh_peers(sockets, pci_address):
             sockets.pop(key)[0].close()
     finally:
         os.close(original)
+
+
+def readable(sockets, timeout):
+    # poll has no select FD_SETSIZE ceiling when observing many interfaces.
+    by_fd = {sock.fileno(): sock for sock in sockets}
+    by_fd[0] = 0  # Heartbeats and EOF share the same wait as packet readiness.
+    poller = select.poll()
+    for fd in by_fd:
+        poller.register(fd, select.POLLIN)
+    return [by_fd[fd] for fd, _ in poller.poll(int(timeout * 1000))]
 
 
 def capture(selector):
@@ -172,7 +179,7 @@ def capture(selector):
         refreshed = flushed
         while True:
             by_socket = {sock: mac for sock, mac in sockets.values()}
-            ready, _, _ = select.select([*by_socket, 0], [], [], 0.1)
+            ready = readable(by_socket, 0.1)
             if 0 in ready:
                 if not os.read(0, 4096):
                     return

@@ -16,7 +16,7 @@ serde_json.workspace = true
 serde_yaml_ng.workspace = true
 vmctl-vis-core.workspace = true
 vmctl-vis-ui.workspace = true
-egui = { version = "0.36.2", default-features = false, features = ["bytemuck"] }
+egui = { version = "0.37.0", default-features = false, features = ["bytemuck"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 png = "0.18.1"

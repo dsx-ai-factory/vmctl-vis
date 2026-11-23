@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "scope": "All Cargo.lock packages; all workspace features and targets; source release only",
-  "cargo_lock_sha256": "110b9a00eef729a856d230ebd9e42abcdf110b92909521787595c32c25f59ba4",
+  "cargo_lock_sha256": "fe1cf938a19ede223dc05bd48d5a6ab5d21cda38495778bcfe41f9e57bbdf7c6",
   "metadata_command": "cargo metadata --locked --all-features --format-version 1",
   "distribution": "Source only; Cargo dependencies are fetched by the customer, not vendored",
   "review_status": "Pending OSRB review; collected texts do not select licenses or establish approval",
@@ -1720,7 +1720,7 @@
           "target": null
         },
         {
-          "from": "notify-types@2.2.0",
+          "from": "notify-types@2.3.0",
           "workspace": false,
           "kind": "normal",
           "target": null
@@ -12266,30 +12266,30 @@
     },
     {
       "name": "notify-types",
-      "version": "2.2.0",
-      "purl": "pkg:cargo/notify-types@2.2.0",
+      "version": "2.3.0",
+      "purl": "pkg:cargo/notify-types@2.3.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "crate_sha256": "0a437a9308232ce794b1e7fdf540d38ea37efc3c73492640c13b4c8568b8f108",
-      "download_url": "https://static.crates.io/crates/notify-types/notify-types-2.2.0.crate",
+      "crate_sha256": "8c491a384baf9fec20df565cdb8138a12809d4c7439763b566eb8114c5d59979",
+      "download_url": "https://static.crates.io/crates/notify-types/notify-types-2.3.0.crate",
       "repository": "https://github.com/notify-rs/notify.git",
-      "source_revision": "7d09a5808f5a99e7e8ef46c4e6cd34db0781301f",
+      "source_revision": "22462f1a2756702a4ef59d5e65f57e9a097cbf30",
       "authors": [
         "Daniel Faust <hessijames@gmail.com>"
       ],
       "license_expression": "MIT OR Apache-2.0",
       "declared_license_file": null,
-      "license_url": "https://docs.rs/crate/notify-types/2.2.0/source/Cargo.toml",
+      "license_url": "https://docs.rs/crate/notify-types/2.3.0/source/Cargo.toml",
       "notice_files": [
         {
           "path": "LICENSE-APACHE",
           "sha256": "b5b413d7421d728c14f33d78198d6e255a0018beef717d78c4c3f6188be3dfb4",
-          "url": "https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-APACHE",
+          "url": "https://docs.rs/crate/notify-types/2.3.0/source/LICENSE-APACHE",
           "origin": "crate"
         },
         {
           "path": "LICENSE-MIT",
           "sha256": "b63e167d61ced1d872a588c5ac764b0dda477d62209dc4f6b6bfea5517d0a24c",
-          "url": "https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-MIT",
+          "url": "https://docs.rs/crate/notify-types/2.3.0/source/LICENSE-MIT",
           "origin": "crate"
         }
       ],

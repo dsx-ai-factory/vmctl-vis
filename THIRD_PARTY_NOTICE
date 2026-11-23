@@ -1,6 +1,6 @@
 vmctl-vis source-release dependency notices
 Scope: All Cargo.lock packages; all workspace features and targets; source release only
-Cargo.lock SHA-256: 110b9a00eef729a856d230ebd9e42abcdf110b92909521787595c32c25f59ba4
+Cargo.lock SHA-256: fe1cf938a19ede223dc05bd48d5a6ab5d21cda38495778bcfe41f9e57bbdf7c6
 These dependencies are downloaded by the customer; they are not vendored in the source release.
 Texts below are copied from locked crate sources and any explicitly pinned upstream supplements.
 Collection is not an OSRB approval or a selection among alternative licenses.
@@ -1500,13 +1500,13 @@ Status: texts-collected-review-pending
   LICENSE-CC0 — SHA-256 e0456cbab4f7b5e7203e678faff37eadbdfef02e822db3b7a52a1dd9d3dc514a
   https://docs.rs/crate/notify/8.2.1/source/LICENSE-CC0
 
-notify-types 2.2.0
+notify-types 2.3.0
 Declared license: MIT OR Apache-2.0
 Status: texts-collected-review-pending
   LICENSE-APACHE — SHA-256 b5b413d7421d728c14f33d78198d6e255a0018beef717d78c4c3f6188be3dfb4
-  https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-APACHE
+  https://docs.rs/crate/notify-types/2.3.0/source/LICENSE-APACHE
   LICENSE-MIT — SHA-256 b63e167d61ced1d872a588c5ac764b0dda477d62209dc4f6b6bfea5517d0a24c
-  https://docs.rs/crate/notify-types/2.2.0/source/LICENSE-MIT
+  https://docs.rs/crate/notify-types/2.3.0/source/LICENSE-MIT
 
 nu-ansi-term 0.50.3
 Declared license: MIT
@@ -18173,7 +18173,7 @@ cursor-icon@1.2.0: LICENSE-APACHE
 
 ==============================================================================
 License/notice text SHA-256: b5b413d7421d728c14f33d78198d6e255a0018beef717d78c4c3f6188be3dfb4
-notify-types@2.2.0: LICENSE-APACHE
+notify-types@2.3.0: LICENSE-APACHE
 
                               Apache License
                         Version 2.0, January 2004
@@ -18379,7 +18379,7 @@ limitations under the License.
 
 ==============================================================================
 License/notice text SHA-256: b63e167d61ced1d872a588c5ac764b0dda477d62209dc4f6b6bfea5517d0a24c
-notify-types@2.2.0: LICENSE-MIT
+notify-types@2.3.0: LICENSE-MIT
 
 Copyright (c) 2023 Notify Contributors
 

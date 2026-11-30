@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+version: '0.6'
+name: comprehensive
+networks:
+  local:
+    mtu: 9000
+    link: {interface: eth9}
+    options: {forward-lldp: true}
+  ext: {name: shared, external: true}
+devices:
+  built: {build: ./device}
+  packaged: {image: library/nvswitch:latest}
+volumes:
+  disk: {size: 20GiB}
+vms:
+  main:
+    image:
+      tag: lab/main
+      build: {path: ./image, args: {ROLE: server}}
+    arch: aarch64
+    accelerator: tcg
+    machine_type: virt,gic-version=3
+    cpu_model: max
+    smbios: {manufacturer: Example, product: Appliance, serial: ABC}
+    nic_model: virtio-net-pci
+    firmware: {image: library/uefi:latest}
+    cpus: 4
+    memory_mib: 4096
+    max_nic_slots: 8
+    nics:
+      - {network: local, ip: 10.0.0.2/24, mac: '02:00:00:00:00:01'}
+      - {network: ext}
+    devices:
+      control: {source: built, port: control, pci_address: '0000:00:08.0', lifecycle: [observe, ensure_on]}
+    volumes: [{source: disk, read_only: true}]
+    allow_egress: true
+    publish: [{host_port: 8443, guest_port: 443, protocol: tcp}]
+    env:
+      TEXT: {value: 'true'}
+      TOKEN: {valueFrom: {env: HOST_TOKEN}}
+    wait_ready: true
+    ready_timeout: 30m
+    probes:
+      version: 1
+      readiness: {provider: ssh, timeout: 1m, interval: 5s, attempts: 8, reboots: 1, user: root, command: ['true']}
+      health: disabled
+    depends_on: [other]
+    power_target: other
+  other:
+    image: library/ubuntu:latest
+    firmware: ./firmware.fd
+    nics: []
+    probes:
+      readiness: {provider: cloud-init, transport: serial, success_marker: READY, failure_marker: FAILED}
+      health: {provider: http, transport: vsock, port: 8080, path: /health, method: GET, success_statuses: [200, 204]}

@@ -1,0 +1,40 @@
+<!--
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' __VMCTL_SCRIPT_HASHES__; connect-src 'self' http: https: ws: wss:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1d2021">
+    <meta name="description" content="Launch, observe, and edit vmctl stacks from your desktop or browser.">
+    <title>vmctl</title>
+    <link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg?v=3">
+    <link data-trunk rel="copy-file" href="favicon.svg">
+    <link data-trunk rel="rust" href="../crates/web/Cargo.toml" data-bin="vmctl-vis-web" data-cargo-profile-release="web-release">
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1d2021; color: #fbf1c7; font: 16px system-ui, sans-serif; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      #loading { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1rem; padding: 2rem; }
+      #loading strong { font-size: 1.8rem; color: #fabd2f; }
+      #loading p { color: #bdae93; }
+    </style>
+  </head>
+  <body>
+    <canvas id="vmctl-canvas" aria-label="vmctl stack editor"></canvas>
+    <div id="loading" role="status"><strong>vmctl</strong><p>Loading your workspace…</p></div>
+    <noscript>This editor needs JavaScript and WebAssembly enabled.</noscript>
+    <script>
+      // Also report failures before the Rust entry point can run (e.g. a missing Wasm asset).
+      const reportLoadError = () => {
+        const loading = document.getElementById("loading");
+        if (loading) loading.textContent = "Could not load the editor. Reload the page or check the browser console.";
+      };
+      window.addEventListener("error", reportLoadError);
+      window.addEventListener("unhandledrejection", reportLoadError);
+    </script>
+  </body>
+</html>

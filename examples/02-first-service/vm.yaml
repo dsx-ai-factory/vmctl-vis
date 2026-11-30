@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+# Run prerequisites and exercises are in the adjacent README.md.
+version: '0.6'
+name: tutorial-02
+networks:
+  tutorial-02-lan: {}
+vms:
+  tutorial-02-client:
+    image: tutorial/base:latest
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-02-lan
+      mac: 02:00:02:00:01:01
+      ip: 10.102.0.10/24
+    wait_ready: true
+    ready_timeout: 3m
+  tutorial-02-web:
+    image: tutorial/base:latest
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-02-lan
+      mac: 02:00:02:00:02:01
+      ip: 10.102.0.20/24
+    wait_ready: true
+    ready_timeout: 3m

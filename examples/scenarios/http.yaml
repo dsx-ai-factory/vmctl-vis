@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+# Prepare the existing lesson with examples/02-first-service/run.sh first.
+version: 1
+name: http-demo
+source: ../02-first-service/vm.yaml
+recording:
+  output: ../../artifacts/scenarios
+steps:
+  - id: client-ready
+    timeout: 2m
+    wait:
+      resource: {kind: vm, name: tutorial-02-client}
+      state: running
+  - view.focus:
+      resource: {kind: vm, name: tutorial-02-client}
+  - terminal.open:
+      resource: {kind: vm, name: tutorial-02-client}
+      as: client
+  - network.capture.start: {as: traffic}
+  - terminal.run:
+      terminal: client
+      script: |
+        set -eu
+        for request in 1 2 3 4 5; do
+          curl -fsS http://10.102.0.20:8080/
+          sleep 1
+        done
+      wait: false
+  - view.fit: {}
+  - network.show:
+      capture: traffic
+      filter: {network: tutorial-02-lan, protocol: TCP}
+  - network.expect:
+      capture: traffic
+      destination_ip: 10.102.0.20
+      destination_port: 8080
+      min_packets: 1
+  - hold: 2s
+  - screenshot: traffic.png
+  - terminal.wait: client
+  - panel.open: terminal
+  - hold: 1s
+  - screenshot: response.png
+  - network.capture.stop: traffic

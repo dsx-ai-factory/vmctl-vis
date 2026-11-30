@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+version = 1
+
+# Generated records and binary assets cannot carry source comment headers.
+[[annotations]]
+path = [
+    "Cargo.lock",
+    "LICENSE",
+    ".codex/environments/environment.toml",
+    "docs/images/*.png",
+    "todo/evidence/*.png",
+    "examples/reference/dsx-gb300/*.json",
+    "examples/reference/dsx-gb300/*.yaml",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved."
+SPDX-License-Identifier = "MIT"

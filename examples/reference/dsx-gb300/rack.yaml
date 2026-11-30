@@ -1,0 +1,3130 @@
+# Rack-level host / BlueField / BMC view derived from vm.yaml and inventory.json.
+# SU 1, Rack 1: all 18 compute trays, four InfiniBand leaves, two Ethernet leaves,
+# and two rack OOB switches. Ethernet and IB cables keep their original endpoint membership.
+# Each tray's two separate 1G BMC cables are projected as one three-endpoint OOB segment;
+# rack-inventory.json maps those 2x1G bundles to both original cables and physical endpoints.
+# Each tray shares one BlueField device between its host and DPU, with separate BMC power targets.
+# CPU/GPU/HCA/NVLink internals are summarized in Properties.
+# Full topology and inventory retain component detail.
+# Rack-wide NVLink edges are outside this view so the 18 host/DPU groups remain individually inspectable.
+# Core uplinks and other rack endpoints remain in the full model and switch port-count properties.
+# Reference cable assignments are generated, not observed vendor physical port numbers.
+# Visualization only; reference.invalid images are non-executable placeholders.
+# Source: https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf
+version: '0.6'
+name: dsx-gb300-s01-r01-dpu-groups
+networks:
+  eth-00908:
+    name: eth-00908
+    external: true
+  eth-00909:
+    name: eth-00909
+    external: true
+  eth-00916:
+    name: eth-00916
+    external: true
+  eth-00917:
+    name: eth-00917
+    external: true
+  eth-00924:
+    name: eth-00924
+    external: true
+  eth-00925:
+    name: eth-00925
+    external: true
+  eth-00932:
+    name: eth-00932
+    external: true
+  eth-00933:
+    name: eth-00933
+    external: true
+  eth-00940:
+    name: eth-00940
+    external: true
+  eth-00941:
+    name: eth-00941
+    external: true
+  eth-00948:
+    name: eth-00948
+    external: true
+  eth-00949:
+    name: eth-00949
+    external: true
+  eth-00956:
+    name: eth-00956
+    external: true
+  eth-00957:
+    name: eth-00957
+    external: true
+  eth-00964:
+    name: eth-00964
+    external: true
+  eth-00965:
+    name: eth-00965
+    external: true
+  eth-00972:
+    name: eth-00972
+    external: true
+  eth-00973:
+    name: eth-00973
+    external: true
+  eth-00980:
+    name: eth-00980
+    external: true
+  eth-00981:
+    name: eth-00981
+    external: true
+  eth-00988:
+    name: eth-00988
+    external: true
+  eth-00989:
+    name: eth-00989
+    external: true
+  eth-00996:
+    name: eth-00996
+    external: true
+  eth-00997:
+    name: eth-00997
+    external: true
+  eth-01004:
+    name: eth-01004
+    external: true
+  eth-01005:
+    name: eth-01005
+    external: true
+  eth-01012:
+    name: eth-01012
+    external: true
+  eth-01013:
+    name: eth-01013
+    external: true
+  eth-01020:
+    name: eth-01020
+    external: true
+  eth-01021:
+    name: eth-01021
+    external: true
+  eth-01028:
+    name: eth-01028
+    external: true
+  eth-01029:
+    name: eth-01029
+    external: true
+  eth-01036:
+    name: eth-01036
+    external: true
+  eth-01037:
+    name: eth-01037
+    external: true
+  eth-01044:
+    name: eth-01044
+    external: true
+  eth-01045:
+    name: eth-01045
+    external: true
+  ib-00904:
+    name: ib-00904
+    external: true
+  ib-00905:
+    name: ib-00905
+    external: true
+  ib-00906:
+    name: ib-00906
+    external: true
+  ib-00907:
+    name: ib-00907
+    external: true
+  ib-00912:
+    name: ib-00912
+    external: true
+  ib-00913:
+    name: ib-00913
+    external: true
+  ib-00914:
+    name: ib-00914
+    external: true
+  ib-00915:
+    name: ib-00915
+    external: true
+  ib-00920:
+    name: ib-00920
+    external: true
+  ib-00921:
+    name: ib-00921
+    external: true
+  ib-00922:
+    name: ib-00922
+    external: true
+  ib-00923:
+    name: ib-00923
+    external: true
+  ib-00928:
+    name: ib-00928
+    external: true
+  ib-00929:
+    name: ib-00929
+    external: true
+  ib-00930:
+    name: ib-00930
+    external: true
+  ib-00931:
+    name: ib-00931
+    external: true
+  ib-00936:
+    name: ib-00936
+    external: true
+  ib-00937:
+    name: ib-00937
+    external: true
+  ib-00938:
+    name: ib-00938
+    external: true
+  ib-00939:
+    name: ib-00939
+    external: true
+  ib-00944:
+    name: ib-00944
+    external: true
+  ib-00945:
+    name: ib-00945
+    external: true
+  ib-00946:
+    name: ib-00946
+    external: true
+  ib-00947:
+    name: ib-00947
+    external: true
+  ib-00952:
+    name: ib-00952
+    external: true
+  ib-00953:
+    name: ib-00953
+    external: true
+  ib-00954:
+    name: ib-00954
+    external: true
+  ib-00955:
+    name: ib-00955
+    external: true
+  ib-00960:
+    name: ib-00960
+    external: true
+  ib-00961:
+    name: ib-00961
+    external: true
+  ib-00962:
+    name: ib-00962
+    external: true
+  ib-00963:
+    name: ib-00963
+    external: true
+  ib-00968:
+    name: ib-00968
+    external: true
+  ib-00969:
+    name: ib-00969
+    external: true
+  ib-00970:
+    name: ib-00970
+    external: true
+  ib-00971:
+    name: ib-00971
+    external: true
+  ib-00976:
+    name: ib-00976
+    external: true
+  ib-00977:
+    name: ib-00977
+    external: true
+  ib-00978:
+    name: ib-00978
+    external: true
+  ib-00979:
+    name: ib-00979
+    external: true
+  ib-00984:
+    name: ib-00984
+    external: true
+  ib-00985:
+    name: ib-00985
+    external: true
+  ib-00986:
+    name: ib-00986
+    external: true
+  ib-00987:
+    name: ib-00987
+    external: true
+  ib-00992:
+    name: ib-00992
+    external: true
+  ib-00993:
+    name: ib-00993
+    external: true
+  ib-00994:
+    name: ib-00994
+    external: true
+  ib-00995:
+    name: ib-00995
+    external: true
+  ib-01000:
+    name: ib-01000
+    external: true
+  ib-01001:
+    name: ib-01001
+    external: true
+  ib-01002:
+    name: ib-01002
+    external: true
+  ib-01003:
+    name: ib-01003
+    external: true
+  ib-01008:
+    name: ib-01008
+    external: true
+  ib-01009:
+    name: ib-01009
+    external: true
+  ib-01010:
+    name: ib-01010
+    external: true
+  ib-01011:
+    name: ib-01011
+    external: true
+  ib-01016:
+    name: ib-01016
+    external: true
+  ib-01017:
+    name: ib-01017
+    external: true
+  ib-01018:
+    name: ib-01018
+    external: true
+  ib-01019:
+    name: ib-01019
+    external: true
+  ib-01024:
+    name: ib-01024
+    external: true
+  ib-01025:
+    name: ib-01025
+    external: true
+  ib-01026:
+    name: ib-01026
+    external: true
+  ib-01027:
+    name: ib-01027
+    external: true
+  ib-01032:
+    name: ib-01032
+    external: true
+  ib-01033:
+    name: ib-01033
+    external: true
+  ib-01034:
+    name: ib-01034
+    external: true
+  ib-01035:
+    name: ib-01035
+    external: true
+  ib-01040:
+    name: ib-01040
+    external: true
+  ib-01041:
+    name: ib-01041
+    external: true
+  ib-01042:
+    name: ib-01042
+    external: true
+  ib-01043:
+    name: ib-01043
+    external: true
+  oob-2x1g-s01-r01-t01:
+    name: oob-2x1g-s01-r01-t01
+    external: true
+  oob-2x1g-s01-r01-t02:
+    name: oob-2x1g-s01-r01-t02
+    external: true
+  oob-2x1g-s01-r01-t03:
+    name: oob-2x1g-s01-r01-t03
+    external: true
+  oob-2x1g-s01-r01-t04:
+    name: oob-2x1g-s01-r01-t04
+    external: true
+  oob-2x1g-s01-r01-t05:
+    name: oob-2x1g-s01-r01-t05
+    external: true
+  oob-2x1g-s01-r01-t06:
+    name: oob-2x1g-s01-r01-t06
+    external: true
+  oob-2x1g-s01-r01-t07:
+    name: oob-2x1g-s01-r01-t07
+    external: true
+  oob-2x1g-s01-r01-t08:
+    name: oob-2x1g-s01-r01-t08
+    external: true
+  oob-2x1g-s01-r01-t09:
+    name: oob-2x1g-s01-r01-t09
+    external: true
+  oob-2x1g-s01-r01-t10:
+    name: oob-2x1g-s01-r01-t10
+    external: true
+  oob-2x1g-s01-r01-t11:
+    name: oob-2x1g-s01-r01-t11
+    external: true
+  oob-2x1g-s01-r01-t12:
+    name: oob-2x1g-s01-r01-t12
+    external: true
+  oob-2x1g-s01-r01-t13:
+    name: oob-2x1g-s01-r01-t13
+    external: true
+  oob-2x1g-s01-r01-t14:
+    name: oob-2x1g-s01-r01-t14
+    external: true
+  oob-2x1g-s01-r01-t15:
+    name: oob-2x1g-s01-r01-t15
+    external: true
+  oob-2x1g-s01-r01-t16:
+    name: oob-2x1g-s01-r01-t16
+    external: true
+  oob-2x1g-s01-r01-t17:
+    name: oob-2x1g-s01-r01-t17
+    external: true
+  oob-2x1g-s01-r01-t18:
+    name: oob-2x1g-s01-r01-t18
+    external: true
+devices:
+  s01-r01-t01-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t02-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t03-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t04-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t05-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t06-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t07-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t08-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t09-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t10-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t11-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t12-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t13-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t14-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t15-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t16-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t17-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t18-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+vms:
+  s01-ib-r1-leaf-1:
+    image: reference.invalid/dsx/q3400-rd:reference
+    nics:
+    - network: ib-00904
+    - network: ib-00912
+    - network: ib-00920
+    - network: ib-00928
+    - network: ib-00936
+    - network: ib-00944
+    - network: ib-00952
+    - network: ib-00960
+    - network: ib-00968
+    - network: ib-00976
+    - network: ib-00984
+    - network: ib-00992
+    - network: ib-01000
+    - network: ib-01008
+    - network: ib-01016
+    - network: ib-01024
+    - network: ib-01032
+    - network: ib-01040
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ib_leaf
+      SU:
+        value: '1'
+      RAIL:
+        value: '1'
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '72'
+      PORT_GBPS:
+        value: '800'
+      ENDPOINT_073_CABLE:
+        value: ib-00904
+      ENDPOINT_074_CABLE:
+        value: ib-00912
+      ENDPOINT_075_CABLE:
+        value: ib-00920
+      ENDPOINT_076_CABLE:
+        value: ib-00928
+      ENDPOINT_077_CABLE:
+        value: ib-00936
+      ENDPOINT_078_CABLE:
+        value: ib-00944
+      ENDPOINT_079_CABLE:
+        value: ib-00952
+      ENDPOINT_080_CABLE:
+        value: ib-00960
+      ENDPOINT_081_CABLE:
+        value: ib-00968
+      ENDPOINT_082_CABLE:
+        value: ib-00976
+      ENDPOINT_083_CABLE:
+        value: ib-00984
+      ENDPOINT_084_CABLE:
+        value: ib-00992
+      ENDPOINT_085_CABLE:
+        value: ib-01000
+      ENDPOINT_086_CABLE:
+        value: ib-01008
+      ENDPOINT_087_CABLE:
+        value: ib-01016
+      ENDPOINT_088_CABLE:
+        value: ib-01024
+      ENDPOINT_089_CABLE:
+        value: ib-01032
+      ENDPOINT_090_CABLE:
+        value: ib-01040
+      LINKS_IB_800G:
+        value: '144'
+      UPLINKS:
+        value: '72'
+      UPLINK_GBPS:
+        value: '800'
+  s01-ib-r2-leaf-1:
+    image: reference.invalid/dsx/q3400-rd:reference
+    nics:
+    - network: ib-00905
+    - network: ib-00913
+    - network: ib-00921
+    - network: ib-00929
+    - network: ib-00937
+    - network: ib-00945
+    - network: ib-00953
+    - network: ib-00961
+    - network: ib-00969
+    - network: ib-00977
+    - network: ib-00985
+    - network: ib-00993
+    - network: ib-01001
+    - network: ib-01009
+    - network: ib-01017
+    - network: ib-01025
+    - network: ib-01033
+    - network: ib-01041
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ib_leaf
+      SU:
+        value: '1'
+      RAIL:
+        value: '2'
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '72'
+      PORT_GBPS:
+        value: '800'
+      ENDPOINT_073_CABLE:
+        value: ib-00905
+      ENDPOINT_074_CABLE:
+        value: ib-00913
+      ENDPOINT_075_CABLE:
+        value: ib-00921
+      ENDPOINT_076_CABLE:
+        value: ib-00929
+      ENDPOINT_077_CABLE:
+        value: ib-00937
+      ENDPOINT_078_CABLE:
+        value: ib-00945
+      ENDPOINT_079_CABLE:
+        value: ib-00953
+      ENDPOINT_080_CABLE:
+        value: ib-00961
+      ENDPOINT_081_CABLE:
+        value: ib-00969
+      ENDPOINT_082_CABLE:
+        value: ib-00977
+      ENDPOINT_083_CABLE:
+        value: ib-00985
+      ENDPOINT_084_CABLE:
+        value: ib-00993
+      ENDPOINT_085_CABLE:
+        value: ib-01001
+      ENDPOINT_086_CABLE:
+        value: ib-01009
+      ENDPOINT_087_CABLE:
+        value: ib-01017
+      ENDPOINT_088_CABLE:
+        value: ib-01025
+      ENDPOINT_089_CABLE:
+        value: ib-01033
+      ENDPOINT_090_CABLE:
+        value: ib-01041
+      LINKS_IB_800G:
+        value: '144'
+      UPLINKS:
+        value: '72'
+      UPLINK_GBPS:
+        value: '800'
+  s01-ib-r3-leaf-1:
+    image: reference.invalid/dsx/q3400-rd:reference
+    nics:
+    - network: ib-00906
+    - network: ib-00914
+    - network: ib-00922
+    - network: ib-00930
+    - network: ib-00938
+    - network: ib-00946
+    - network: ib-00954
+    - network: ib-00962
+    - network: ib-00970
+    - network: ib-00978
+    - network: ib-00986
+    - network: ib-00994
+    - network: ib-01002
+    - network: ib-01010
+    - network: ib-01018
+    - network: ib-01026
+    - network: ib-01034
+    - network: ib-01042
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ib_leaf
+      SU:
+        value: '1'
+      RAIL:
+        value: '3'
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '72'
+      PORT_GBPS:
+        value: '800'
+      ENDPOINT_073_CABLE:
+        value: ib-00906
+      ENDPOINT_074_CABLE:
+        value: ib-00914
+      ENDPOINT_075_CABLE:
+        value: ib-00922
+      ENDPOINT_076_CABLE:
+        value: ib-00930
+      ENDPOINT_077_CABLE:
+        value: ib-00938
+      ENDPOINT_078_CABLE:
+        value: ib-00946
+      ENDPOINT_079_CABLE:
+        value: ib-00954
+      ENDPOINT_080_CABLE:
+        value: ib-00962
+      ENDPOINT_081_CABLE:
+        value: ib-00970
+      ENDPOINT_082_CABLE:
+        value: ib-00978
+      ENDPOINT_083_CABLE:
+        value: ib-00986
+      ENDPOINT_084_CABLE:
+        value: ib-00994
+      ENDPOINT_085_CABLE:
+        value: ib-01002
+      ENDPOINT_086_CABLE:
+        value: ib-01010
+      ENDPOINT_087_CABLE:
+        value: ib-01018
+      ENDPOINT_088_CABLE:
+        value: ib-01026
+      ENDPOINT_089_CABLE:
+        value: ib-01034
+      ENDPOINT_090_CABLE:
+        value: ib-01042
+      LINKS_IB_800G:
+        value: '144'
+      UPLINKS:
+        value: '72'
+      UPLINK_GBPS:
+        value: '800'
+  s01-ib-r4-leaf-1:
+    image: reference.invalid/dsx/q3400-rd:reference
+    nics:
+    - network: ib-00907
+    - network: ib-00915
+    - network: ib-00923
+    - network: ib-00931
+    - network: ib-00939
+    - network: ib-00947
+    - network: ib-00955
+    - network: ib-00963
+    - network: ib-00971
+    - network: ib-00979
+    - network: ib-00987
+    - network: ib-00995
+    - network: ib-01003
+    - network: ib-01011
+    - network: ib-01019
+    - network: ib-01027
+    - network: ib-01035
+    - network: ib-01043
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ib_leaf
+      SU:
+        value: '1'
+      RAIL:
+        value: '4'
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '72'
+      PORT_GBPS:
+        value: '800'
+      ENDPOINT_073_CABLE:
+        value: ib-00907
+      ENDPOINT_074_CABLE:
+        value: ib-00915
+      ENDPOINT_075_CABLE:
+        value: ib-00923
+      ENDPOINT_076_CABLE:
+        value: ib-00931
+      ENDPOINT_077_CABLE:
+        value: ib-00939
+      ENDPOINT_078_CABLE:
+        value: ib-00947
+      ENDPOINT_079_CABLE:
+        value: ib-00955
+      ENDPOINT_080_CABLE:
+        value: ib-00963
+      ENDPOINT_081_CABLE:
+        value: ib-00971
+      ENDPOINT_082_CABLE:
+        value: ib-00979
+      ENDPOINT_083_CABLE:
+        value: ib-00987
+      ENDPOINT_084_CABLE:
+        value: ib-00995
+      ENDPOINT_085_CABLE:
+        value: ib-01003
+      ENDPOINT_086_CABLE:
+        value: ib-01011
+      ENDPOINT_087_CABLE:
+        value: ib-01019
+      ENDPOINT_088_CABLE:
+        value: ib-01027
+      ENDPOINT_089_CABLE:
+        value: ib-01035
+      ENDPOINT_090_CABLE:
+        value: ib-01043
+      LINKS_IB_800G:
+        value: '144'
+      UPLINKS:
+        value: '72'
+      UPLINK_GBPS:
+        value: '800'
+  s01-inband-leaf-1:
+    image: reference.invalid/dsx/sn5600:reference
+    nics:
+    - network: eth-00908
+    - network: eth-00916
+    - network: eth-00924
+    - network: eth-00932
+    - network: eth-00940
+    - network: eth-00948
+    - network: eth-00956
+    - network: eth-00964
+    - network: eth-00972
+    - network: eth-00980
+    - network: eth-00988
+    - network: eth-00996
+    - network: eth-01004
+    - network: eth-01012
+    - network: eth-01020
+    - network: eth-01028
+    - network: eth-01036
+    - network: eth-01044
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ethernet_compute_leaf
+      SU:
+        value: '1'
+      ROLE_SEGMENT:
+        value: inband
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '24'
+      PORT_GBPS:
+        value: '400'
+      ENDPOINT_025_CABLE:
+        value: eth-00908
+      ENDPOINT_026_CABLE:
+        value: eth-00916
+      ENDPOINT_027_CABLE:
+        value: eth-00924
+      ENDPOINT_028_CABLE:
+        value: eth-00932
+      ENDPOINT_029_CABLE:
+        value: eth-00940
+      ENDPOINT_030_CABLE:
+        value: eth-00948
+      ENDPOINT_031_CABLE:
+        value: eth-00956
+      ENDPOINT_032_CABLE:
+        value: eth-00964
+      ENDPOINT_033_CABLE:
+        value: eth-00972
+      ENDPOINT_034_CABLE:
+        value: eth-00980
+      ENDPOINT_035_CABLE:
+        value: eth-00988
+      ENDPOINT_036_CABLE:
+        value: eth-00996
+      ENDPOINT_037_CABLE:
+        value: eth-01004
+      ENDPOINT_038_CABLE:
+        value: eth-01012
+      ENDPOINT_039_CABLE:
+        value: eth-01020
+      ENDPOINT_040_CABLE:
+        value: eth-01028
+      ENDPOINT_041_CABLE:
+        value: eth-01036
+      ENDPOINT_042_CABLE:
+        value: eth-01044
+      LINKS_ETH_400G:
+        value: '96'
+      UPLINKS:
+        value: '24'
+      UPLINK_GBPS:
+        value: '400'
+  s01-r01-oob1:
+    image: reference.invalid/dsx/sn2201:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t01
+    - network: oob-2x1g-s01-r01-t02
+    - network: oob-2x1g-s01-r01-t03
+    - network: oob-2x1g-s01-r01-t04
+    - network: oob-2x1g-s01-r01-t05
+    - network: oob-2x1g-s01-r01-t06
+    - network: oob-2x1g-s01-r01-t07
+    - network: oob-2x1g-s01-r01-t08
+    - network: oob-2x1g-s01-r01-t09
+    - network: oob-2x1g-s01-r01-t10
+    - network: oob-2x1g-s01-r01-t11
+    - network: oob-2x1g-s01-r01-t12
+    - network: oob-2x1g-s01-r01-t13
+    - network: oob-2x1g-s01-r01-t14
+    - network: oob-2x1g-s01-r01-t15
+    - network: oob-2x1g-s01-r01-t16
+    - network: oob-2x1g-s01-r01-t17
+    - network: oob-2x1g-s01-r01-t18
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: rack_oob
+      RACK:
+        value: s01-r01
+      RU:
+        value: '44'
+      RU_SOURCE:
+        value: rack_positions
+      ACCESS_PORTS:
+        value: '48'
+      ACCESS_GBPS:
+        value: '1'
+      ACCESS_003_CABLE:
+        value: oob-00910
+      ACCESS_004_CABLE:
+        value: oob-00911
+      ACCESS_005_CABLE:
+        value: oob-00918
+      ACCESS_006_CABLE:
+        value: oob-00919
+      ACCESS_007_CABLE:
+        value: oob-00926
+      ACCESS_008_CABLE:
+        value: oob-00927
+      ACCESS_009_CABLE:
+        value: oob-00934
+      ACCESS_010_CABLE:
+        value: oob-00935
+      ACCESS_011_CABLE:
+        value: oob-00942
+      ACCESS_012_CABLE:
+        value: oob-00943
+      ACCESS_013_CABLE:
+        value: oob-00950
+      ACCESS_014_CABLE:
+        value: oob-00951
+      ACCESS_015_CABLE:
+        value: oob-00958
+      ACCESS_016_CABLE:
+        value: oob-00959
+      ACCESS_017_CABLE:
+        value: oob-00966
+      ACCESS_018_CABLE:
+        value: oob-00967
+      ACCESS_019_CABLE:
+        value: oob-00974
+      ACCESS_020_CABLE:
+        value: oob-00975
+      ACCESS_021_CABLE:
+        value: oob-00982
+      ACCESS_022_CABLE:
+        value: oob-00983
+      ACCESS_023_CABLE:
+        value: oob-00990
+      ACCESS_024_CABLE:
+        value: oob-00991
+      ACCESS_025_CABLE:
+        value: oob-00998
+      ACCESS_026_CABLE:
+        value: oob-00999
+      ACCESS_027_CABLE:
+        value: oob-01006
+      ACCESS_028_CABLE:
+        value: oob-01007
+      ACCESS_029_CABLE:
+        value: oob-01014
+      ACCESS_030_CABLE:
+        value: oob-01015
+      ACCESS_031_CABLE:
+        value: oob-01022
+      ACCESS_032_CABLE:
+        value: oob-01023
+      ACCESS_033_CABLE:
+        value: oob-01030
+      ACCESS_034_CABLE:
+        value: oob-01031
+      ACCESS_035_CABLE:
+        value: oob-01038
+      ACCESS_036_CABLE:
+        value: oob-01039
+      ACCESS_037_CABLE:
+        value: oob-01046
+      ACCESS_038_CABLE:
+        value: oob-01047
+      LINKS_OOB_100G:
+        value: '2'
+      LINKS_OOB_1G:
+        value: '36'
+      UPLINKS:
+        value: '2'
+      UPLINK_GBPS:
+        value: '100'
+  s01-r01-oob2:
+    image: reference.invalid/dsx/sn2201:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: rack_oob
+      RACK:
+        value: s01-r01
+      RU:
+        value: '45'
+      RU_SOURCE:
+        value: rack_positions
+      ACCESS_PORTS:
+        value: '48'
+      ACCESS_GBPS:
+        value: '1'
+      LINKS_OOB_100G:
+        value: '2'
+      LINKS_OOB_1G:
+        value: '35'
+      UPLINKS:
+        value: '2'
+      UPLINK_GBPS:
+        value: '100'
+  s01-r01-t01-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '1'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t01-bf3
+        port: p0-m1
+        network: eth-00908
+      p1-s1:
+        source: s01-r01-t01-bf3
+        port: p1-s1
+        network: eth-00909
+  s01-r01-t01-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t01
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00911
+    power_target: s01-r01-t01-bf3
+  s01-r01-t01-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00904
+    - network: ib-00905
+    - network: ib-00906
+    - network: ib-00907
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '1'
+      RU:
+        value: '11'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00904
+      HCA2_CABLE:
+        value: ib-00905
+      HCA3_CABLE:
+        value: ib-00906
+      HCA4_CABLE:
+        value: ib-00907
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t01-bf3
+        port: host
+  s01-r01-t01-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t01
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00910
+    power_target: s01-r01-t01-host
+  s01-r01-t02-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '2'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t02-bf3
+        port: p0-m1
+        network: eth-00916
+      p1-s1:
+        source: s01-r01-t02-bf3
+        port: p1-s1
+        network: eth-00917
+  s01-r01-t02-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t02
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00919
+    power_target: s01-r01-t02-bf3
+  s01-r01-t02-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00912
+    - network: ib-00913
+    - network: ib-00914
+    - network: ib-00915
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '2'
+      RU:
+        value: '12'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00912
+      HCA2_CABLE:
+        value: ib-00913
+      HCA3_CABLE:
+        value: ib-00914
+      HCA4_CABLE:
+        value: ib-00915
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t02-bf3
+        port: host
+  s01-r01-t02-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t02
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00918
+    power_target: s01-r01-t02-host
+  s01-r01-t03-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '3'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t03-bf3
+        port: p0-m1
+        network: eth-00924
+      p1-s1:
+        source: s01-r01-t03-bf3
+        port: p1-s1
+        network: eth-00925
+  s01-r01-t03-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t03
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00927
+    power_target: s01-r01-t03-bf3
+  s01-r01-t03-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00920
+    - network: ib-00921
+    - network: ib-00922
+    - network: ib-00923
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '3'
+      RU:
+        value: '13'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00920
+      HCA2_CABLE:
+        value: ib-00921
+      HCA3_CABLE:
+        value: ib-00922
+      HCA4_CABLE:
+        value: ib-00923
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t03-bf3
+        port: host
+  s01-r01-t03-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t03
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00926
+    power_target: s01-r01-t03-host
+  s01-r01-t04-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '4'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t04-bf3
+        port: p0-m1
+        network: eth-00932
+      p1-s1:
+        source: s01-r01-t04-bf3
+        port: p1-s1
+        network: eth-00933
+  s01-r01-t04-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t04
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00935
+    power_target: s01-r01-t04-bf3
+  s01-r01-t04-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00928
+    - network: ib-00929
+    - network: ib-00930
+    - network: ib-00931
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '4'
+      RU:
+        value: '14'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00928
+      HCA2_CABLE:
+        value: ib-00929
+      HCA3_CABLE:
+        value: ib-00930
+      HCA4_CABLE:
+        value: ib-00931
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t04-bf3
+        port: host
+  s01-r01-t04-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t04
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00934
+    power_target: s01-r01-t04-host
+  s01-r01-t05-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '5'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t05-bf3
+        port: p0-m1
+        network: eth-00940
+      p1-s1:
+        source: s01-r01-t05-bf3
+        port: p1-s1
+        network: eth-00941
+  s01-r01-t05-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t05
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00943
+    power_target: s01-r01-t05-bf3
+  s01-r01-t05-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00936
+    - network: ib-00937
+    - network: ib-00938
+    - network: ib-00939
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '5'
+      RU:
+        value: '15'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00936
+      HCA2_CABLE:
+        value: ib-00937
+      HCA3_CABLE:
+        value: ib-00938
+      HCA4_CABLE:
+        value: ib-00939
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t05-bf3
+        port: host
+  s01-r01-t05-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t05
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00942
+    power_target: s01-r01-t05-host
+  s01-r01-t06-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '6'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t06-bf3
+        port: p0-m1
+        network: eth-00948
+      p1-s1:
+        source: s01-r01-t06-bf3
+        port: p1-s1
+        network: eth-00949
+  s01-r01-t06-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t06
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00951
+    power_target: s01-r01-t06-bf3
+  s01-r01-t06-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00944
+    - network: ib-00945
+    - network: ib-00946
+    - network: ib-00947
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '6'
+      RU:
+        value: '16'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00944
+      HCA2_CABLE:
+        value: ib-00945
+      HCA3_CABLE:
+        value: ib-00946
+      HCA4_CABLE:
+        value: ib-00947
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t06-bf3
+        port: host
+  s01-r01-t06-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t06
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00950
+    power_target: s01-r01-t06-host
+  s01-r01-t07-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '7'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t07-bf3
+        port: p0-m1
+        network: eth-00956
+      p1-s1:
+        source: s01-r01-t07-bf3
+        port: p1-s1
+        network: eth-00957
+  s01-r01-t07-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t07
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00959
+    power_target: s01-r01-t07-bf3
+  s01-r01-t07-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00952
+    - network: ib-00953
+    - network: ib-00954
+    - network: ib-00955
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '7'
+      RU:
+        value: '17'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00952
+      HCA2_CABLE:
+        value: ib-00953
+      HCA3_CABLE:
+        value: ib-00954
+      HCA4_CABLE:
+        value: ib-00955
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t07-bf3
+        port: host
+  s01-r01-t07-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t07
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00958
+    power_target: s01-r01-t07-host
+  s01-r01-t08-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '8'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t08-bf3
+        port: p0-m1
+        network: eth-00964
+      p1-s1:
+        source: s01-r01-t08-bf3
+        port: p1-s1
+        network: eth-00965
+  s01-r01-t08-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t08
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00967
+    power_target: s01-r01-t08-bf3
+  s01-r01-t08-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00960
+    - network: ib-00961
+    - network: ib-00962
+    - network: ib-00963
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '8'
+      RU:
+        value: '18'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00960
+      HCA2_CABLE:
+        value: ib-00961
+      HCA3_CABLE:
+        value: ib-00962
+      HCA4_CABLE:
+        value: ib-00963
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t08-bf3
+        port: host
+  s01-r01-t08-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t08
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00966
+    power_target: s01-r01-t08-host
+  s01-r01-t09-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '9'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t09-bf3
+        port: p0-m1
+        network: eth-00972
+      p1-s1:
+        source: s01-r01-t09-bf3
+        port: p1-s1
+        network: eth-00973
+  s01-r01-t09-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t09
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00975
+    power_target: s01-r01-t09-bf3
+  s01-r01-t09-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00968
+    - network: ib-00969
+    - network: ib-00970
+    - network: ib-00971
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '9'
+      RU:
+        value: '28'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00968
+      HCA2_CABLE:
+        value: ib-00969
+      HCA3_CABLE:
+        value: ib-00970
+      HCA4_CABLE:
+        value: ib-00971
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t09-bf3
+        port: host
+  s01-r01-t09-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t09
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00974
+    power_target: s01-r01-t09-host
+  s01-r01-t10-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '10'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t10-bf3
+        port: p0-m1
+        network: eth-00980
+      p1-s1:
+        source: s01-r01-t10-bf3
+        port: p1-s1
+        network: eth-00981
+  s01-r01-t10-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t10
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00983
+    power_target: s01-r01-t10-bf3
+  s01-r01-t10-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00976
+    - network: ib-00977
+    - network: ib-00978
+    - network: ib-00979
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '10'
+      RU:
+        value: '29'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00976
+      HCA2_CABLE:
+        value: ib-00977
+      HCA3_CABLE:
+        value: ib-00978
+      HCA4_CABLE:
+        value: ib-00979
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t10-bf3
+        port: host
+  s01-r01-t10-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t10
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00982
+    power_target: s01-r01-t10-host
+  s01-r01-t11-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '11'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t11-bf3
+        port: p0-m1
+        network: eth-00988
+      p1-s1:
+        source: s01-r01-t11-bf3
+        port: p1-s1
+        network: eth-00989
+  s01-r01-t11-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t11
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00991
+    power_target: s01-r01-t11-bf3
+  s01-r01-t11-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00984
+    - network: ib-00985
+    - network: ib-00986
+    - network: ib-00987
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '11'
+      RU:
+        value: '30'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00984
+      HCA2_CABLE:
+        value: ib-00985
+      HCA3_CABLE:
+        value: ib-00986
+      HCA4_CABLE:
+        value: ib-00987
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t11-bf3
+        port: host
+  s01-r01-t11-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t11
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00990
+    power_target: s01-r01-t11-host
+  s01-r01-t12-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '12'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t12-bf3
+        port: p0-m1
+        network: eth-00996
+      p1-s1:
+        source: s01-r01-t12-bf3
+        port: p1-s1
+        network: eth-00997
+  s01-r01-t12-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t12
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00999
+    power_target: s01-r01-t12-bf3
+  s01-r01-t12-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-00992
+    - network: ib-00993
+    - network: ib-00994
+    - network: ib-00995
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '12'
+      RU:
+        value: '31'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-00992
+      HCA2_CABLE:
+        value: ib-00993
+      HCA3_CABLE:
+        value: ib-00994
+      HCA4_CABLE:
+        value: ib-00995
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t12-bf3
+        port: host
+  s01-r01-t12-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t12
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-00998
+    power_target: s01-r01-t12-host
+  s01-r01-t13-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '13'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t13-bf3
+        port: p0-m1
+        network: eth-01004
+      p1-s1:
+        source: s01-r01-t13-bf3
+        port: p1-s1
+        network: eth-01005
+  s01-r01-t13-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t13
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01007
+    power_target: s01-r01-t13-bf3
+  s01-r01-t13-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01000
+    - network: ib-01001
+    - network: ib-01002
+    - network: ib-01003
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '13'
+      RU:
+        value: '32'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01000
+      HCA2_CABLE:
+        value: ib-01001
+      HCA3_CABLE:
+        value: ib-01002
+      HCA4_CABLE:
+        value: ib-01003
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t13-bf3
+        port: host
+  s01-r01-t13-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t13
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01006
+    power_target: s01-r01-t13-host
+  s01-r01-t14-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '14'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t14-bf3
+        port: p0-m1
+        network: eth-01012
+      p1-s1:
+        source: s01-r01-t14-bf3
+        port: p1-s1
+        network: eth-01013
+  s01-r01-t14-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t14
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01015
+    power_target: s01-r01-t14-bf3
+  s01-r01-t14-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01008
+    - network: ib-01009
+    - network: ib-01010
+    - network: ib-01011
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '14'
+      RU:
+        value: '33'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01008
+      HCA2_CABLE:
+        value: ib-01009
+      HCA3_CABLE:
+        value: ib-01010
+      HCA4_CABLE:
+        value: ib-01011
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t14-bf3
+        port: host
+  s01-r01-t14-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t14
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01014
+    power_target: s01-r01-t14-host
+  s01-r01-t15-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '15'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t15-bf3
+        port: p0-m1
+        network: eth-01020
+      p1-s1:
+        source: s01-r01-t15-bf3
+        port: p1-s1
+        network: eth-01021
+  s01-r01-t15-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t15
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01023
+    power_target: s01-r01-t15-bf3
+  s01-r01-t15-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01016
+    - network: ib-01017
+    - network: ib-01018
+    - network: ib-01019
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '15'
+      RU:
+        value: '34'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01016
+      HCA2_CABLE:
+        value: ib-01017
+      HCA3_CABLE:
+        value: ib-01018
+      HCA4_CABLE:
+        value: ib-01019
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t15-bf3
+        port: host
+  s01-r01-t15-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t15
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01022
+    power_target: s01-r01-t15-host
+  s01-r01-t16-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '16'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t16-bf3
+        port: p0-m1
+        network: eth-01028
+      p1-s1:
+        source: s01-r01-t16-bf3
+        port: p1-s1
+        network: eth-01029
+  s01-r01-t16-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t16
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01031
+    power_target: s01-r01-t16-bf3
+  s01-r01-t16-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01024
+    - network: ib-01025
+    - network: ib-01026
+    - network: ib-01027
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '16'
+      RU:
+        value: '35'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01024
+      HCA2_CABLE:
+        value: ib-01025
+      HCA3_CABLE:
+        value: ib-01026
+      HCA4_CABLE:
+        value: ib-01027
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t16-bf3
+        port: host
+  s01-r01-t16-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t16
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01030
+    power_target: s01-r01-t16-host
+  s01-r01-t17-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '17'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t17-bf3
+        port: p0-m1
+        network: eth-01036
+      p1-s1:
+        source: s01-r01-t17-bf3
+        port: p1-s1
+        network: eth-01037
+  s01-r01-t17-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t17
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01039
+    power_target: s01-r01-t17-bf3
+  s01-r01-t17-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01032
+    - network: ib-01033
+    - network: ib-01034
+    - network: ib-01035
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '17'
+      RU:
+        value: '36'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01032
+      HCA2_CABLE:
+        value: ib-01033
+      HCA3_CABLE:
+        value: ib-01034
+      HCA4_CABLE:
+        value: ib-01035
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t17-bf3
+        port: host
+  s01-r01-t17-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t17
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01038
+    power_target: s01-r01-t17-host
+  s01-r01-t18-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '18'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t18-bf3
+        port: p0-m1
+        network: eth-01044
+      p1-s1:
+        source: s01-r01-t18-bf3
+        port: p1-s1
+        network: eth-01045
+  s01-r01-t18-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t18
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01047
+    power_target: s01-r01-t18-bf3
+  s01-r01-t18-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics:
+    - network: ib-01040
+    - network: ib-01041
+    - network: ib-01042
+    - network: ib-01043
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '18'
+      RU:
+        value: '37'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+      HCA1_CABLE:
+        value: ib-01040
+      HCA2_CABLE:
+        value: ib-01041
+      HCA3_CABLE:
+        value: ib-01042
+      HCA4_CABLE:
+        value: ib-01043
+      CONNECTX8_COUNT:
+        value: '4'
+      CONNECTX8_PORT_GBPS:
+        value: '800'
+      BLUEFIELD3_COUNT:
+        value: '1'
+      NVLINK_DOMAIN:
+        value: s01-r01
+      NVLINK_DOMAIN_GPUS:
+        value: '72'
+      NVLINK_SWITCH_TRAYS:
+        value: '9'
+      NVLINK_SWITCH_CHIPS:
+        value: '18'
+    arch: aarch64
+    devices:
+      bf3:
+        source: s01-r01-t18-bf3
+        port: host
+  s01-r01-t18-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics:
+    - network: oob-2x1g-s01-r01-t18
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+      RJ45_CABLE:
+        value: oob-01046
+    power_target: s01-r01-t18-host
+  s01-storage-leaf-1:
+    image: reference.invalid/dsx/sn5600:reference
+    nics:
+    - network: eth-00909
+    - network: eth-00917
+    - network: eth-00925
+    - network: eth-00933
+    - network: eth-00941
+    - network: eth-00949
+    - network: eth-00957
+    - network: eth-00965
+    - network: eth-00973
+    - network: eth-00981
+    - network: eth-00989
+    - network: eth-00997
+    - network: eth-01005
+    - network: eth-01013
+    - network: eth-01021
+    - network: eth-01029
+    - network: eth-01037
+    - network: eth-01045
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: ethernet_compute_leaf
+      SU:
+        value: '1'
+      ROLE_SEGMENT:
+        value: storage
+      ENDPOINT_PORTS:
+        value: '72'
+      UPLINK_PORTS:
+        value: '24'
+      PORT_GBPS:
+        value: '400'
+      ENDPOINT_025_CABLE:
+        value: eth-00909
+      ENDPOINT_026_CABLE:
+        value: eth-00917
+      ENDPOINT_027_CABLE:
+        value: eth-00925
+      ENDPOINT_028_CABLE:
+        value: eth-00933
+      ENDPOINT_029_CABLE:
+        value: eth-00941
+      ENDPOINT_030_CABLE:
+        value: eth-00949
+      ENDPOINT_031_CABLE:
+        value: eth-00957
+      ENDPOINT_032_CABLE:
+        value: eth-00965
+      ENDPOINT_033_CABLE:
+        value: eth-00973
+      ENDPOINT_034_CABLE:
+        value: eth-00981
+      ENDPOINT_035_CABLE:
+        value: eth-00989
+      ENDPOINT_036_CABLE:
+        value: eth-00997
+      ENDPOINT_037_CABLE:
+        value: eth-01005
+      ENDPOINT_038_CABLE:
+        value: eth-01013
+      ENDPOINT_039_CABLE:
+        value: eth-01021
+      ENDPOINT_040_CABLE:
+        value: eth-01029
+      ENDPOINT_041_CABLE:
+        value: eth-01037
+      ENDPOINT_042_CABLE:
+        value: eth-01045
+      LINKS_ETH_400G:
+        value: '96'
+      UPLINKS:
+        value: '24'
+      UPLINK_GBPS:
+        value: '400'

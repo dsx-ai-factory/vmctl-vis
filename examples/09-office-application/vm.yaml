@@ -1,0 +1,152 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+version: '0.6'
+name: tutorial-09
+networks:
+  tutorial-09-backend: {}
+  tutorial-09-office: {}
+volumes:
+  data:
+    size: 1GiB
+vms:
+  tutorial-09-app:
+    image:
+      tag: tutorial-09/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-09-office
+      ip: 10.109.0.30/24
+      mac: 02:00:09:00:02:01
+    - network: tutorial-09-backend
+      ip: 10.109.1.1/24
+      mac: 02:00:09:00:02:02
+    env:
+      ADDRESS1:
+        value: 10.109.0.30/24
+      ADDRESS2:
+        value: 10.109.1.1/24
+      MAC1:
+        value: 02:00:09:00:02:01
+      MAC2:
+        value: 02:00:09:00:02:02
+      ROLE:
+        value: app
+    wait_ready: true
+    ready_timeout: 3m
+    probes:
+      health:
+        provider: ssh
+        timeout: 5s
+        command:
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - '3'
+        - http://127.0.0.1:8080/healthz
+    depends_on:
+    - tutorial-09-database
+  tutorial-09-client:
+    image:
+      tag: tutorial-09/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-09-office
+      ip: 10.109.0.10/24
+      mac: 02:00:09:00:04:01
+    env:
+      ADDRESS1:
+        value: 10.109.0.10/24
+      GATEWAY:
+        value: 10.109.0.30
+      MAC1:
+        value: 02:00:09:00:04:01
+      ROLE:
+        value: client
+    wait_ready: true
+    ready_timeout: 3m
+    depends_on:
+    - tutorial-09-frontend
+  tutorial-09-database:
+    image:
+      tag: tutorial-09/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-09-backend
+      ip: 10.109.1.10/24
+      mac: 02:00:09:00:01:01
+    volumes:
+    - source: data
+    env:
+      ADDRESS1:
+        value: 10.109.1.10/24
+      GATEWAY:
+        value: 10.109.1.1
+      MAC1:
+        value: 02:00:09:00:01:01
+      ROLE:
+        value: database
+    wait_ready: true
+    ready_timeout: 3m
+    probes:
+      health:
+        provider: ssh
+        timeout: 5s
+        command:
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - '3'
+        - http://127.0.0.1:8080/healthz
+  tutorial-09-frontend:
+    image:
+      tag: tutorial-09/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-09-office
+      ip: 10.109.0.20/24
+      mac: 02:00:09:00:03:01
+    env:
+      ADDRESS1:
+        value: 10.109.0.20/24
+      MAC1:
+        value: 02:00:09:00:03:01
+      ROLE:
+        value: frontend
+    wait_ready: true
+    ready_timeout: 3m
+    probes:
+      health:
+        provider: ssh
+        timeout: 5s
+        command:
+        - curl
+        - --fail
+        - --silent
+        - --max-time
+        - '3'
+        - http://127.0.0.1:8080/healthz
+    depends_on:
+    - tutorial-09-app

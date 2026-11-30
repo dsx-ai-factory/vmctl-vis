@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+trunk-version = ">=0.22.1"
+
+[build]
+target = "web/index.html"
+dist = "dist"
+public_url = "./"
+locked = true
+
+[[hooks]]
+stage = "post_build"
+command = "python3"
+command_arguments = ["scripts/web_csp.py"]
+
+[watch]
+watch = ["crates", "web", "Cargo.toml", "Cargo.lock"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 8080

@@ -1,0 +1,39 @@
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: MIT
+
+vmctl-vis
+Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES
+
+First-party source files bearing an MIT SPDX identifier, and files covered by
+MIT annotations in REUSE.toml, are provided under the MIT license in LICENSE.
+An existing file-specific license takes precedence over the project default.
+The Cargo workspace license describes the application crates; it does not
+relicense dependencies, inherited examples, or third-party material.
+
+Inherited Apache-2.0 files
+-------------------------
+These files retain their original NVIDIA copyright and Apache-2.0 identifiers:
+
+  examples/_shared/base/authorize-key.sh
+  examples/_shared/ubuntu/Image.pkr.hcl
+  examples/_shared/ubuntu/first-boot.sh
+  examples/_shared/ubuntu/provision.sh
+  tests/fixtures/controllers.yaml
+  tests/fixtures/large-topology.yaml
+
+The Apache-2.0 license text is included at LICENSES/Apache-2.0.txt. The project
+MIT license does not replace these file-specific terms.
+
+Reference material and dependencies
+----------------------------------
+The DSX/GB300 model's public reference URLs and modeling assumptions are listed
+in examples/reference/dsx-gb300/README.md and inventory.json. The model's MIT
+declaration applies to the repository's implementation and generated model,
+not to the linked documents, product names, trademarks, or external services.
+Its local-model provenance remains part of the source release review.
+
+Cargo dependencies, embedded fonts and other dependency-owned assets remain
+under their respective licenses. Cargo.lock identifies dependency versions;
+generated dependency evidence and third-party license notices must accompany
+the OSRB review. Build tools and software downloaded while running examples
+are separate components, even when they are not included in a source archive.

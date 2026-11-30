@@ -1,0 +1,298 @@
+# DSX / DGX SuperPOD GB300 NVL72 reference model: 2 SUs, 16 racks.
+# Visualization only. All reference.invalid images are non-executable placeholders.
+# Published hardware quantities; generated balanced logical cable assignments.
+# Port IDs below are model IDs, NOT vendor faceplate/cage/physical port numbers.
+# Factory P2P, site BOM, addressing and storage/control placement are unresolved.
+# IB and NVLink use graph projections; vmctl does not emulate these fabrics.
+# See README.md and inventory.json for provenance, scope and unresolved details.
+# Source: https://docs.nvidia.com/pdf/dgx-spod-gb300-ra.pdf
+# Subset: SU1 / Rack1 / Tray1. Cable peers are in vm.yaml.
+version: '0.6'
+name: dsx-gb300-tray-detail
+networks:
+  ib-00904:
+    name: ib-00904
+    external: true
+  ib-00905:
+    name: ib-00905
+    external: true
+  ib-00906:
+    name: ib-00906
+    external: true
+  ib-00907:
+    name: ib-00907
+    external: true
+  eth-00908:
+    name: eth-00908
+    external: true
+  eth-00909:
+    name: eth-00909
+    external: true
+  oob-00910:
+    name: oob-00910
+    external: true
+  oob-00911:
+    name: oob-00911
+    external: true
+devices:
+  s01-r01-nvs01:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs02:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs03:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs04:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs05:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs06:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs07:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs08:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-nvs09:
+    image: reference.invalid/dsx/nvlink5-switch-tray:reference
+    parameters:
+      chips: '2'
+      gpu_ports_per_chip: '72'
+  s01-r01-t01-cpu1:
+    image: reference.invalid/dsx/grace-cpu:reference
+    parameters:
+      superchip: '1'
+  s01-r01-t01-cpu2:
+    image: reference.invalid/dsx/grace-cpu:reference
+    parameters:
+      superchip: '2'
+  s01-r01-t01-gpu1:
+    image: reference.invalid/dsx/b300-gpu:reference
+    parameters:
+      nvlink_links: '18'
+      nvlink_bandwidth_TB_per_second: '1.8'
+  s01-r01-t01-gpu2:
+    image: reference.invalid/dsx/b300-gpu:reference
+    parameters:
+      nvlink_links: '18'
+      nvlink_bandwidth_TB_per_second: '1.8'
+  s01-r01-t01-gpu3:
+    image: reference.invalid/dsx/b300-gpu:reference
+    parameters:
+      nvlink_links: '18'
+      nvlink_bandwidth_TB_per_second: '1.8'
+  s01-r01-t01-gpu4:
+    image: reference.invalid/dsx/b300-gpu:reference
+    parameters:
+      nvlink_links: '18'
+      nvlink_bandwidth_TB_per_second: '1.8'
+  s01-r01-t01-cx8-1:
+    image: reference.invalid/dsx/connectx8:reference
+    parameters:
+      interface: ibp3s0
+      rail: '1'
+      port_gbps: '800'
+  s01-r01-t01-cx8-2:
+    image: reference.invalid/dsx/connectx8:reference
+    parameters:
+      interface: ibP2p3s0
+      rail: '2'
+      port_gbps: '800'
+  s01-r01-t01-cx8-3:
+    image: reference.invalid/dsx/connectx8:reference
+    parameters:
+      interface: ibP16p3s0
+      rail: '3'
+      port_gbps: '800'
+  s01-r01-t01-cx8-4:
+    image: reference.invalid/dsx/connectx8:reference
+    parameters:
+      interface: ibP18p3s0
+      rail: '4'
+      port_gbps: '800'
+  s01-r01-t01-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    parameters:
+      ports: '2'
+      port_gbps: '400'
+      m1: enP22p3s0f0np0
+      s1: enP22p3s0f1np1
+  s01-r01-t01-host-bmc-ports:
+    image: reference.invalid/dsx/management-ports:reference
+    parameters: {}
+  s01-r01-t01-bf3-bmc-ports:
+    image: reference.invalid/dsx/management-ports:reference
+    parameters: {}
+vms:
+  s01-r01-t01-host:
+    image: reference.invalid/dsx/gb300-compute-tray:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '1'
+      RU:
+        value: '11'
+      GPU_COUNT:
+        value: '4'
+      GRACE_CPU_COUNT:
+        value: '2'
+      LOM:
+        value: Unconnected
+      BOOT_NVME_COUNT:
+        value: '1'
+      BOOT_NVME_TB:
+        value: '1.92'
+      CACHE_NVME_COUNT:
+        value: '4'
+      CACHE_NVME_EACH_TB:
+        value: '3.84'
+      CACHE_RAID:
+        value: RAID0
+    arch: aarch64
+    devices:
+      cpu1:
+        source: s01-r01-t01-cpu1
+        port: host
+      cpu2:
+        source: s01-r01-t01-cpu2
+        port: host
+      gpu1:
+        source: s01-r01-t01-gpu1
+        port: host
+      gpu2:
+        source: s01-r01-t01-gpu2
+        port: host
+      gpu3:
+        source: s01-r01-t01-gpu3
+        port: host
+      gpu4:
+        source: s01-r01-t01-gpu4
+        port: host
+      nvl01-8links:
+        source: s01-r01-nvs01
+        port: tray01
+      nvl02-8links:
+        source: s01-r01-nvs02
+        port: tray01
+      nvl03-8links:
+        source: s01-r01-nvs03
+        port: tray01
+      nvl04-8links:
+        source: s01-r01-nvs04
+        port: tray01
+      nvl05-8links:
+        source: s01-r01-nvs05
+        port: tray01
+      nvl06-8links:
+        source: s01-r01-nvs06
+        port: tray01
+      nvl07-8links:
+        source: s01-r01-nvs07
+        port: tray01
+      nvl08-8links:
+        source: s01-r01-nvs08
+        port: tray01
+      nvl09-8links:
+        source: s01-r01-nvs09
+        port: tray01
+      hca1:
+        source: s01-r01-t01-cx8-1
+        port: hca1
+        network: ib-00904
+      hca2:
+        source: s01-r01-t01-cx8-2
+        port: hca2
+        network: ib-00905
+      hca3:
+        source: s01-r01-t01-cx8-3
+        port: hca3
+        network: ib-00906
+      hca4:
+        source: s01-r01-t01-cx8-4
+        port: hca4
+        network: ib-00907
+      bf3:
+        source: s01-r01-t01-bf3
+        port: host
+  s01-r01-t01-bf3:
+    image: reference.invalid/dsx/bluefield3:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      RACK:
+        value: s01-r01
+      TRAY:
+        value: '1'
+      M1:
+        value: In-band 400G
+      S1:
+        value: Storage 400G
+    arch: aarch64
+    devices:
+      p0-m1:
+        source: s01-r01-t01-bf3
+        port: p0-m1
+        network: eth-00908
+      p1-s1:
+        source: s01-r01-t01-bf3
+        port: p1-s1
+        network: eth-00909
+  s01-r01-t01-host-bmc:
+    image: reference.invalid/dsx/host-bmc:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: host_bmc
+      RACK:
+        value: s01-r01
+    power_target: s01-r01-t01-host
+    devices:
+      rj45:
+        source: s01-r01-t01-host-bmc-ports
+        port: rj45
+        network: oob-00910
+  s01-r01-t01-bf3-bmc:
+    image: reference.invalid/dsx/bf3-bmc:reference
+    nics: []
+    allow_egress: false
+    wait_ready: false
+    env:
+      ROLE:
+        value: bf3_bmc
+      RACK:
+        value: s01-r01
+    power_target: s01-r01-t01-bf3
+    devices:
+      rj45:
+        source: s01-r01-t01-bf3-bmc-ports
+        port: rj45
+        network: oob-00911

@@ -1,0 +1,254 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build and smoke-test both Linux release ZIPs (does not publish)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  lint:
+    name: Formatting and workflow lint
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.99.1'
+          components: rustfmt
+      - run: cargo fmt --all --check
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -color
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python -m unittest discover -s scripts -p 'test_*.py'
+      - run: python -m unittest discover -s examples/reference/dsx-gb300 -p 'test_*.py'
+      - run: python -m compileall -q scripts examples
+      - name: Check example shell syntax
+        run: find examples -name '*.sh' -print0 | xargs -0 -n1 bash -n
+
+  web:
+    name: Browser build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.99.1'
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - name: Keep only the pinned Rust toolchain
+        shell: bash
+        run: |
+          # rust-cache hashes every installed compiler, including unused ones.
+          ci_toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          rustup default "$ci_toolchain"
+          while read -r installed _; do
+            if [[ "$installed" != "$ci_toolchain" ]]; then
+              rustup toolchain uninstall "$installed"
+            fi
+          done < <(rustup toolchain list --quiet)
+      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: web
+          cache-on-failure: true
+          cache-directories: ~/.cache/trunk
+      - run: cargo clippy --locked -p vmctl-vis-web --target wasm32-unknown-unknown --all-features -- -D warnings
+      - name: Install prebuilt Trunk
+        run: |
+          curl --fail --location --retry 3 https://github.com/trunk-rs/trunk/releases/download/v0.22.1/trunk-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/trunk.tar.gz"
+          echo "2ab8d548fd5ed9cda50906f61fd8654204e7893bd52ebbfd90533862b7d71ee1  $RUNNER_TEMP/trunk.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/trunk-bin"
+          tar -xzf "$RUNNER_TEMP/trunk.tar.gz" -C "$RUNNER_TEMP/trunk-bin" trunk
+          echo "$RUNNER_TEMP/trunk-bin" >> "$GITHUB_PATH"
+      - run: trunk build --release
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install playwright==1.64.1
+      - name: Install Chromium and system dependencies
+        run: |
+          # Extra feeds on hosted runners can fail independently of Ubuntu.
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.*' -delete
+          python -m playwright install --with-deps chromium
+      - run: python scripts/check_web.py
+      - run: python scripts/check_web_csp.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-test-output
+          path: artifacts/web-check/
+          retention-days: 7
+      - uses: ./.github/actions/upload-artifact
+        with:
+          name: web-dist
+          path: dist/
+          retention-days: 7
+      - name: Download browser artifact for verification
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist-check
+      - name: Verify browser artifact contents
+        # Trunk's transient lock is hidden and is not included in the artifact.
+        run: diff --brief --recursive --exclude=.trunk-lock dist "$RUNNER_TEMP/web-dist-check"
+
+  native:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &native-matrix
+          ${{ fromJSON(inputs.release && '[
+            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""},
+            {"platform":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","ext":""}
+          ]' || '[
+            {"platform":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","ext":""}
+          ]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f ! -name 'ubuntu.*' -delete
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev libxkbcommon-dev libwayland-dev libudev-dev libgl1-mesa-dev
+      - name: Install desktop scenario dependencies
+        if: matrix.platform == 'linux-x64'
+        run: sudo apt-get install -y xvfb ffmpeg libxkbcommon-x11-0 mesa-vulkan-drivers
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88
+        with:
+          toolchain: '1.99.1'
+          targets: ${{ matrix.target }}
+          components: clippy
+      - name: Keep only the pinned Rust toolchain
+        shell: bash
+        run: |
+          # rust-cache hashes every installed compiler, including unused ones.
+          ci_toolchain="$(rustup show active-toolchain | cut -d ' ' -f 1)"
+          rustup default "$ci_toolchain"
+          while read -r installed _; do
+            if [[ "$installed" != "$ci_toolchain" ]]; then
+              rustup toolchain uninstall "$installed"
+            fi
+          done < <(rustup toolchain list --quiet)
+      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          key: ${{ matrix.platform }}${{ inputs.release && '-release' || '' }}
+          cache-on-failure: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - run: cargo clippy --locked --workspace --all-targets --all-features --target ${{ matrix.target }} -- -D warnings
+      # Unix fixtures create executable helpers; concurrent fork/exec can inherit
+      # a writer briefly and cause intermittent ETXTBSY failures on Linux.
+      - run: cargo test --locked --workspace --all-features --target ${{ matrix.target }} -- --test-threads=1
+      # Match the test feature set so normal CI reuses its compiled dependencies.
+      - name: Build development executables
+        if: ${{ !inputs.release && matrix.platform != 'linux-x64' }}
+        run: cargo build --locked --workspace --all-features --target ${{ matrix.target }}
+      - name: Build release executables
+        # The desktop scenario check records the running application; exercise
+        # the optimized one even when CI is not producing release archives.
+        if: inputs.release || matrix.platform == 'linux-x64'
+        run: cargo build --locked --release -p vmctl-vis-cli -p vmctl-vis-server --target ${{ matrix.target }}
+      - name: Check desktop scenarios
+        if: matrix.platform == 'linux-x64'
+        run: |
+          python scripts/check_scenario.py \
+            --bin "target/${{ matrix.target }}/release/vmctl-vis" \
+            --server "target/${{ matrix.target }}/release/vmctl-vis-server" \
+            --xvfb /usr/bin/Xvfb --capture-fps 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && matrix.platform == 'linux-x64'
+        with:
+          name: desktop-scenario-output
+          path: artifacts/scenario-check/
+          retention-days: 7
+      - uses: ./.github/actions/upload-artifact
+        if: inputs.release
+        with:
+          name: native-${{ matrix.platform }}
+          path: |
+            target/${{ matrix.target }}/release/vmctl-vis${{ matrix.ext }}
+            target/${{ matrix.target }}/release/vmctl-vis-server${{ matrix.ext }}
+          compression-level: 0
+          retention-days: 1
+
+  package:
+    name: ZIP ${{ matrix.platform }}
+    if: inputs.release
+    needs: [native, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *native-matrix
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-${{ matrix.platform }}
+          path: binaries
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: dist
+      - name: Package ZIP
+        run: python scripts/package_release.py build --platform ${{ matrix.platform }} --binaries binaries --dist dist --output artifacts/release
+      - name: Test extracted ZIP
+        run: python scripts/smoke_release.py artifacts/release/*.zip
+      - uses: ./.github/actions/upload-artifact
+        with:
+          name: package-${{ matrix.platform }}
+          path: artifacts/release/*.zip
+          compression-level: 0
+          retention-days: 7

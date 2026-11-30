@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: MIT
+
+# Run prerequisites and exercises are in the adjacent README.md.
+version: '0.6'
+name: tutorial-07
+networks:
+  tutorial-07-lan: {}
+vms:
+  tutorial-07-gateway:
+    image:
+      tag: tutorial-07/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-07-lan
+      mac: 02:00:07:00:01:01
+      ip: 10.107.0.1/24
+    allow_egress: true
+    env:
+      ROLE:
+        value: gateway
+      MAC1:
+        value: 02:00:07:00:01:01
+      ADDRESS1:
+        value: 10.107.0.1/24
+    wait_ready: true
+    ready_timeout: 3m
+  tutorial-07-client:
+    image:
+      tag: tutorial-07/appliance:latest
+      build:
+        path: image
+    arch: x86_64
+    accelerator: kvm
+    cpus: 1
+    memory_mib: 512
+    nics:
+    - network: tutorial-07-lan
+      mac: 02:00:07:00:02:01
+      ip: 10.107.0.10/24
+    env:
+      ROLE:
+        value: client
+      GATEWAY:
+        value: 10.107.0.1
+      MAC1:
+        value: 02:00:07:00:02:01
+      ADDRESS1:
+        value: 10.107.0.10/24
+    depends_on:
+    - tutorial-07-gateway
+    wait_ready: true
+    ready_timeout: 3m

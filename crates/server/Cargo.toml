@@ -26,7 +26,7 @@ vmctl-vis-api.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.3", features = ["signal", "process", "user"] }
+nix = { version = "0.32.0", features = ["signal", "process", "user"] }
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
